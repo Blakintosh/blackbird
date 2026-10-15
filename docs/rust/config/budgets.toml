@@ -1,0 +1,23 @@
+# rust/budgets.toml: performance budgets, checked by `chase perf` and `xtask perf`.
+# The format is shared with Apex, whose values come from Apex.Shots/PerfBudgets.cs.
+# p95 may exceed a budget by `p95_slack`; the median must meet it.
+
+[defaults]
+p95_slack = 2.0
+
+[blackbird]
+frame               = { ms = 16,  what = "keystroke, click or toggle to visible response" }
+launch_project_list = { ms = 500, what = "process start to first frame with the project list" }
+switch_project      = { ms = 50,  what = "project switch to log and state visible" }
+ui_hold             = { ms = 50,  what = "longest UI-thread hold by non-input work" }
+spinner_delay       = { ms = 150, what = "a loading indicator appears no sooner than this" }
+log_append_slope    = { max_ratio = 1.2, what = "per-batch append time, last 10% vs first 10% of 1M lines" }
+
+[apex]
+frame                  = { ms = 16 }
+arrow_step             = { ms = 16 }
+open_asset             = { ms = 200, target = 100 }
+reopen                 = { ms = 50 }
+ui_chunk               = { ms = 50 }
+startup_first_groups   = { ms = 1500 }
+startup_first_openable = { ms = 2000 }

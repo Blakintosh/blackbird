@@ -1,0 +1,35 @@
+# rust/deny.toml: licences, sources and the layering rules (enforced through `wrappers`).
+
+[graph]
+all-features = true
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+         "ISC", "Zlib", "Unicode-3.0", "OFL-1.1", "MPL-2.0", "CC0-1.0", "BSL-1.0"]
+confidence-threshold = 0.9
+# GPL, AGPL and LGPL are denied because they aren't listed. Zed's `editor` crate is GPL: never depend on it.
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+  # Only the design system and the harness may touch GPUI Kit. Apps compose Titanium.
+  { crate = "gpui-kit",           wrappers = ["titanium", "titanium-story", "chase"] },
+  { crate = "gpui-kit-component", wrappers = ["titanium", "titanium-story", "chase", "gpui-kit"] },
+  { crate = "gpui-kit-base",      wrappers = ["titanium", "titanium-story", "chase", "gpui-kit", "gpui-kit-component"] },
+  # GPUI itself: the design system, the harness, and the app (for App, Context, Entity and actions via titanium::prelude).
+  { crate = "gpui-pre",           wrappers = ["titanium", "titanium-story", "chase", "blackbird",
+                                              "gpui-kit", "gpui-kit-component", "gpui-kit-base"] },
+  # Platform crates belong only in the effects layer.
+  { crate = "steamworks",         wrappers = ["bb-services"] },
+  { crate = "windows",            wrappers = ["winx", "bb-services", "bo3", "titanium"] },
+  { crate = "winreg",             wrappers = ["winx", "bo3"] },
+  # The services layer is only for the app and the dev CLI.
+  { crate = "bb-services",        wrappers = ["blackbird", "bbctl"] },
+]
+# Phase 0: confirm the exact sub-crate names in gpui-kit 0.7 and keep this list in sync.
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = []   # the shared Titanium repository is added here in Phase 6
