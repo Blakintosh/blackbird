@@ -1,0 +1,229 @@
+//! The in-app probe. Debug builds only (feature `probe`, which turns on GPUI's test-support for
+//! `render_to_image` and GPUI Kit's observation registry).
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+
+use anyhow::Context as _;
+use gpui_kit::base::test_support;
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PlatformInput, Point, Window, point, px,
+};
+use smol::channel::{Sender, bounded, unbounded};
+
+use crate::protocol::{Node, Request, Response, Session, sessions_dir};
+
+/// Handles `chase set <key> <value>` (theme, story, size, …). Returns a one-line confirmation.
+pub type SetHandler = Box<dyn Fn(&str, &str, &mut Window, &mut App) -> Result<String, String>>;
+
+/// What the probe needs from the app it's embedded in.
+pub struct Host {
+    pub set: SetHandler,
+}
+
+type Job = (Request, Sender<Response>);
+
+/// Starts the probe for `window`. Announces itself in `%TEMP%/chase/<pid>.json`.
+pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) -> anyhow::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").context("binding the chase probe")?;
+    let port = listener.local_addr()?.port();
+    let dir = sessions_dir();
+    std::fs::create_dir_all(&dir)?;
+    let session = Session { pid: std::process::id(), port, target: target.to_string() };
+    std::fs::write(dir.join(format!("{}.json", session.pid)), serde_json::to_vec(&session)?)?;
+
+    let (jobs_tx, jobs_rx) = unbounded::<Job>();
+    std::thread::Builder::new().name("chase-probe".into()).spawn(move || {
+        for stream in listener.incoming().flatten() {
+            serve(stream, &jobs_tx);
+        }
+    })?;
+
+    cx.spawn(async move |cx| {
+        while let Ok((request, reply)) = jobs_rx.recv().await {
+            let response = match handle(request, window, &host, cx).await {
+                Ok(text) => Response::Ok { text },
+                Err(message) => Response::Err { message },
+            };
+            reply.send(response).await.ok();
+        }
+    })
+    // detach: the probe lives as long as the app.
+    .detach();
+    Ok(())
+}
+
+/// One client connection: JSON lines in, JSON lines out. Runs on the probe thread.
+fn serve(stream: TcpStream, jobs: &Sender<Job>) {
+    let Ok(mut writer) = stream.try_clone() else { return };
+    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        let response = match serde_json::from_str::<Request>(&line) {
+            Ok(request) => {
+                let (tx, rx) = bounded(1);
+                if jobs.send_blocking((request, tx)).is_err() {
+                    return;
+                }
+                rx.recv_blocking().unwrap_or(Response::Err { message: "the app closed".into() })
+            }
+            Err(error) => Response::Err { message: format!("bad request: {error}") },
+        };
+        let Ok(json) = serde_json::to_string(&response) else { return };
+        if writeln!(writer, "{json}").is_err() {
+            return;
+        }
+    }
+}
+
+async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut AsyncApp) -> Result<String, String> {
+    let on_window = |cx: &mut AsyncApp, f: &mut dyn FnMut(&mut Window, &mut App) -> Result<String, String>| {
+        cx.update_window(window, |_, window, cx| f(window, cx)).map_err(|e| e.to_string())?
+    };
+    match request {
+        Request::Tree => on_window(cx, &mut |window: &mut Window, _: &mut App| {
+            let nodes = nodes(window);
+            Ok(nodes.iter().map(Node::line).collect::<Vec<_>>().join("\n"))
+        }),
+        Request::Shot { selector, out } => {
+            next_frame(window, cx).await?;
+            on_window(cx, &mut |window: &mut Window, _: &mut App| shot(window, selector.as_deref(), &out))
+        }
+        Request::Click { selector } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+            let node = find(window, &selector)?;
+            let [x, y, w, h] = node.bounds;
+            click(window, point(px(x + w / 2.), px(y + h / 2.)), cx);
+            Ok(format!("clicked {}", node.line()))
+        }),
+        Request::Key { keys } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+            for key in keys.split_whitespace() {
+                let keystroke = Keystroke::parse(key).map_err(|e| format!("{key}: {e}"))?;
+                window.dispatch_keystroke(keystroke, cx);
+            }
+            Ok(format!("pressed {keys}"))
+        }),
+        Request::Type { text } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+            for ch in text.chars() {
+                let key = if ch == ' ' { "space".to_string() } else { ch.to_string() };
+                let keystroke = Keystroke::parse(&key).map_err(|e| format!("{ch:?}: {e}"))?;
+                window.dispatch_keystroke(keystroke, cx);
+            }
+            Ok(format!("typed {} characters", text.chars().count()))
+        }),
+        Request::Set { key, value } => {
+            on_window(cx, &mut |window: &mut Window, cx: &mut App| (host.set)(&key, &value, window, cx))
+        }
+        Request::Wait => next_frame(window, cx).await.map(|()| "drawn".into()),
+    }
+}
+
+/// Waits until the window has drawn a fresh frame.
+async fn next_frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
+    let (tx, rx) = bounded::<()>(1);
+    cx.update_window(window, |_, window, _| {
+        window.on_next_frame(move |_, _| {
+            tx.try_send(()).ok();
+        });
+        window.refresh();
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().await.map_err(|_| "the window closed before drawing".to_string())
+}
+
+fn nodes(window: &Window) -> Vec<Node> {
+    test_support::snapshots(window)
+        .into_iter()
+        .map(|s| {
+            let mut states = Vec::new();
+            if s.checked() == Some(true) {
+                states.push("checked".into());
+            }
+            if s.selected() == Some(true) {
+                states.push("selected".into());
+            }
+            if s.expanded() == Some(true) {
+                states.push("expanded".into());
+            }
+            if s.disabled() == Some(true) {
+                states.push("disabled".into());
+            }
+            let b = s.bounds();
+            Node {
+                path: compact_path(s.path()),
+                role: s.role().map(|r| format!("{r:?}")),
+                label: s.label().map(str::to_string),
+                value: s.value().map(str::to_string),
+                states,
+                bounds: [
+                    f32::from(b.origin.x),
+                    f32::from(b.origin.y),
+                    f32::from(b.size.width),
+                    f32::from(b.size.height),
+                ],
+                visible: s.visible(),
+            }
+        })
+        .collect()
+}
+
+fn find(window: &Window, selector: &str) -> Result<Node, String> {
+    let mut found: Vec<Node> = nodes(window).into_iter().filter(|n| n.matches(selector)).collect();
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(format!("nothing matches {selector}")),
+        _ => Err(format!(
+            "{selector} matches {} elements; narrow it:\n{}",
+            found.len(),
+            found.iter().map(Node::line).collect::<Vec<_>>().join("\n")
+        )),
+    }
+}
+
+fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, cx: &mut App) {
+    let modifiers = Modifiers::default();
+    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+    window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers, click_count: 1 }),
+        cx,
+    );
+}
+
+fn shot(window: &Window, selector: Option<&str>, out: &str) -> Result<String, String> {
+    let image = window.render_to_image().map_err(|e| format!("render_to_image: {e}"))?;
+    let image = match selector {
+        None => image,
+        Some(selector) => {
+            let node = find(window, selector)?;
+            let scale = window.scale_factor();
+            let [x, y, w, h] = node.bounds.map(|v| (v * scale).max(0.0));
+            let (x, y) = (x as u32, y as u32);
+            let w = (w as u32).min(image.width().saturating_sub(x));
+            let h = (h as u32).min(image.height().saturating_sub(y));
+            image::imageops::crop_imm(&image, x, y, w, h).to_image()
+        }
+    };
+    if let Some(parent) = std::path::Path::new(out).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    image.save(out).map_err(|e| format!("saving {out}: {e}"))?;
+    Ok(format!("{out} ({}×{})", image.width(), image.height()))
+}
+
+/// Keeps the ids people wrote (`story/build`) and drops GPUI's own segments (views, type names, root).
+fn compact_path(path: &[gpui_kit::ElementId]) -> String {
+    let parts: Vec<String> = path
+        .iter()
+        .map(|id| format!("{id}"))
+        .filter(|s| !s.contains("::") && !s.starts_with("view-") && s != "root")
+        .collect();
+    parts.join("/")
+}

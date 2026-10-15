@@ -1,0 +1,15 @@
+[package]
+name = "titanium-story"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+titanium.workspace = true
+gpui-kit.workspace = true
+chase = { workspace = true, features = ["probe"] }
+anyhow.workspace = true
+
+[lints]
+workspace = true

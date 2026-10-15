@@ -1,0 +1,26 @@
+[package]
+name = "chase"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "chase"
+path = "src/main.rs"
+
+[features]
+# The in-app probe. Debug builds only: it enables GPUI's test-support for render_to_image and
+# GPUI Kit's observation registry.
+probe = ["dep:gpui-kit", "gpui-kit/test-support", "dep:smol", "dep:image"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+gpui-kit = { workspace = true, optional = true }
+smol = { workspace = true, optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[lints]
+workspace = true

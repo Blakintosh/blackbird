@@ -1,0 +1,137 @@
+//! The wire format between the `chase` CLI and the in-app probe: one JSON object per line each way.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "verb", rename_all = "snake_case")]
+pub enum Request {
+    /// The semantic tree: every observed element.
+    Tree,
+    /// Render the window (or one element) to a PNG at `out`.
+    Shot {
+        selector: Option<String>,
+        out: String,
+    },
+    Click {
+        selector: String,
+    },
+    /// A keystroke in GPUI syntax, e.g. `ctrl-b`, `escape`.
+    Key {
+        keys: String,
+    },
+    /// Typed text, one keystroke per character.
+    Type {
+        text: String,
+    },
+    /// Host-defined settings, e.g. `theme slate`, `story button/kinds`.
+    Set {
+        key: String,
+        value: String,
+    },
+    /// Returns after the next frame has been drawn.
+    Wait,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Response {
+    Ok { text: String },
+    Err { message: String },
+}
+
+/// One node of the semantic tree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    /// Element ids from the root, joined with `/`.
+    pub path: String,
+    pub role: Option<String>,
+    pub label: Option<String>,
+    pub value: Option<String>,
+    pub states: Vec<String>,
+    pub bounds: [f32; 4],
+    pub visible: bool,
+}
+
+impl Node {
+    /// `#id` matches the last path segment; `"text"` matches the label; `role:button "Build"` both.
+    pub fn matches(&self, selector: &str) -> bool {
+        let selector = selector.trim();
+        if let Some(id) = selector.strip_prefix('#') {
+            return self.path.rsplit('/').next() == Some(id) || self.path == id;
+        }
+        let (role, label) = match selector.strip_prefix("role:") {
+            Some(rest) => {
+                let mut parts = rest.splitn(2, ' ');
+                (parts.next(), parts.next())
+            }
+            None => (None, Some(selector)),
+        };
+        let role_ok = role.is_none_or(|r| self.role.as_deref().is_some_and(|mine| mine.eq_ignore_ascii_case(r)));
+        let label_ok = label.map(|l| l.trim().trim_matches('"')).is_none_or(|l| self.label.as_deref() == Some(l));
+        role_ok && label_ok
+    }
+
+    /// One line per node, sized for agent context.
+    pub fn line(&self) -> String {
+        let mut s = self.path.clone();
+        if let Some(role) = &self.role {
+            s = format!("{role} {s}");
+        }
+        if let Some(label) = &self.label {
+            s.push_str(&format!(" \"{label}\""));
+        }
+        if let Some(value) = &self.value {
+            s.push_str(&format!(" = {value:?}"));
+        }
+        if !self.states.is_empty() {
+            s.push_str(&format!(" [{}]", self.states.join(", ")));
+        }
+        let [x, y, w, h] = self.bounds;
+        s.push_str(&format!(" ({x:.0},{y:.0} {w:.0}×{h:.0})"));
+        if !self.visible {
+            s.push_str(" hidden");
+        }
+        s
+    }
+}
+
+/// Where a running probe announces itself: `%TEMP%/chase/<pid>.json`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Session {
+    pub pid: u32,
+    pub port: u16,
+    pub target: String,
+}
+
+pub fn sessions_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("chase")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node() -> Node {
+        Node {
+            path: "root/toolbar/build".into(),
+            role: Some("Button".into()),
+            label: Some("Build".into()),
+            value: None,
+            states: vec![],
+            bounds: [0., 0., 10., 10.],
+            visible: true,
+        }
+    }
+
+    #[test]
+    fn selectors_match_by_id_label_and_role() {
+        let n = node();
+        assert!(n.matches("#build"));
+        assert!(n.matches("\"Build\""));
+        assert!(n.matches("Build"));
+        assert!(n.matches("role:button \"Build\""));
+        assert!(n.matches("role:button"));
+        assert!(!n.matches("role:checkbox \"Build\""));
+        assert!(!n.matches("#run"));
+    }
+}
