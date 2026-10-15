@@ -6,6 +6,7 @@ gates, and the workspace layout. The companion documents go deeper:
 
 | Doc | Covers |
 |---|---|
+| [architecture.md](architecture.md) | Runtime architecture: entities, reducers and effects, concurrency, flows as state machines, fault tolerance |
 | [titanium.md](titanium.md) | Design system: identity, tokens, component model and catalogue |
 | [chase.md](chase.md) | Agent harness for developing and testing: probe, CLI, stories, tiers |
 | [rules.md](rules.md) | Static rules and lints: types, clippy, cargo-deny, `xtask lint`, tests as rules |
