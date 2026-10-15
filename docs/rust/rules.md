@@ -108,6 +108,11 @@ A syn-based checker in `xtask/src/lint/`. One file per rule, each under 150 line
 | TI-ARCH-02 | `blackbird` must not `impl gpui::Element`, `impl Styled` or `impl RenderOnce` for types outside `src/stories.rs` | Custom drawing belongs in Titanium |
 | TI-ARCH-03 | `#[allow(clippy::disallowed_*)]` and `#[allow(…)]` on rules in this file need a `// allow: <reason>` on the line above, and are forbidden outside `titanium`, `chase` and `winx` | Escape hatches stay visible |
 | TI-ARCH-04 | `Width::Wide`, absolute overlay positioning and `Motion::Custom` are only used in allowlisted files (`xtask/lint/exceptions.toml`, which needs a reason per entry) | Exceptions are documented |
+| TI-ARCH-06 | `blackbird/src/**/entity.rs` contains no `match` on domain error variants or exit codes. Rules belong in `bb-core` reducers. | Entities are thin interpreters (architecture.md) |
+| TI-ARCH-07 | `std::process::Command::new` only in `bb-services/src/process/supervisor.rs` | Every child process is in a job object |
+| TI-ARCH-08 | Only `bb-services/src/workshop/steam_actor.rs` names `steamworks` | Steam stays on its own thread |
+| TI-ARCH-09 | `blackbird` subscribes to or observes only entities created earlier in `app.rs` | No cycles between entities |
+| TI-ARCH-10 | No `_` arm in a `match` on a state enum inside a view | Every state is drawn |
 | TI-DOC-01 | Every public Titanium component has rustdoc with `# Use when`, `# Don't use when` and `# Example`, and a `stories()` fn | Agents choose components from the docs |
 | TI-STORY-01 | Every screen state listed in parity.md has a story, and every story has baselines in all four themes | Coverage without scenarios |
 | TI-PAR-01 | Every parity row marked done names at least one test containing its ID in snake case | Parity is proven, not claimed |
