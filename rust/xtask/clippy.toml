@@ -1,0 +1,3 @@
+# Tier: dev tooling (xtask). It reads and writes files and runs cargo, so only the base rules apply.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

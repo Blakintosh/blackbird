@@ -1,0 +1,17 @@
+# A deliberately broken app-tier crate. `cargo xtask lint-selftest` runs clippy on it and fails unless every
+# rule below fires. It is its own workspace so it never breaks `cargo clippy --workspace`, and it sits under
+# rust/ so rust/clippy.toml (the app tier) is the nearest clippy config.
+[package]
+name = "app-tier-fixture"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+gpui-kit = { version = "=0.7.3", default-features = false, features = ["component", "assets"] }
+
+[lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
