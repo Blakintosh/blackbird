@@ -33,7 +33,10 @@ xtask fixture     generates fake BO3 installs from fixtures/*.toml seeds
 
 ### The semantic registry
 
-When the `chase` feature is on, every Titanium component registers a node per frame during prepaint:
+The registry is GPUI Kit's observation layer (`gpui_base::test_support`), confirmed in Phase 0. Any identified
+element that calls `.test_support()` is recorded on every paint with its role, accessible label, value, states and
+bounds. Without the `test-support` feature the call compiles to nothing. Every Titanium component calls it, and so do
+many GPUI Kit components (DataTable, Select, menus, dialogs). Each node looks like this:
 
 ```
 { id, kind: "Button", role, label, value, state: [focused, disabled("No project selected"), busy], bounds, parent }
@@ -135,13 +138,14 @@ because:
 - dependencies are built at `opt-level = 2` in dev while workspace crates stay at `opt-level = 1`;
 - `blackbird` holds only views; logic edits in `bb-core` don't relink GPUI-heavy code until the app is rebuilt.
 
-## Phase 0 verification items
+## Phase 0 verification results
 
-These are assumed above but unverified. Check them first, in this order:
-1. `Window::render_to_image` on Windows. It needs GPUI's `test-support` feature, which the `chase` feature may enable
-   in debug builds. If that's unacceptable, fall back to `PrintWindow(PW_RENDERFULLCONTENT)` on the HWND.
-2. In-process input dispatch from the probe through GPUI's public event dispatch, producing the same focus and
-   keyboard behaviour as real input.
-3. Registry overhead with the feature on: at most 5% frame time on the 125k-row table story.
-4. `VisualTestAppContext::open_offscreen_window` + `capture_screenshot` on Windows for T3 (otherwise T3 uses the
-   probe).
+| Assumption | Result |
+|---|---|
+| `Window::render_to_image` works on Windows | **Confirmed.** It renders the live window through the DirectX renderer when the probe's `test-support` feature is on, with no visible side effects. Element shots are crops using the scale factor. |
+| In-process input reaches components like real input | **Confirmed.** `chase click` dispatches mouse move, down and up through `Window::dispatch_event`. A Titanium button's handler ran and its label updated (0 → 1 → 2). Keystrokes go through `Window::dispatch_keystroke`. |
+| A semantic tree without custom instrumentation | **Better than planned.** GPUI Kit's `test_support` registry supplies role, label, states and bounds, so Titanium only calls `.test_support()`. |
+| Registry overhead ≤ 5% frame time | **Not measured yet.** Measure it with the 125k-row DataTable spike. |
+| Offscreen capture for T3 (`VisualTestAppContext`) | **Not needed so far.** T3 can render stories through the probe in a real window. Revisit if CI needs headless runs. |
+
+First launch to first frame of a story in a debug build: about 530–680 ms.

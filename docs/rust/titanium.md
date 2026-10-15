@@ -31,8 +31,8 @@ There is no theme editor and no fifth theme.
 
 ## Tokens
 
-Tokens live in `crates/titanium/tokens/*.json`, one file for shared scales and one per theme. A build script turns
-them into typed Rust: enums for scales, and a `Palette` struct per theme. App code never sees a number or a colour
+Colour tokens live in `crates/titanium/tokens/themes.json` (OKLCH, all four themes), embedded at compile time and
+parsed into a `Palette` struct whose fields are all required. Scales are Rust enums in `tokens.rs`. App code never sees a number or a colour
 literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 
 ### Scales
@@ -61,12 +61,12 @@ literal. It sees `Space::S3`, `Fg::Muted` and `Intent::Danger`.
 | `Border::Default` | 0.335 0.008 250 | 0.355 0.022 255 | 0.290 0.006 250 | 0.885 0.005 250 | Hairlines |
 | `Border::Strong` | 0.405 0.010 250 | 0.425 0.024 255 | 0.370 0.008 250 | 0.815 0.007 250 | Input edges, dividers that carry structure |
 | `Fg::Default` | 0.905 0.006 250 | 0.910 0.012 255 | 0.930 0.004 250 | 0.285 0.012 250 | Text |
-| `Fg::Muted` | 0.735 0.010 250 | 0.745 0.016 255 | 0.720 0.008 250 | 0.500 0.012 250 | Secondary text, labels in toolbars |
-| `Fg::Subtle` | 0.600 0.010 250 | 0.610 0.016 255 | 0.560 0.008 250 | 0.630 0.010 250 | Line numbers, placeholders, hints |
+| `Fg::Muted` | 0.785 0.010 250 | 0.790 0.016 255 | 0.775 0.008 250 | 0.500 0.012 250 | Secondary text, labels in toolbars |
+| `Fg::Subtle` | 0.700 0.010 250 | 0.705 0.016 255 | 0.685 0.008 250 | 0.630 0.010 250 | Line numbers, placeholders, hints |
 | `Intent::Accent` | 0.785 0.095 185 | 0.795 0.090 190 | 0.780 0.120 185 | 0.565 0.090 190 | Primary button, focus ring, selection, links |
-| `Intent::Caution` | 0.820 0.105 80 | 0.820 0.105 80 | 0.810 0.130 80 | 0.650 0.120 70 | Warnings, "changed this session" |
-| `Intent::Danger` | 0.715 0.135 18 | 0.715 0.135 18 | 0.690 0.170 15 | 0.585 0.160 20 | Errors, destructive |
-| `Intent::Positive` | 0.780 0.110 155 | 0.780 0.110 155 | 0.770 0.140 155 | 0.585 0.110 155 | Succeeded |
+| `Intent::Caution` | 0.820 0.105 80 | 0.820 0.105 80 | 0.810 0.130 80 | 0.585 0.120 70 | Warnings, "changed this session" |
+| `Intent::Danger` | 0.815 0.135 18 | 0.825 0.135 18 | 0.835 0.170 15 | 0.585 0.160 20 | Errors, destructive |
+| `Intent::Positive` | 0.780 0.110 155 | 0.780 0.110 155 | 0.770 0.140 155 | 0.570 0.110 155 | Succeeded |
 | `OnIntent::*` | Dark ink at 0.20 L for dark themes | same | same | White for Light | Text on a filled intent |
 | `Kind::A..D` | Four category hues (Apex asset kinds) | | | | Only as a 6 px dot or bar, never as text colour |
 
@@ -76,7 +76,7 @@ Every `Fg` × `Surface` pair and every `OnIntent` × `Intent` pair is contrast-t
 - subtle text and line numbers: Lc ≥ 45
 - intents on surfaces: Lc ≥ 60
 
-The test lives in `crates/titanium/tests/contrast.rs`, and changing a token without passing it fails the build.
+The test lives in `crates/titanium/tests/tokens.rs`, and changing a token without passing it fails the build.
 
 ### Fonts
 
