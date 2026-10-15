@@ -1,0 +1,16 @@
+[package]
+name = "blackbird"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "modlauncher"
+path = "src/main.rs"
+
+[dependencies]
+titanium.workspace = true
+
+[lints]
+workspace = true

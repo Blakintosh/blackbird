@@ -1,0 +1,5 @@
+/target
+/fixtures/generated
+/shots/actual
+/shots/diff
+/lint-fixtures/*/Cargo.lock
