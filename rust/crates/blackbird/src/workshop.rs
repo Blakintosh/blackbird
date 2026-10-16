@@ -21,6 +21,13 @@ struct Steam(SteamHandle);
 
 impl gpui::Global for Steam {}
 
+/// Exit: shuts Steam down if it was started (BB-BOOT-09).
+pub fn shutdown(cx: &mut App) {
+    if let Some(Steam(SteamHandle::Ready(actor))) = cx.try_global::<Steam>() {
+        actor.shutdown();
+    }
+}
+
 /// The process's Steam actor, created now if this is the first use. Creating it starts a thread, not Steam.
 pub fn steam(cx: &mut App) -> SteamHandle {
     if let Some(steam) = cx.try_global::<Steam>() {

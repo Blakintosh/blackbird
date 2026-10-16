@@ -114,6 +114,10 @@ impl Drop for SteamActor {
 }
 
 impl SteamApi for SteamActor {
+    fn shutdown(&self) {
+        SteamActor::shutdown(self);
+    }
+
     fn status(&self) -> SteamStatus {
         self.status.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }

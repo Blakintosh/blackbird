@@ -75,6 +75,8 @@ pub struct BuildSession {
     view_claimed: bool,
     step: Option<StepRun>,
     tasks: Vec<Task<()>>,
+    /// Saved-log writes still in flight; exit waits up to 2 s for them (BB-BOOT-09).
+    saves: Vec<Task<()>>,
     ticker: Option<Task<()>>,
     pub game: GameState,
     game_handle: Option<Arc<Game>>,
@@ -100,6 +102,7 @@ impl BuildSession {
             view_claimed: false,
             step: None,
             tasks: Vec::new(),
+            saves: Vec::new(),
             ticker: None,
             game: GameState::Idle,
             game_handle: None,
@@ -164,6 +167,11 @@ impl BuildSession {
                 }
             }));
         }
+    }
+
+    /// The saved-log writes still running, for exit to wait on.
+    pub fn take_saves(&mut self) -> Vec<Task<()>> {
+        std::mem::take(&mut self.saves)
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -364,7 +372,13 @@ impl BuildSession {
         });
         let text = self.texts.get(project).cloned().unwrap_or_default();
         let key = project.to_string();
-        cx.background_spawn(async move { bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok() }).detach();
+        // Older writes have long finished; keep the recent ones so exit can wait for them.
+        if self.saves.len() > 16 {
+            self.saves.drain(..8);
+        }
+        self.saves.push(cx.background_spawn(async move {
+            bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok();
+        }));
         let line = self.state.last.as_ref().map(|r| r.summary()).unwrap_or_else(|| {
             bb_core::build::outcome::status_line(Some(result.status), result.linker_note.as_deref()).1
         });
