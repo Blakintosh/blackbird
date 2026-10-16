@@ -19,6 +19,7 @@ bb-settings = { path = "../bb-settings" }
 bb-updates = { path = "../bb-updates" }
 winx = { path = "../winx" }
 smol.workspace = true
+serde_json.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 bb-workshop = { path = "../bb-workshop" }
 anyhow.workspace = true

@@ -1,4 +1,18 @@
 use super::*;
+
+#[test]
+fn bb_game_08_run_targets_round_trip_per_selection() {
+    for target in [
+        RunTarget::Map { map: "zm_castle_redux".into() },
+        RunTarget::MapWithMod { map: "zm_castle_redux".into(), mod_name: "castle_weapons".into() },
+        RunTarget::ModOnRunMap { mod_name: "castle_weapons".into(), run_map: String::new() },
+        RunTarget::ModOnRunMap { mod_name: "castle_weapons".into(), run_map: "zm_castle".into() },
+    ] {
+        assert_eq!(RunTarget::from_stored(&target.stored()), Some(target));
+    }
+    assert_eq!(RunTarget::from_stored("nonsense"), None);
+    assert_eq!(selection_key(&["mod:b".into(), "map:A".into()]), "map:A|mod:b");
+}
 use crate::dvars::{Catalogue, LaunchConfig, build_command_args};
 
 fn offline() -> LaunchVia {

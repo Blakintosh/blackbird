@@ -68,6 +68,39 @@ impl RunTarget {
     }
 }
 
+/// Where the picked run target of each selection is saved: an extra settings key C# doesn't read.
+pub const RUN_TARGETS_KEY: &str = "RunTargets";
+
+impl RunTarget {
+    /// The saved form: `map:<map>`, `map:<map>+mod:<mod>` or `mod:<mod>@<run map>`.
+    pub fn stored(&self) -> String {
+        match self {
+            RunTarget::Map { map } => format!("map:{map}"),
+            RunTarget::MapWithMod { map, mod_name } => format!("map:{map}+mod:{mod_name}"),
+            RunTarget::ModOnRunMap { mod_name, run_map } => format!("mod:{mod_name}@{run_map}"),
+        }
+    }
+
+    pub fn from_stored(text: &str) -> Option<RunTarget> {
+        if let Some(rest) = text.strip_prefix("mod:") {
+            let (mod_name, run_map) = rest.split_once('@')?;
+            return Some(RunTarget::ModOnRunMap { mod_name: mod_name.into(), run_map: run_map.into() });
+        }
+        let rest = text.strip_prefix("map:")?;
+        Some(match rest.split_once("+mod:") {
+            Some((map, mod_name)) => RunTarget::MapWithMod { map: map.into(), mod_name: mod_name.into() },
+            None => RunTarget::Map { map: rest.into() },
+        })
+    }
+}
+
+/// The key a selection's run target is saved under: its project keys, sorted, joined by `|`.
+pub fn selection_key(project_keys: &[String]) -> String {
+    let mut keys = project_keys.to_vec();
+    keys.sort_by_key(|k| k.to_lowercase());
+    keys.join("|")
+}
+
 /// The game's arguments: the launch config's dvars, the target, then the run options.
 pub fn run_args(dvar_args: &[String], target: &RunTarget, run_options: &str) -> Vec<String> {
     let mut args = dvar_args.to_vec();

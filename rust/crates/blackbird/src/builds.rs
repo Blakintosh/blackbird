@@ -198,10 +198,34 @@ impl Workbench {
     /// The target Run starts for a multi-selection: the one picked from the menu while it's offered, else bb-core's
     /// default.
     pub(crate) fn current_run_target(&self, cx: &App) -> Option<RunTarget> {
-        launch::default_target(&self.run_target_groups(cx), self.run_target.as_ref())
+        let saved = self.run_target.clone().or_else(|| self.saved_run_target(cx));
+        launch::default_target(&self.run_target_groups(cx), saved.as_ref())
     }
 
+    fn selection_key(&self, cx: &App) -> String {
+        let keys: Vec<String> = self.projects.read(cx).selected.iter().map(|k| k.as_str().to_string()).collect();
+        launch::selection_key(&keys)
+    }
+
+    /// The target picked last time for this selection (BB-GAME-08).
+    fn saved_run_target(&self, cx: &App) -> Option<RunTarget> {
+        let key = self.selection_key(cx);
+        let saved = self.settings.read(cx).snapshot.extra.get(launch::RUN_TARGETS_KEY)?.get(&key)?.as_str()?.to_string();
+        RunTarget::from_stored(&saved)
+    }
+
+    /// The run menu's pick: used now and saved for this selection (BB-GAME-08).
     pub(crate) fn pick_run_target(&mut self, target: RunTarget, cx: &mut Context<Self>) {
+        let key = self.selection_key(cx);
+        let stored = target.stored();
+        self.settings.update(cx, |s, cx| {
+            s.update(cx, |s| {
+                let entry = s.extra.entry(launch::RUN_TARGETS_KEY).or_insert_with(|| serde_json::json!({}));
+                if let Some(map) = entry.as_object_mut() {
+                    map.insert(key, serde_json::Value::String(stored));
+                }
+            })
+        });
         self.run_target = Some(target);
         cx.notify();
     }

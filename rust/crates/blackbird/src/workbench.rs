@@ -208,6 +208,8 @@ impl Workbench {
     }
 
     fn selection_changed(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        // Each selection has its own saved run target (BB-GAME-08).
+        self.run_target = None;
         let key = self.projects.read(cx).active().map(|p| p.key().to_string());
         self.status = None;
         if let Some(key) = &key {
