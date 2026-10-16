@@ -44,7 +44,13 @@ pub struct DialogSpec {
     pub busy: bool,
     /// The last failure, inline in the footer. The dialog stays open with the input intact.
     pub error: Option<SharedString>,
+    /// A neutral note in the footer ("Renamed the folder to zm_new."), shown when there's no error.
+    pub status: Option<SharedString>,
+    /// One secondary action at the footer's left ("Restore defaults").
+    pub footer_action: Option<Button>,
     pub cancel: SharedString,
+    /// A message with nothing to decide: the primary closes it and there is no Cancel ([`DialogSpec::message`]).
+    pub informational: bool,
 }
 
 impl DialogSpec {
@@ -60,8 +66,27 @@ impl DialogSpec {
             blocked: None,
             busy: false,
             error: None,
+            status: None,
+            footer_action: None,
             cancel: "Cancel".into(),
+            informational: false,
         }
+    }
+    /// The one shared message dialog: a title, one or two plain sentences and Close (blackbird-craft "Messages and
+    /// confirmations"). Give it a primary with [`DialogSpec::message_action`] when the message has a fix.
+    pub fn message(title: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
+        let body = text(Text::Body, message.into());
+        let mut spec = DialogSpec::new(title, body, Verb::new("Close"), |window, cx| window.close_dialog(cx));
+        spec.informational = true;
+        spec
+    }
+    /// A message whose primary does something ("Open folder") beside Close.
+    pub fn message_action(mut self, verb: Verb, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.primary = verb;
+        self.on_primary = Rc::new(action);
+        self.informational = false;
+        self.cancel = "Close".into();
+        self
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
@@ -85,6 +110,14 @@ impl DialogSpec {
     }
     pub fn error(mut self, error: Option<SharedString>) -> Self {
         self.error = error;
+        self
+    }
+    pub fn status(mut self, status: Option<SharedString>) -> Self {
+        self.status = status;
+        self
+    }
+    pub fn footer_action(mut self, button: Button) -> Self {
+        self.footer_action = Some(button);
         self
     }
     pub fn cancel(mut self, label: impl Into<SharedString>) -> Self {
@@ -115,24 +148,45 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             }
             b
         };
-        let cancel = Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx));
+        let mut cancel = Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx));
+        if spec.busy {
+            cancel = cancel.disabled("Wait for it to finish.");
+        }
         let footer = div()
             .flex()
             .items_center()
             .gap(Space::S2.px())
             .w_full()
+            .children(spec.footer_action)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .text_size(Text::Body.metrics().0)
+                    .line_height(Text::Body.metrics().1)
                     .text_color(if spec.error.is_some() { p.danger.hsla() } else { p.muted.hsla() })
-                    .children(spec.error.clone()),
+                    .children(spec.error.clone().or(spec.status.clone())),
             )
-            .child(cancel)
+            .children((!spec.informational).then_some(cancel))
             .child(primary);
         dialog
             .w(px(spec.width.px()))
             .close_button(false)
+            // Work in progress can't be walked away from halfway (files half-written).
+            .keyboard(!spec.busy)
+            .overlay_closable(!spec.busy)
+            // Enter runs the primary (never a destructive one) instead of closing; the primary closes the dialog
+            // itself when its work succeeds.
+            .on_ok({
+                let action = spec.on_primary.clone();
+                let runs = !spec.destructive && spec.blocked.is_none() && !spec.busy;
+                move |_, window, cx| {
+                    if runs {
+                        action(window, cx);
+                    }
+                    false
+                }
+            })
             .title(header)
             .child(div().flex().flex_col().gap(Space::S4.px()).child(spec.body))
             .footer(footer)
@@ -150,11 +204,12 @@ pub struct Field {
     control: AnyElement,
     error: Option<SharedString>,
     hint: Option<SharedString>,
+    action: Option<AnyElement>,
 }
 
 impl Field {
     pub fn new(label: impl Into<SharedString>, control: impl IntoElement) -> Self {
-        Field { label: label.into(), control: control.into_any_element(), error: None, hint: None }
+        Field { label: label.into(), control: control.into_any_element(), error: None, hint: None, action: None }
     }
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);
@@ -162,6 +217,11 @@ impl Field {
     }
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+    /// A fix at the end of the message line ("Use zm_my_map").
+    pub fn action(mut self, action: Option<impl IntoElement>) -> Self {
+        self.action = action.map(IntoElement::into_any_element);
         self
     }
 }
@@ -181,6 +241,16 @@ impl gpui_kit::RenderOnce for Field {
             .gap(Space::S2.px())
             .child(text(Text::BodyStrong, self.label))
             .child(self.control)
-            .child(note.min_h(px(16.)).text_size(size).line_height(line).font_family(face.family()).mt(px(-4.)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(Space::S2.px())
+                    .min_h(px(16.))
+                    .mt(px(-4.))
+                    .child(note.flex_1().min_w_0().text_size(size).line_height(line).font_family(face.family()))
+                    // A compact button is 24 px; the line reserves 16, so the fix appearing never moves the form.
+                    .children(self.action.map(|action| div().my(px(-4.)).child(action))),
+            )
     }
 }

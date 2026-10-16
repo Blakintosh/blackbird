@@ -53,7 +53,7 @@ pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
     pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
-    pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
+    pub use crate::field::{SearchField, TextArea, TextAreaInput, TextField, TextInput, TextInputEvent, text_area, text_input};
     pub use crate::icon::Icon;
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
