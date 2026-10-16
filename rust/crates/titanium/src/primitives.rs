@@ -258,3 +258,31 @@ impl RenderOnce for Spacer {
         div().flex_1()
     }
 }
+
+/// A focusable region that receives actions (keyboard shortcuts). It lays out like a filled vertical stack and
+/// exposes no styling: only a key context, a focus handle and action handlers.
+#[derive(IntoElement)]
+pub struct KeyScope {
+    inner: Div,
+}
+
+pub fn key_scope(context: &'static str, focus: &gpui_kit::FocusHandle) -> KeyScope {
+    KeyScope { inner: div().key_context(context).track_focus(focus).size_full().flex().flex_col() }
+}
+
+impl KeyScope {
+    pub fn on_action<A: gpui_kit::Action>(mut self, handler: impl Fn(&A, &mut Window, &mut App) + 'static) -> Self {
+        self.inner = self.inner.on_action(handler);
+        self
+    }
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.inner = self.inner.child(child);
+        self
+    }
+}
+
+impl RenderOnce for KeyScope {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.inner
+    }
+}

@@ -43,6 +43,7 @@ pub struct Button {
     icon: Option<Icon>,
     disabled: Option<SharedString>,
     busy: bool,
+    full_width: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -56,12 +57,21 @@ impl Button {
             icon: None,
             disabled: None,
             busy: false,
+            full_width: false,
             on_click: None,
         }
+    }
+    /// Take the row's remaining width (the Build split in the steps column).
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
         self
+    }
+    pub(crate) fn current_kind(&self) -> ButtonKind {
+        self.kind
     }
     pub fn size(mut self, size: ControlSize) -> Self {
         self.size = size;
@@ -95,7 +105,8 @@ impl RenderOnce for Button {
             .gap(px(6.))
             .children(self.icon.map(|icon| icon.small()))
             .child(self.label.clone());
-        chrome(self.id, self.label, self.kind, self.size, false, self.disabled, self.busy, self.on_click, content, cx)
+        let grow = self.full_width;
+        chrome(self.id, self.label, self.kind, self.size, false, grow, self.disabled, self.busy, self.on_click, content, cx)
     }
 }
 
@@ -153,7 +164,7 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
-        chrome(self.id, self.label, self.kind, self.size, true, self.disabled, false, self.on_click, content, cx)
+        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, false, self.on_click, content, cx)
     }
 }
 
@@ -165,6 +176,7 @@ fn chrome(
     kind: ButtonKind,
     size: ControlSize,
     square: bool,
+    grow: bool,
     disabled: Option<SharedString>,
     busy: bool,
     on_click: Option<ClickHandler>,
@@ -188,7 +200,6 @@ fn chrome(
         .aria_label(label.clone())
         .test_support()
         .flex()
-        .flex_none()
         .items_center()
         .justify_center()
         .h(height)
@@ -204,6 +215,7 @@ fn chrome(
         .child(content);
 
     el = if square { el.w(height) } else { el.px(size.pad_x()) };
+    el = if grow { el.flex_1() } else { el.flex_none() };
     if let Some(bg) = bg {
         el = el.bg(Theme::hsla(bg));
     }

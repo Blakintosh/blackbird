@@ -4,28 +4,69 @@
 
 pub mod button;
 pub mod color;
+pub mod controls;
+pub mod dialog;
+pub mod field;
 pub mod icon;
+pub mod logview;
+pub mod menu;
+pub mod palette;
 pub mod primitives;
+pub mod shell;
+pub mod stories_controls;
 pub mod story;
+pub mod table;
 pub mod theme;
 pub mod tokens;
+pub mod tree;
 
 use gpui_kit::App;
 
 /// Initialise GPUI Kit and Titanium. Call once, before opening a window.
 pub fn init(theme: theme::ThemeId, cx: &mut App) {
     gpui_kit::init(cx);
+    // IBM Plex Mono (OFL) is bundled so data text is identical on every machine. Segoe UI Variable is the system
+    // UI face. Sora is pending a TTF build of the font (only woff2 is available locally).
+    let fonts = vec![
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf").as_slice()),
+        std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf").as_slice()),
+    ];
+    cx.text_system().add_fonts(fonts).ok();
     theme::Theme::set(theme, cx);
+}
+
+/// Actions and key bindings, for the app's command catalogue.
+pub mod actions {
+    pub use gpui_kit::{Action, FocusHandle, Focusable, KeyBinding, actions};
+    /// The `Action` derive expands to `gpui::` paths; keys.rs imports this alias. The clippy tier still bans
+    /// GPUI's styling and element constructors wherever it's used.
+    pub use gpui_kit::gpui;
+}
+
+/// Opening dialogs and the palette over a window.
+pub mod overlay {
+    pub use crate::dialog::{close as close_dialog, open as open_dialog};
+    pub use crate::palette::open as open_palette;
 }
 
 pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
+    pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
+    pub use crate::dialog::{DialogSpec, Field, Verb};
+    pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
-    pub use crate::primitives::{Align, Justify, divider, hstack, panel, spacer, text, vstack};
+    pub use crate::logview::{LogSource, LogTone, LogView};
+    pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
+    pub use crate::palette::{PaletteItem, PaletteSource};
+    pub use crate::primitives::{Align, Justify, KeyScope, divider, hstack, key_scope, panel, spacer, text, vstack};
+    pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, window_options};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
-    pub use crate::tokens::{ControlSize, Radius, Space, Text};
+    pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
+    pub use crate::tree::{Cell, Columns, TreeEvent, TreeRow, TreeSource, TreeTable};
     pub use gpui_kit::{
-        App, AppContext, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Window, WindowOptions,
+        App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
+        ScrollStrategy, Subscription, Task,
+        UniformListScrollHandle, WeakEntity, Window, WindowOptions,
     };
 }
 

@@ -185,10 +185,65 @@ impl Theme {
     pub fn set(id: ThemeId, cx: &mut App) {
         let Some(palette) = palettes().get(&id).copied() else { return };
         cx.set_global(Theme { id, palette });
+        sync_kit(id, &palette, cx);
         cx.refresh_windows();
     }
 
     pub(crate) fn hsla(c: Oklch) -> Hsla {
         c.hsla()
     }
+}
+
+/// GPUI Kit components (DataTable, menus, inputs) draw from their own theme. Point it at Titanium's palette so
+/// wrapped Kit components follow the active theme.
+fn sync_kit(id: ThemeId, p: &Palette, cx: &mut App) {
+    use gpui_kit::component::{Theme as KitTheme, ThemeMode};
+    KitTheme::change(if id.is_dark() { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
+    let h = |c: Oklch| c.hsla();
+    let theme = KitTheme::global_mut(cx);
+    theme.font_family = crate::tokens::Text::Body.family().into();
+    theme.mono_font_family = crate::tokens::Text::Mono.family().into();
+    let c = &mut theme.colors;
+    c.background = h(p.card);
+    c.foreground = h(p.fg);
+    c.border = h(p.border);
+    c.muted_foreground = h(p.muted);
+    c.primary = h(p.accent);
+    c.primary_hover = h(p.accent.with_alpha(0.88));
+    c.primary_active = h(p.accent.with_alpha(0.80));
+    c.primary_foreground = h(p.on_accent);
+    c.button_primary = h(p.accent);
+    c.button_primary_hover = h(p.accent.with_alpha(0.88));
+    c.button_primary_active = h(p.accent.with_alpha(0.80));
+    c.button_primary_foreground = h(p.on_accent);
+    c.button = h(p.raised);
+    c.button_hover = h(p.hover);
+    c.button_active = h(p.hover);
+    c.button_foreground = h(p.fg);
+    c.secondary = h(p.raised);
+    c.secondary_hover = h(p.hover);
+    c.secondary_active = h(p.hover);
+    c.secondary_foreground = h(p.fg);
+    c.accent = h(p.hover);
+    c.accent_foreground = h(p.fg);
+    c.muted = h(p.sunken);
+    c.input = h(p.border_strong);
+    c.popover = h(p.overlay);
+    c.popover_foreground = h(p.fg);
+    c.ring = h(p.accent);
+    c.selection = h(p.accent.with_alpha(0.30));
+    c.list = h(p.card);
+    c.list_hover = h(p.hover);
+    c.list_active = h(p.accent.with_alpha(0.15));
+    c.table = h(p.card);
+    c.table_even = h(p.card);
+    c.table_head = h(p.sunken);
+    c.table_head_foreground = h(p.muted);
+    c.table_hover = h(p.hover);
+    c.table_active = h(p.accent.with_alpha(0.15));
+    c.table_active_border = h(p.accent);
+    c.table_row_border = h(p.border);
+    c.scrollbar_thumb = h(p.border_strong);
+    // Kit draws buttons from a token layer derived from the colours; rebuild it so both agree.
+    theme.tokens = gpui_kit::component::ThemeTokens::from(&theme.colors);
 }

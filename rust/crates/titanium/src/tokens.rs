@@ -10,6 +10,7 @@ pub enum Space {
     S1,
     S1_5,
     S2,
+    S2_5,
     S3,
     S4,
     S5,
@@ -26,6 +27,7 @@ impl Space {
             Space::S1 => 4.,
             Space::S1_5 => 6.,
             Space::S2 => 8.,
+            Space::S2_5 => 10.,
             Space::S3 => 12.,
             Space::S4 => 16.,
             Space::S5 => 20.,
@@ -139,14 +141,51 @@ impl Text {
     }
 }
 
+impl Text {
+    /// The font family this style uses.
+    pub fn family(self) -> &'static str {
+        self.metrics().3.family()
+    }
+}
+
 impl Face {
     /// Font families. Segoe UI Variable ships with Windows 11 (Segoe UI on 10). Sora and IBM Plex Mono are
     /// bundled through Titanium's assets once the font files are added; until then the fallbacks apply.
     pub(crate) fn family(self) -> &'static str {
         match self {
             Face::Ui => "Segoe UI Variable Text",
-            Face::Display => "Sora",
+            // Sora once a TTF is bundled; until then the matching Segoe display optical size.
+            Face::Display => "Segoe UI Variable Display",
             Face::Mono => "IBM Plex Mono",
+        }
+    }
+}
+
+/// Fixed widths for fields, pickers, dialogs and the steps column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Width {
+    FieldShort,
+    FieldMedium,
+    Picker380,
+    Picker430,
+    Dialog480,
+    Dialog560,
+    /// The only wide dialog (Publish); listed in xtask/lint/exceptions.toml.
+    Wide,
+    StepsColumn,
+}
+
+impl Width {
+    pub fn px(self) -> f32 {
+        match self {
+            Width::FieldShort => 160.,
+            Width::FieldMedium => 260.,
+            Width::Picker380 => 380.,
+            Width::Picker430 => 430.,
+            Width::Dialog480 => 480.,
+            Width::Dialog560 => 560.,
+            Width::Wide => 960.,
+            Width::StepsColumn => 300.,
         }
     }
 }
