@@ -4,8 +4,8 @@ use gpui_kit::component::TitleBar as KitTitleBar;
 use gpui_kit::component::resizable::{ResizableState, resizable_panel, v_resizable};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Window, WindowOptions,
-    div, px,
+    ParentElement, Pixels, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    Window, WindowOptions, div, px,
 };
 
 use crate::controls::ProgressLine;
@@ -208,6 +208,7 @@ impl RenderOnce for VerticalSplit {
             let (state, pressed) = (state.clone(), pressed.clone());
             div()
                 .id(id)
+                .test_support()
                 .absolute()
                 .left_0()
                 .right_0()
@@ -242,6 +243,20 @@ impl RenderOnce for VerticalSplit {
             )
             .child(band("split-reach-above", -HANDLE_ABOVE - SPLIT_REACH))
             .child(band("split-reach-below", HANDLE_BAND - HANDLE_ABOVE))
+            // The seam itself, for screen readers and Chase: a splitter whose value is the top pane's height.
+            .child(
+                div()
+                    .id("split-seam")
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(seam)
+                    .h(px(1.))
+                    .role(Role::Splitter)
+                    .aria_label("Resize the panes")
+                    .aria_value(format!("{:.0} px", f32::from(seam)))
+                    .test_support(),
+            )
     }
 }
 
@@ -250,12 +265,13 @@ impl RenderOnce for VerticalSplit {
 pub struct StatusBar {
     progress: Option<Option<f32>>,
     left: Vec<AnyElement>,
+    message: Option<SharedString>,
     right: Option<SharedString>,
 }
 
 impl StatusBar {
     pub fn new() -> Self {
-        StatusBar { progress: None, left: Vec::new(), right: None }
+        StatusBar { progress: None, left: Vec::new(), message: None, right: None }
     }
     /// `Some(None)` = indeterminate, `Some(Some(f))` = determinate, `None` = idle (the line's space is kept).
     pub fn progress(mut self, progress: Option<Option<f32>>) -> Self {
@@ -264,6 +280,12 @@ impl StatusBar {
     }
     pub fn left(mut self, child: impl IntoElement) -> Self {
         self.left.push(child.into_any_element());
+        self
+    }
+    /// The live status line ("Ready", "Building · 0:12"), after any `left` items. It's the bar's accessible value,
+    /// so screen readers and Chase read it.
+    pub fn message(mut self, text: impl Into<SharedString>) -> Self {
+        self.message = Some(text.into());
         self
     }
     pub fn right(mut self, text: impl Into<SharedString>) -> Self {
@@ -285,7 +307,13 @@ impl RenderOnce for StatusBar {
             Some(fraction) => ProgressLine::new(fraction).into_any_element(),
             None => div().h(px(2.)).into_any_element(),
         };
+        let message = self.message.clone();
         div()
+            .id("status-bar")
+            .role(Role::Status)
+            .aria_label("Status")
+            .aria_value(self.message.unwrap_or_default())
+            .test_support()
             .flex()
             .flex_col()
             .flex_none()
@@ -300,6 +328,7 @@ impl RenderOnce for StatusBar {
                     .px(px(12.))
                     .gap(px(10.))
                     .children(self.left)
+                    .children(message.map(|m| crate::primitives::text(crate::tokens::Text::Body, m)))
                     .child(div().flex_1())
                     .children(self.right.map(|r| div().text_color(p.muted.hsla()).child(r))),
             )

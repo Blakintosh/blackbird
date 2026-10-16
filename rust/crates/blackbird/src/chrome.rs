@@ -164,5 +164,5 @@ pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, messag
         }
         bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
     }
-    bar.left(text(Text::Body, status))
+    bar.message(status)
 }

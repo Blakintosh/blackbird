@@ -5,7 +5,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::Dialog as KitDialog;
-use gpui_kit::{AnyElement, App, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement, Role, SharedString, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _, Window, div, px,
+};
 
 use crate::button::{Button, ButtonKind};
 use crate::primitives::text;
@@ -237,7 +240,19 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
                 }
             })
             .title(header)
-            .child(div().flex().flex_col().gap(Space::S4.px()).child(spec.body))
+            // GPUI Kit's dialog can't carry a name, so its body is the named dialog: screen readers announce the
+            // title, and Chase finds it as `role:dialog "<title>"`.
+            .child(
+                div()
+                    .id("dialog-body")
+                    .role(Role::Dialog)
+                    .aria_label(spec.title.clone())
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .gap(Space::S4.px())
+                    .child(spec.body),
+            )
             .footer(footer)
     });
 }

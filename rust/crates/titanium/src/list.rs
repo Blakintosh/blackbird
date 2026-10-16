@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle as _, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, StatefulInteractiveElement, ParentElement, RenderOnce, Role, SharedString, Styled,
     TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
@@ -14,6 +14,9 @@ use crate::tokens::Text;
 
 /// Frames a virtualised list with the vertical scrollbar every scrolling list in Titanium shows. It stays visible
 /// while the rows overflow (Windows lists don't hide theirs), and drags or pages like any scrollbar.
+///
+/// The track is also an accessible scroll bar whose value says where the list is ("fits", or "120 of 1840 px"),
+/// which screen readers announce and Chase scenarios check.
 pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollHandle) -> gpui_kit::Div {
     div()
         .relative()
@@ -21,7 +24,33 @@ pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollH
         .flex_1()
         .min_h(px(0.))
         .child(list)
+        .child(
+            div()
+                .id("scrollbar")
+                .absolute()
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .w(px(10.))
+                .role(Role::ScrollBar)
+                .aria_label("Vertical scroll bar")
+                .aria_value(scroll_position(scroll))
+                .test_support(),
+        )
         .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
+}
+
+/// "fits" when every row is visible, otherwise how far down the list is: "120 of 1840 px". It reads the last
+/// frame's layout, which is what is on screen.
+fn scroll_position(scroll: &UniformListScrollHandle) -> SharedString {
+    let viewport = scroll.viewport_bounds().size.height;
+    let content = scroll.content_size().height;
+    let range = content - viewport;
+    if range <= px(0.5) {
+        return "fits".into();
+    }
+    let down = -scroll.offset().y;
+    format!("{:.0} of {:.0} px", f32::from(down.max(px(0.))), f32::from(range)).into()
 }
 
 type RowBuilder = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement>>;
