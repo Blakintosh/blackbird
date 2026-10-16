@@ -6,7 +6,10 @@ use titanium::prelude::*;
 
 actions!(
     blackbird,
-    [Build, BuildByMode, Palette, ProjectPicker, FindInLog, NewItem, AssetEditor, Radiant, Publish, Dismiss]
+    [
+        Build, BuildByMode, Palette, ProjectPicker, FindInLog, NewItem, AssetEditor, Radiant, Publish, Dismiss, SelectPrevious,
+        SelectNext, ExtendPrevious, ExtendNext, SelectAll
+    ]
 );
 
 pub fn bind(cx: &mut App) {
@@ -22,5 +25,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-r", Radiant, Some("Workbench")),
         KeyBinding::new("ctrl-shift-u", Publish, Some("Workbench")),
         KeyBinding::new("escape", Dismiss, Some("Workbench")),
+        // The project tree's selection (BB-BATCH-01). Text fields bind these keys themselves, so typing wins.
+        KeyBinding::new("up", SelectPrevious, Some("Workbench")),
+        KeyBinding::new("down", SelectNext, Some("Workbench")),
+        KeyBinding::new("shift-up", ExtendPrevious, Some("Workbench")),
+        KeyBinding::new("shift-down", ExtendNext, Some("Workbench")),
+        KeyBinding::new("ctrl-a", SelectAll, Some("Workbench")),
     ]);
 }

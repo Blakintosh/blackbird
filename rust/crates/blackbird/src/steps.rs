@@ -35,6 +35,17 @@ fn run_button(bench: &Entity<Workbench>, (can_run, tooltip): RunFace, size: Cont
     if can_run { button } else { button.disabled(tooltip) }
 }
 
+/// The Build split's menu: the three modes, the current one checked.
+fn mode_entries(bench: &Entity<Workbench>, mode: BuildMode) -> Vec<MenuEntry> {
+    [BuildMode::Build, BuildMode::BuildAndRun, BuildMode::BuildAndRunIgnoringErrors]
+        .into_iter()
+        .map(|m| {
+            let bench = bench.clone();
+            MenuEntry::item(Workbench::mode_label(m), move |_, cx| bench.update(cx, |b, cx| b.set_mode(m, cx))).checked(m == mode)
+        })
+        .collect()
+}
+
 fn core(mode: BuildMode) -> bb_core::build::BuildMode {
     match mode {
         BuildMode::Build => bb_core::build::BuildMode::Build,
@@ -105,13 +116,7 @@ pub fn column(
             );
     }
     body = body.child(Checkbox::new("step-link", "Link", steps.link).on_toggle(check(|s, v| s.link = v, &bench, &key)));
-    let modes = [BuildMode::Build, BuildMode::BuildAndRun, BuildMode::BuildAndRunIgnoringErrors]
-        .into_iter()
-        .map(|m| {
-            let bench = bench.clone();
-            MenuEntry::item(Workbench::mode_label(m), move |_, cx| bench.update(cx, |b, cx| b.set_mode(m, cx))).checked(m == mode)
-        })
-        .collect();
+    let modes = mode_entries(&bench, mode);
     body.child(spacer())
         .child(
             hstack()
@@ -168,15 +173,15 @@ fn run_split(bench: &Entity<Workbench>, run: RunFace, groups: Vec<(&'static str,
 #[allow(clippy::too_many_arguments)]
 pub fn batch_column(
     bench: Entity<Workbench>,
-    projects: &Entity<Projects>,
     count: usize,
+    summaries: Vec<(String, String)>,
+    mode: BuildMode,
     build: BuildFace,
     run: RunFace,
     targets: Vec<(&'static str, Vec<RunTarget>)>,
     current: Option<RunTarget>,
-    cx: &App,
 ) -> impl IntoElement {
-    let names = projects.read(cx).selected_projects().into_iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let modes = mode_entries(&bench, mode);
     vstack()
         .gap(Space::S2_5)
         .pad(Space::S3)
@@ -188,16 +193,16 @@ pub fn batch_column(
                 .radius(Radius::Md)
                 .pad(Space::S2_5)
                 .gap(Space::S2)
-                .children(names.into_iter().map(|n| text(Text::Mono, n))),
+                // What each will build, from its own saved steps (BB-BATCH-02).
+                .children(summaries.into_iter().map(|(name, what)| {
+                    vstack().gap(Space::S0_5).child(text(Text::Mono, name)).child(text(Text::Caption, what).fg(Fg::Subtle))
+                })),
         )
         .child(text(Text::Caption, "Each project builds with its own saved steps. Select one project to change them.").fg(Fg::Subtle))
         .child(spacer())
-        .child(
-            hstack()
-                .gap(Space::S2)
-                .child(run_split(&bench, run, targets, current))
-                .child(build_button(&bench, build, BuildMode::Build)),
-        )
+        .child(hstack().child(run_split(&bench, run, targets, current)))
+        // All three modes stay available for a batch (BB-BATCH-03).
+        .child(SplitButton::new(build_button(&bench, build, mode), "build-mode", "Build mode", modes))
         .into_column()
 }
 

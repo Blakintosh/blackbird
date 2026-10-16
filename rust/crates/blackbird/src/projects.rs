@@ -38,6 +38,8 @@ pub struct Projects {
     /// Selected project keys, in tree order. One key = the active project.
     pub selected: Vec<ProjectKey>,
     anchor: Option<ProjectKey>,
+    /// The moving end of a keyboard range (Shift+↑↓).
+    cursor: Option<ProjectKey>,
     /// Why the selection can't change right now (a build is running).
     pub locked: Option<SharedString>,
     /// Projects a running batch hasn't reached yet: their Last build cell reads "Queued" (BB-BATCH-06).
@@ -92,6 +94,7 @@ impl Projects {
             menu: None,
             selected: Vec::new(),
             anchor: None,
+            cursor: None,
             locked: None,
             queued: Vec::new(),
             rows: Vec::new(),
@@ -261,6 +264,56 @@ impl Projects {
         }
     }
 
+    /// Visible projects in tree order.
+    fn visible_keys(&self) -> Vec<ProjectKey> {
+        self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None }).collect()
+    }
+
+    /// ↑↓ move to the next visible project; with Shift the range from the anchor grows or shrinks (BB-BATCH-01).
+    pub fn step(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+        if self.locked.is_some() {
+            return;
+        }
+        let order = self.visible_keys();
+        if order.is_empty() {
+            return;
+        }
+        let from = self.cursor.clone().filter(|c| self.selected.contains(c)).or_else(|| {
+            if delta > 0 { self.selected.last().cloned() } else { self.selected.first().cloned() }
+        });
+        let at = from.and_then(|k| order.iter().position(|o| o == &k));
+        let next = match at {
+            Some(i) => i.saturating_add_signed(delta).min(order.len() - 1),
+            None if delta > 0 => 0,
+            None => order.len() - 1,
+        };
+        let key = order[next].clone();
+        if extend && let Some(anchor) = self.anchor.clone().filter(|a| order.contains(a)) {
+            let a = order.iter().position(|k| k == &anchor).unwrap_or(next);
+            self.selected = order[a.min(next)..=a.max(next)].to_vec();
+        } else {
+            self.selected = vec![key.clone()];
+            self.anchor = Some(key.clone());
+        }
+        self.cursor = Some(key);
+        self.selection_changed(true, cx);
+    }
+
+    /// Ctrl+A: every visible project (BB-BATCH-01).
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        if self.locked.is_some() {
+            return;
+        }
+        let order = self.visible_keys();
+        if order.is_empty() {
+            return;
+        }
+        self.anchor = order.first().cloned();
+        self.cursor = order.last().cloned();
+        self.selected = order;
+        self.selection_changed(false, cx);
+    }
+
     pub fn set_filter(&mut self, filter: String, cx: &mut Context<Self>) {
         self.filter = filter;
         self.rebuild_rows(cx);
@@ -366,6 +419,7 @@ impl Projects {
                 }
                 let Some(Row::Item(i)) = self.rows.get(index).cloned() else { return };
                 let key = self.projects[i].key();
+                self.cursor = Some(key.clone());
                 if toggle {
                     if let Some(pos) = self.selected.iter().position(|k| k == &key) {
                         if self.selected.len() > 1 {

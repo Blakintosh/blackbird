@@ -158,6 +158,24 @@ impl Workbench {
         (label, self.build_context(cx).blocked_reason(core_mode(self.mode)))
     }
 
+    /// Each selected project's line in the batch column: its name, then what it builds and in which language.
+    pub(crate) fn batch_summaries(&self, cx: &App) -> Vec<(String, String)> {
+        let settings = &self.settings.read(cx).snapshot;
+        let env = self.env();
+        self.projects
+            .read(cx)
+            .selected_projects()
+            .into_iter()
+            .map(|p| {
+                let ps = settings.project_or_default(&p.key().to_string());
+                let steps = build_inputs::project_steps(p, &ps);
+                let line = batch::summary_line(&p.name, &steps, &build_inputs::effective_language(&env, &ps));
+                let what = line.strip_prefix(&format!("{} · ", p.name)).unwrap_or(&line).to_string();
+                (p.name.clone(), what)
+            })
+            .collect()
+    }
+
     /// What Run can start for the selection, grouped (BB-GAME-08).
     pub(crate) fn run_target_groups(&self, cx: &App) -> Vec<(&'static str, Vec<RunTarget>)> {
         let settings = &self.settings.read(cx).snapshot;

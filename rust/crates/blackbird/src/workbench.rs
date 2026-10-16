@@ -329,6 +329,26 @@ impl Render for Workbench {
             .on_action(move |_: &keys::AssetEditor, w, cx| ape(w, cx))
             .on_action(move |_: &keys::Radiant, w, cx| radiant(w, cx))
             .on_action(move |_: &keys::Publish, w, cx| publish(w, cx))
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::SelectPrevious, _, cx| p.update(cx, |p, cx| p.step(-1, false, cx))
+            })
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::SelectNext, _, cx| p.update(cx, |p, cx| p.step(1, false, cx))
+            })
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::ExtendPrevious, _, cx| p.update(cx, |p, cx| p.step(-1, true, cx))
+            })
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::ExtendNext, _, cx| p.update(cx, |p, cx| p.step(1, true, cx))
+            })
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::SelectAll, _, cx| p.update(cx, |p, cx| p.select_all(cx))
+            })
             .on_action(move |_: &keys::Dismiss, w, cx| dismiss(w, cx))
             .child(content)
     }
@@ -375,7 +395,9 @@ impl Workbench {
             let run = self.run_button(cx);
             let targets = self.run_target_groups(cx);
             let current = self.current_run_target(cx);
-            return crate::steps::batch_column(cx.entity(), &self.projects, selected, build, run, targets, current, cx).into_any_element();
+            let summaries = self.batch_summaries(cx);
+            let mode = self.mode;
+            return crate::steps::batch_column(cx.entity(), selected, summaries, mode, build, run, targets, current).into_any_element();
         }
         let Some((key, kind, steps)) = self.active_steps(cx) else {
             return Card::new().width(Width::StepsColumn).into_any_element();
