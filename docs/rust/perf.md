@@ -53,3 +53,33 @@ cargo test -p bb-core --release -- --ignored log_append_slope --nocapture
 
 The C# app is single-instance: close any running Blackbird before measuring it. The bench script never stops a
 process it didn't start.
+
+## Re-run after the last refactor (commit 3c8bff7), quiet machine
+
+External, median of 5 each, run back to back:
+
+| Hot path | C# 1.0.0 | Rust | Change |
+|---|---|---|---|
+| Launch → window shown | 1,045 ms | 641 ms | 1.6× faster |
+| Launch → project list | 1,531 ms | 730 ms | 2.1× faster |
+| CPU time to the project list | 1,922 ms | 469 ms | 4.1× less |
+| Working set | 170.9 MB | 99.7 MB | −42% |
+| Private memory | 135.8 MB | 124.9 MB | −8% |
+| Idle CPU over 10 s | 484 ms | 250 ms | 1.9× less |
+
+Rust's memory rose about 17 MB from the first run, as the title-bar tools, update chips, components, Publish and
+Analysis merged in; Mica isn't the cause (the same with `BLACKBIRD_MICA=0`).
+
+In-app frames (release build with the probe, 200,000-line log): log scroll p50 3.5 ms / p95 4.9 / max 6.3; filtered
+log 3.7 / 4.8 / 5.8; tree 2.6 / 3.4 / 4.1; project switch 2.9 / 3.4 / 7.4; palette 4.0 / 4.9 / 5.6. None over 16 ms.
+`switch_project`: p50 34 ms, max 39 ms over 12 switches (budget 50).
+
+Idle renders: none in 10 s with the window focused. With a text field focused the caret blink redraws twice a second
+(19 in 10 s), as any GPUI text field does.
+
+## Stability soak
+
+Release build, fake install, 15 cycles of: a build to completion (gdtdb, Dragon with progress), a build cancelled
+mid-run, Run then Close game, a two-project batch build, and project switches by keyboard (45 builds, 15 cancels,
+15 launches). Private memory 102.8 MB after 5 cycles, 104.1 after 10, 104.2 after 15; handles 656–663; threads 67–71;
+no game process left behind; the app answered throughout.
