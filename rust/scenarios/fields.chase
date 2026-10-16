@@ -1,0 +1,28 @@
+# BB-WIN-14: text fields edit as any Windows field does. (Copy, cut and paste aren't scripted: they would replace
+# whatever is on your clipboard. They're GPUI Kit's standard input and are checked by hand.)
+
+click role:textinput "Filter projects"
+type zm_fa
+expect role:textinput "Filter projects" | value = zm_fa
+
+# Ctrl+A selects all, so typing replaces it.
+key ctrl-a
+type mod
+expect role:textinput "Filter projects" | value = mod
+
+# Home and End move the caret; Shift+arrows select.
+key home
+type x
+expect role:textinput "Filter projects" | value = xmod
+key end
+key shift-left shift-left
+key backspace
+expect role:textinput "Filter projects" | value = xm
+
+# Undo.
+key ctrl-z
+expect role:textinput "Filter projects" | not value = xm
+
+# Escape clears a search box; once it's empty, Escape goes on as usual.
+key escape
+expect role:textinput "Filter projects" | value =

@@ -34,6 +34,7 @@ T3 story, T5 manual smoke.
 | BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ☑ |
 | BB-SET-07 | First Rust run reads the C# `settings.json` (v1) and migrates its stringly fields to enums (v2) without data loss | new | T1 golden | ☑ |
 | BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `updates.log`, `crash.log`. Outside the data folder: the component registry `blackbird.json` (BB-COMP-01/02). | `AppPaths.cs` | T1 | ☑ |
+| BB-SET-09 | The window reopens at its saved size and position, and maximized if it closed maximized. The position is only restored where the title bar can still be grabbed (a monitor since unplugged centres it instead). Size and position are saved only while the window is normal, not maximized. The minimum size is 880 × 520. Rust keeps the position in logical pixels where C# kept physical ones, so on a scaled display a position saved by the C# app reopens near, not exactly at, its old place (the grab check still applies). | `MainWindow.axaml.cs:244-275` | T1 + scenario | ☑ |
 
 ## Install detection and setup
 
@@ -215,6 +216,30 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-KEY-01 | F5 run or build & run (per mode), Ctrl+B build, Ctrl+N new, Ctrl+P focus the project tree's search, Ctrl+K / Ctrl+Shift+P palette, Ctrl+F find, Ctrl+Shift+A Asset Editor, Ctrl+Shift+R Radiant, Ctrl+Shift+U Publish | `MainWindow.OnWindowKeyDown` | T2 | ☑ |
 | BB-PAL-01 | About 60 actions plus every project. Scoring: exact, prefix, word start, substring, in order. Detail and keywords match at word starts. | `CommandPaletteDialogViewModel.cs` | T1 golden | ☑ |
 | BB-PAL-02 | Only runnable actions listed; only actions that ran are recorded as recents | same | T1 + T2 | ☑ |
+
+## Windows conventions
+
+What any Windows app does, whether or not the C# app spelled it out. Missed by the feature-derived rows above until
+16 Oct 2026. A row is done when the scenario named in **Evidence** passes in `rust/xtask/check.sh` (or, for a row
+marked manual, when it's been tried by hand on a real desktop).
+
+| ID | Convention | Evidence | Status |
+|---|---|---|---|
+| BB-WIN-01 | Menu bar: one menu open at a time; pointing at a neighbour while one is open opens it; clicking the open menu's name, Escape, a click elsewhere or choosing an item closes it and returns focus | `menus.chase` | ☑ |
+| BB-WIN-02 | Menu bar keyboard: Left/Right move between open menus; Alt+F, Alt+E, Alt+T, Alt+H open File, Edit, Tools, Help; F10 opens the first menu | `menu-keys.chase` | ☑ |
+| BB-WIN-03 | Menu items show their shortcut beside the label (Ctrl+N, Ctrl+K, Alt+F4…), as the C# menus did | `menu-keys.chase`, and the screen frames (`scenarios/golden`) | ☑ |
+| BB-WIN-04 | Tab and Shift+Tab reach every enabled control in reading order, with a visible focus ring; Enter or Space activates a focused button; disabled controls are skipped | `focus.chase` | ☑ |
+| BB-WIN-05 | Every control has an accessible name; icon-only buttons are named by their tooltip | `focus.chase` | ☑ |
+| BB-WIN-06 | Lists: ↑/↓ move, Home/End jump to the first and last row, Page Up/Page Down move by a page; the project tree is one tab stop | `tree-keys.chase` | ☑ |
+| BB-WIN-07 | Context menus open with a right-click, Shift+F10 or the Menu key on the selected row | `tree-keys.chase` | ☑ |
+| BB-WIN-08 | Escape closes the open dialog, menu or palette; Enter runs a dialog's default action | `dialogs.chase` | ☑ |
+| BB-WIN-09 | Scrolling lists show a vertical scrollbar while their rows overflow, and the wheel scrolls the list under the pointer | `scrollbars.chase` | ☑ |
+| BB-WIN-10 | Splitters can be caught a few pixels either side of their line | `split.chase` | ☑ |
+| BB-WIN-11 | The exe, taskbar button, Alt+Tab and title bar show the app's icon | manual (the exe's icon is checked by extracting it) | ☑ |
+| BB-WIN-12 | The window reopens where it was (BB-SET-09) | `window.sh` (moves the real window through Win32), `bb_set_09_*` | ☑ |
+| BB-WIN-13 | Double-clicking the title bar maximizes and restores; dragging it to an edge snaps; hovering Maximize offers Snap layouts (Windows 11) | manual | ☐ |
+| BB-WIN-14 | Text fields: Ctrl+A, Ctrl+C/X/V, Ctrl+Z, Home/End and Shift+arrows behave as in any Windows field; Escape clears a search box, then goes on to close what's open | `fields.chase` (copy and paste by hand: scripting them would overwrite the clipboard) | ☑ |
+| BB-WIN-15 | Display scaling at 150% and 200% stays sharp and laid out | manual | ☐ |
 
 ## Screen states (each needs a story)
 

@@ -24,6 +24,11 @@ if [ "$mode" != "--compare" ]; then
   template="$PWD/target/check-template"
   rm -rf "$template"
   powershell -NoProfile -ExecutionPolicy Bypass -File xtask/fake-bo3/make.ps1 -Data "$(cygpath -w "$template")" >/dev/null || exit 100
+  # Frames are taken at one window size, whatever the defaults are (the window reopens at its saved size).
+  python -c "
+import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8-sig'))
+d.update(WindowX=40.0,WindowY=40.0,WindowWidth=1536.0,WindowHeight=1095.0,WindowMaximized=False)
+json.dump(d,open(p,'w',encoding='utf-8'))" "$template/settings.json"
   # The same Dragon pipe name every run (the log shows it); the tag keeps worktrees apart.
   tag=$(printf '%s' "$PWD" | md5sum | cut -c1-8)
   export BLACKBIRD_DATA_DIR="$PWD/target/check-data" BLACKBIRD_MICA=0 BLACKBIRD_FAKE_STEAM=1 BLACKBIRD_STABLE_PIPE="g$tag"

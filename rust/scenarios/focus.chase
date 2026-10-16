@@ -1,0 +1,58 @@
+# BB-WIN-04, BB-WIN-05: Tab reaches every enabled control in reading order, Space and Enter work on what has
+# focus, a disabled control is skipped until it's enabled, and every control is named.
+
+expect named role:button
+expect named role:checkbox
+expect named role:textinput
+
+click role:textinput "Filter projects"
+key tab
+expect role:button "Filter projects" | focused
+key tab
+expect role:button "Project actions" | focused
+key tab
+expect role:tree "Projects" | focused
+key tab
+expect role:checkbox "core_mod" | focused
+key tab
+expect role:button "Custom" | focused
+key tab
+expect role:checkbox "Compile" | focused
+key tab
+expect role:radiogroup "Compile mode" | focused
+key tab
+expect role:checkbox "Light" | focused
+key tab
+expect role:radiogroup "Light quality" | focused
+key tab
+expect role:checkbox "Link" | focused
+
+# Space ticks the focused checkbox; with a step chosen, Build is enabled and joins the order.
+key space
+expect role:checkbox "Link" | checked
+key tab
+expect role:button "Dev · Offline" | focused
+key tab
+expect role:button "Run" | focused
+key tab
+expect role:button "Build" | focused
+key shift-tab
+expect role:button "Run" | focused
+
+# Arrows choose within a radio group.
+click role:textinput "Filter projects"
+key tab tab tab tab tab tab tab
+expect role:radiogroup "Compile mode" | focused
+expect role:radiobutton "Full" | selected
+key left
+expect role:radiobutton "Ents" | selected
+key right
+expect role:radiobutton "Full" | selected
+
+# Enter clicks the focused button.
+click role:textinput "Filter projects"
+key shift-tab shift-tab shift-tab shift-tab shift-tab
+expect role:button "New…" | focused
+key enter
+expect role:dialog "New map or mod"
+key escape

@@ -93,6 +93,10 @@ expect #log/scrollbar | not value = fits
   `selected`, `checked`, `expanded`, `disabled`), `value ~ text` (contains), `value ^= text` (starts with),
   `value = text`, or `moved <dx> <dy>` since its `mark`. `not` before a clause inverts it.
 - **Checks retry** until they hold or the timeout (3 s by default) runs out, so scenarios never sleep.
+- **`expect named <sel>`** passes when every visible match has an accessible name: `expect named role:button`.
+- **Script scenarios** (`scenarios/*.sh`) cover what a scenario can't: restarting the app, or the real window
+  (`xtask/winrect.ps1` reads and moves it through Win32). `check.sh` runs them with `$C`, `$DATA` and `$APP_EXE`
+  set, and they launch and quit the app themselves; `window.sh` is the example.
 - **Selectors:** `#id` matches the last path segment, and `#log/scrollbar` matches the last two.
 
 `rust/xtask/check.sh [scenario…]` builds the app with the probe and runs each scenario in a fresh app on a fresh copy

@@ -1,0 +1,35 @@
+# BB-WIN-02: the menu bar from the keyboard. Alt plus a menu's letter opens it, F10 opens the first, and Left/Right
+# move along the bar (wrapping) while one is open. (BB-WIN-03, shortcuts beside items, is drawn by GPUI Kit from
+# the real bindings; the screen frames in scenarios/golden check it.)
+
+key alt-f
+expect "New map or mod…"
+expect role:menu | focused
+
+key right
+expect "Copy log"
+expect no "New map or mod…"
+key right
+expect "Open logs folder"
+key right
+expect "About Blackbird"
+key right
+expect "New map or mod…"
+key left
+expect "About Blackbird"
+key escape
+expect no "About Blackbird"
+
+key alt-e
+expect "Copy log"
+key escape
+key alt-t
+expect "Open logs folder"
+key escape
+key alt-h
+expect "About Blackbird"
+key escape
+key f10
+expect "New map or mod…"
+key escape
+expect no "New map or mod…"
