@@ -3,7 +3,7 @@
 # fake install (xtask/fake-bo3/make.ps1). Run from rust/: bash xtask/render/soak.sh [cycles]
 set -u
 cd "$(dirname "$0")/../.."
-export TEMP="$PWD/target/chase-tmp" TMP="$PWD/target/chase-tmp" BLACKBIRD_DATA_DIR="$PWD/target/fake-data"
+export BLACKBIRD_DATA_DIR="$PWD/target/fake-data"
 C=./target/perf/release/chase.exe
 N="${1:-10}"; fails=0
 c() { timeout 10 $C "$@" >/dev/null 2>&1; }

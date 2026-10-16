@@ -1,0 +1,47 @@
+# Every dialog opens from its usual place, is named by its title, and closes with Escape.
+
+key ctrl-n
+expect role:dialog "New map or mod"
+key escape
+expect no role:dialog "New map or mod"
+
+key ctrl-k
+type Project info
+key enter
+expect role:dialog "zm_fake"
+key escape
+expect no role:dialog "zm_fake"
+
+key ctrl-k
+type Edit launch config
+key enter
+expect role:dialog "Launch config"
+key escape
+expect no role:dialog "Launch config"
+
+click role:button "Setup Doctor"
+expect role:dialog "Setup Doctor"
+key escape
+expect no role:dialog "Setup Doctor"
+
+key ctrl-k
+type Components
+key enter
+expect role:dialog "Components"
+key escape
+expect no role:dialog "Components"
+
+key ctrl-shift-u
+expect role:dialog "Publish to Workshop"
+key escape
+expect no role:dialog "Publish to Workshop"
+
+set open first-run
+expect role:dialog "Find your Black Ops III install"
+key escape
+expect no role:dialog "Find your Black Ops III install"
+
+# Keys reach the app once the last one is gone.
+key ctrl-k
+expect role:dialog "Command palette"
+key escape

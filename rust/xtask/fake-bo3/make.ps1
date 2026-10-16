@@ -2,10 +2,12 @@
 #   powershell -File xtask/fake-bo3/make.ps1
 # Then: $env:BLACKBIRD_DATA_DIR = "<rust>\target\fake-data"; chase launch app
 # Nothing here touches a real install or %APPDATA%\Blackbird.
+#   -Data <folder>  writes the data folder there instead (xtask/check.sh keeps a pristine template).
+param([string]$Data)
 $ErrorActionPreference = 'Stop'
 $rust = Resolve-Path "$PSScriptRoot\..\.."
 $game = Join-Path $rust 'target\fake-bo3'
-$data = Join-Path $rust 'target\fake-data'
+$data = if ($Data) { $Data } else { Join-Path $rust 'target\fake-data' }
 $exe = Join-Path $rust 'target\fake-tool.exe'
 
 rustc -O --edition 2024 "$PSScriptRoot\fake_tool.rs" -o $exe

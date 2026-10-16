@@ -1,0 +1,48 @@
+# The title bar behaves like a Windows menu bar: one menu open at a time, pointing at a neighbour while one is
+# open opens the neighbour, every way of closing works, and keys reach the app again afterwards.
+
+click role:button "File"
+expect "New map or mod…"
+expect role:menu | focused
+
+hover role:button "Edit"
+expect "Copy log"
+expect no "New map or mod…"
+
+hover role:button "Tools"
+expect "Open logs folder"
+expect no "Copy log"
+
+# Clicking the open menu's name closes it.
+click role:button "Tools"
+expect no "Open logs folder"
+
+# With nothing open, pointing at a menu does nothing.
+hover role:button "Edit"
+expect no "Copy log"
+
+# Escape closes.
+click role:button "Edit"
+expect "Copy log"
+key escape
+expect no "Copy log"
+
+# A click elsewhere closes.
+click role:button "Help"
+expect "About Blackbird"
+click role:log
+expect no "About Blackbird"
+
+# Choosing an item runs it and closes the menu.
+click role:button "Help"
+click "About Blackbird"
+expect no role:menuitem "About Blackbird"
+expect role:dialog "Blackbird"
+key escape
+expect no role:dialog "Blackbird"
+
+# Keys still reach the app.
+key ctrl-k
+expect role:dialog "Command palette"
+key escape
+expect no role:dialog "Command palette"

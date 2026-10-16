@@ -57,7 +57,7 @@ context.
 | `chase tree [--root sel] [--depth n]` | Prints the semantic tree, capped at 120 lines with a "narrow with --root" hint | `Button#build "Build" [primary] (1532,62 168×36)` |
 | `chase shot [sel] [--out name]` | PNG of the window or one element; prints its path | `target/chase/shots/build-split.png (168×36)` |
 | `chase act <action> <sel> [args]` | `click`, `dblclick`, `right`, `hover`, `key ctrl+b`, `type "zm_"`, `scroll down 5`, `drag <sel> <sel>`. Input goes through GPUI's in-process event dispatch, never OS-level SendKeys. | `clicked Button#build → BuildSession: running` |
-| | Built so far as top-level verbs: `click`, `right`, `hover <sel>`, `drag <sel\|x,y> <dx> <dy>` (press, move in steps, release), `key`, `type`, `scroll`. | `dragged from Point { x: 700px, y: 394px } by [0.0, 60.0]` |
+| | Built so far as top-level verbs: `click`, `right`, `hover <sel>`, `drag <sel\|x,y> <dx> <dy>` (press, then a frame per step, release), `key`, `type`, `scroll`, `pointer` (what's under the mouse), `query <sel>` (matching nodes as JSON), `run <scenario>…`, `quit`. | `pointer (232,86) over TextInput … "Filter projects"` |
 | `chase cmd <Command>` | Runs a command from the catalogue directly | `ran Build (Ctrl+B)` |
 | `chase state [entity]` | JSON snapshot of app entities that implement `Inspect` | `{"build":{"status":"running","steps":["compile","link"]}}` |
 | `chase wait <cond> [--timeout]` | `idle`, `el:<sel>`, `gone:<sel>`, `text:"…"`, `state:<path>=<v>` | `waited 1.84 s for text:"Build completed"` |
@@ -69,6 +69,57 @@ context.
 
 Ambiguous selectors return the candidates instead of failing, so the agent can narrow its query without a second
 round trip.
+
+## As built: scenarios and `xtask/check.sh`
+
+A check made once is kept as a **scenario** in `rust/scenarios/*.chase`, one step per line:
+
+```
+# Opening a menu, then pointing at its neighbour, opens the neighbour.
+click role:button "File"
+expect "New map or mod…"
+hover role:button "Edit"
+expect "Copy log"
+expect no "New map or mod…"
+mark role:log
+drag 0 60 #split-reach-above
+expect role:log | moved 0 60
+expect #log/scrollbar | not value = fits
+```
+
+- **Actions:** `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
+  `set <key> <value>`, `wait [ms]`, `mark <sel>`, `timeout <ms>`.
+- **Checks:** `expect <sel>`, `expect no <sel>`, and `expect <sel> | <clause>`. A clause is a state (`focused`,
+  `selected`, `checked`, `expanded`, `disabled`), `value ~ text` (contains), `value ^= text` (starts with),
+  `value = text`, or `moved <dx> <dy>` since its `mark`. `not` before a clause inverts it.
+- **Checks retry** until they hold or the timeout (3 s by default) runs out, so scenarios never sleep.
+- **Selectors:** `#id` matches the last path segment, and `#log/scrollbar` matches the last two.
+
+`rust/xtask/check.sh [scenario…]` builds the app with the probe and runs each scenario in a fresh app on a fresh copy
+of the fake install's data. The copy is made by `xtask/fake-bo3/make.ps1 -Data`. A failure names the line, what was
+wanted and what was there:
+
+```
+FAIL scenarios/menus.chase:9: expect "Copy log"
+    nothing visible matches "Copy log"
+```
+
+It only ever stops its own `target\debug` app, never a release preview or the installed Blackbird.
+
+Titanium exposes what scenarios need, as real accessibility:
+- every scrolling list's track is a `ScrollBar` whose value is `fits` or `120 of 840 px`;
+- the split's seam is a `Splitter` valued at the top pane's height;
+- the status bar is a `Status` valued at its message;
+- dialogs are named by their title.
+
+Rules learned building it:
+- **Probes find each other beside the exe.** The probe and the CLI meet in `chase-sessions` next to their exe
+  (`target/debug`, `target/perf/release`), so builds, worktrees and agents never pick up each other's session.
+  `CHASE_SESSIONS` overrides the location.
+- **Synthetic input must look like real input.** A drag draws a frame between steps. GPUI Kit's resize handles read
+  their drag state when they paint, so a drag squeezed into one frame was dropped every other time.
+- **Prove a scenario can fail.** Break the behaviour on purpose and watch the scenario fail at the right line
+  before trusting a pass.
 
 ## Test tiers
 

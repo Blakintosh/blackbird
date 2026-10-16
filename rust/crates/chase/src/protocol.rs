@@ -42,6 +42,14 @@ pub enum Request {
     },
     /// Returns after the next frame has been drawn.
     Wait,
+    /// Every element matching `selector`, as a JSON array of `Node`s (hidden ones included; check `visible`).
+    Query {
+        selector: String,
+    },
+    /// Where the pointer is and the innermost element under it.
+    Pointer,
+    /// Closes the app (its quit hooks run, as for a normal close).
+    Quit,
     /// Scrolls `steps` times by `delta` px over `selector` (or the window centre) and times each frame on the UI
     /// thread: input dispatch, then layout and paint (`Window::draw`), then present.
     /// Scroll `selector` `steps` times by `delta`, or with `keys`, press them in turn; time each dispatch and draw.
@@ -71,11 +79,12 @@ pub struct Node {
 }
 
 impl Node {
-    /// `#id` matches the last path segment; `"text"` matches the label; `role:button "Build"` both.
+    /// `#id` matches the last path segment, `#log/scrollbar` the last segments; `"text"` matches the label;
+    /// `role:button "Build"` both.
     pub fn matches(&self, selector: &str) -> bool {
         let selector = selector.trim();
         if let Some(id) = selector.strip_prefix('#') {
-            return self.path.rsplit('/').next() == Some(id) || self.path == id;
+            return self.path == id || self.path.ends_with(&format!("/{id}"));
         }
         let (role, label) = match selector.strip_prefix("role:") {
             Some(rest) => {
@@ -113,7 +122,7 @@ impl Node {
     }
 }
 
-/// Where a running probe announces itself: `%TEMP%/chase/<pid>.json`.
+/// How a running probe is reached; it announces itself in `sessions_dir()/<pid>.json`.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Session {
     pub pid: u32,
@@ -121,8 +130,17 @@ pub struct Session {
     pub target: String,
 }
 
+/// Where probes announce themselves: `chase-sessions` beside the running exe. The app, the story host and the
+/// `chase` CLI of one build share a folder (`target/debug`, `target/perf/release`), so a build only ever talks to
+/// its own apps, and two worktrees or two agents never pick up each other's session. `CHASE_SESSIONS` overrides it.
 pub fn sessions_dir() -> std::path::PathBuf {
-    std::env::temp_dir().join("chase")
+    if let Some(dir) = std::env::var_os("CHASE_SESSIONS") {
+        return dir.into();
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("chase-sessions")))
+        .unwrap_or_else(|| std::env::temp_dir().join("chase"))
 }
 
 #[cfg(test)]
@@ -151,5 +169,7 @@ mod tests {
         assert!(n.matches("role:button"));
         assert!(!n.matches("role:checkbox \"Build\""));
         assert!(!n.matches("#run"));
+        assert!(n.matches("#toolbar/build"));
+        assert!(!n.matches("#bar/build"));
     }
 }

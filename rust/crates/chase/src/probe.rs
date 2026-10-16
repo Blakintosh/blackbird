@@ -31,7 +31,7 @@ pub struct Host {
 
 type Job = (Request, Sender<Response>);
 
-/// Starts the probe for `window`. Announces itself in `%TEMP%/chase/<pid>.json`.
+/// Starts the probe for `window`. Announces itself in `sessions_dir()/<pid>.json`.
 pub fn start(window: AnyWindowHandle, target: &str, host: Host, cx: &mut App) -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").context("binding the chase probe")?;
     let port = listener.local_addr()?.port();
@@ -108,6 +108,10 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             Ok(format!("clicked {}", node.line()))
         }),
         #[cfg(feature = "inspect")]
+        Request::Query { selector } => on_window(cx, &mut |window: &mut Window, _: &mut App| query(window, &selector)),
+        #[cfg(feature = "inspect")]
+        Request::Pointer => on_window(cx, &mut |window: &mut Window, _: &mut App| Ok(pointer(window))),
+        #[cfg(feature = "inspect")]
         Request::Hover { selector } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
             let node = find(window, &selector)?;
             let [x, y, w, h] = node.bounds;
@@ -119,19 +123,15 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             Ok(format!("hovered {}", node.line()))
         }),
         #[cfg(feature = "inspect")]
-        Request::Drag { from, by } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
-            let start = match from.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
-                Some((x, y)) => point(px(x), px(y)),
-                None => {
-                    let [x, y, w, h] = find(window, &from)?.bounds;
-                    point(px(x + w / 2.), px(y + h / 2.))
-                }
-            };
-            drag(window, start, point(px(by[0]), px(by[1])), cx);
-            Ok(format!("dragged from {start:?} by {by:?}"))
-        }),
+        Request::Drag { from, by } => drag(&from, by, window, cx).await,
         #[cfg(not(feature = "inspect"))]
-        Request::Tree | Request::Shot { .. } | Request::Click { .. } | Request::Hover { .. } | Request::Drag { .. } => {
+        Request::Tree
+        | Request::Shot { .. }
+        | Request::Click { .. }
+        | Request::Hover { .. }
+        | Request::Drag { .. }
+        | Request::Query { .. }
+        | Request::Pointer => {
             Err("this build has the probe without `inspect`: tree, shot and click need it".into())
         }
         Request::Perf { selector, steps, delta, keys } => {
@@ -168,6 +168,15 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             on_window(cx, &mut |window: &mut Window, cx: &mut App| (host.set)(&key, &value, window, cx))
         }
         Request::Wait => next_frame(window, cx).await.map(|()| "drawn".into()),
+        Request::Quit => {
+            // Shortly after replying: quitting ends the process, reply and all.
+            cx.spawn(async |cx: &mut AsyncApp| {
+                cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+            Ok("quitting".into())
+        }
     }
 }
 
@@ -201,6 +210,9 @@ fn nodes(window: &Window) -> Vec<Node> {
             }
             if s.disabled() == Some(true) {
                 states.push("disabled".into());
+            }
+            if s.focused() == Some(true) {
+                states.push("focused".into());
             }
             let b = s.bounds();
             Node {
@@ -256,22 +268,90 @@ fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, button: MouseBu
 }
 
 #[cfg(feature = "inspect")]
-fn drag(window: &mut Window, start: Point<gpui_kit::Pixels>, by: Point<gpui_kit::Pixels>, cx: &mut App) {
-    let modifiers = Modifiers::default();
-    let left = MouseButton::Left;
-    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: start, pressed_button: None, modifiers }), cx);
-    window.dispatch_event(
-        PlatformInput::MouseDown(MouseDownEvent { button: left, position: start, modifiers, click_count: 1, first_mouse: false }),
-        cx,
-    );
+fn query(window: &Window, selector: &str) -> Result<String, String> {
+    let found: Vec<Node> = nodes(window).into_iter().filter(|n| n.matches(selector)).collect();
+    serde_json::to_string(&found).map_err(|e| e.to_string())
+}
+
+/// Where the pointer is, and the innermost (smallest) visible element under it.
+#[cfg(feature = "inspect")]
+fn pointer(window: &Window) -> String {
+    let p = window.mouse_position();
+    let (x, y) = (f32::from(p.x), f32::from(p.y));
+    let under = nodes(window)
+        .into_iter()
+        .filter(|n| n.visible && x >= n.bounds[0] && x < n.bounds[0] + n.bounds[2] && y >= n.bounds[1] && y < n.bounds[1] + n.bounds[3])
+        .min_by(|a, b| (a.bounds[2] * a.bounds[3]).total_cmp(&(b.bounds[2] * b.bounds[3])));
+    match under {
+        Some(node) => format!("pointer ({x:.0},{y:.0}) over {}", node.line()),
+        None => format!("pointer ({x:.0},{y:.0}) over nothing observed"),
+    }
+}
+
+/// Like a real mouse: a frame is drawn between every step. Some handlers read the drag state when they paint
+/// (GPUI Kit's resize handles do), so a drag squeezed into one frame isn't what users do.
+#[cfg(feature = "inspect")]
+async fn drag(from: &str, by: [f32; 2], window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<String, String> {
+    let step = |cx: &mut AsyncApp, f: &mut dyn FnMut(&mut Window, &mut App) -> Result<(), String>| {
+        cx.update_window(window, |_, window, cx| f(window, cx)).map_err(|e| e.to_string())?
+    };
+    let mut start = point(px(0.), px(0.));
+    step(cx, &mut |window, cx| {
+        start = match from.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
+            Some((x, y)) => point(px(x), px(y)),
+            None => {
+                let [x, y, w, h] = find(window, from)?.bounds;
+                point(px(x + w / 2.), px(y + h / 2.))
+            }
+        };
+        drag_event(window, DragStep::Press(start), cx);
+        Ok(())
+    })?;
     const STEPS: usize = 12;
     let mut position = start;
-    for step in 1..=STEPS {
-        let t = step as f32 / STEPS as f32;
-        position = point(start.x + by.x * t, start.y + by.y * t);
-        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(left), modifiers }), cx);
+    for i in 1..=STEPS {
+        next_frame(window, cx).await?;
+        let t = i as f32 / STEPS as f32;
+        position = point(start.x + px(by[0]) * t, start.y + px(by[1]) * t);
+        step(cx, &mut |window, cx| {
+            drag_event(window, DragStep::Move(position), cx);
+            Ok(())
+        })?;
     }
-    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: left, position, modifiers, click_count: 1 }), cx);
+    next_frame(window, cx).await?;
+    step(cx, &mut |window, cx| {
+        drag_event(window, DragStep::Release(position), cx);
+        Ok(())
+    })?;
+    Ok(format!("dragged from {start:?} by {by:?}"))
+}
+
+#[cfg(feature = "inspect")]
+enum DragStep {
+    Press(Point<gpui_kit::Pixels>),
+    Move(Point<gpui_kit::Pixels>),
+    Release(Point<gpui_kit::Pixels>),
+}
+
+#[cfg(feature = "inspect")]
+fn drag_event(window: &mut Window, step: DragStep, cx: &mut App) {
+    let modifiers = Modifiers::default();
+    let left = MouseButton::Left;
+    match step {
+        DragStep::Press(position) => {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent { button: left, position, modifiers, click_count: 1, first_mouse: false }),
+                cx,
+            );
+        }
+        DragStep::Move(position) => {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(left), modifiers }), cx);
+        }
+        DragStep::Release(position) => {
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: left, position, modifiers, click_count: 1 }), cx);
+        }
+    }
 }
 
 #[cfg(feature = "inspect")]

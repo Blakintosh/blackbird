@@ -11,7 +11,15 @@
 //! chase wait
 //! chase scroll ['#id'] [--by 600]
 //! chase perf ['#id'] [--steps 240] [--delta 120]
+//! chase hover 'role:button "Edit"'
+//! chase drag '#split-reach-above' 0 60
+//! chase pointer
+//! chase query '#scrollbar'
+//! chase run rust/scenarios/menus.chase
+//! chase quit
 //! ```
+
+mod scenario;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -89,7 +97,11 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             let delta = flag("--delta").map(|s| s.parse()).transpose().context("--delta")?.unwrap_or(120.0);
             send(Request::Perf { selector: first(), steps, delta, keys: flag("--keys") })
         }
-        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
+        "pointer" => send(Request::Pointer),
+        "query" => send(Request::Query { selector: first().ok_or_else(|| anyhow!("query what?"))? }),
+        "quit" => send(Request::Quit),
+        "run" => scenario::run(&positional.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &send),
+        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|quit (see docs/rust/chase.md)".into()),
     }
 }
 

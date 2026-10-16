@@ -3,8 +3,7 @@
 #   target/dev.sh [build|launch|both]   (default both)
 set -u
 cd "$(dirname "$0")/../.."
-export TEMP="$PWD/target/chase-tmp" TMP="$PWD/target/chase-tmp" BLACKBIRD_DATA_DIR="$PWD/target/fake-data"
-mkdir -p "$TEMP"
+export BLACKBIRD_DATA_DIR="$PWD/target/fake-data"
 what="${1:-both}"
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='modlauncher.exe'\" | ? { \$_.ExecutablePath -like 'J:\Github\blackbird-public\rust\target\*' } | % { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1
 if [ "$what" != launch ]; then

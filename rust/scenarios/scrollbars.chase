@@ -1,0 +1,13 @@
+# Scrolling lists show a vertical scrollbar whose position follows the list. The fake install has two projects,
+# which fit until the top pane is made as short as it goes.
+
+expect #projects/scrollbar | value = fits
+
+drag 0 -600 #split-reach-above
+expect #projects/scrollbar | value ^= 0 of
+
+scroll 400 role:tree "Projects"
+expect #projects/scrollbar | not value ^= 0 of
+
+scroll -400 role:tree "Projects"
+expect #projects/scrollbar | value ^= 0 of

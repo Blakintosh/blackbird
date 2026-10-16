@@ -1,0 +1,20 @@
+# The split between the panes and the log can be caught a few pixels either side of its line, and the seam
+# follows the pointer exactly from where it was pressed.
+
+mark role:log
+drag 0 60 #split-reach-above
+expect role:log | moved 0 60
+
+mark role:log
+drag 0 -60 #split-reach-below
+expect role:log | moved 0 -60
+
+# The handle itself still works between the two bands.
+mark role:log
+drag 0 40 #split-seam
+expect role:log | moved 0 40
+drag 0 -40 #split-seam
+
+# It stops at the top pane's minimum height (160 px), however far it's pulled.
+drag 0 -600 #split-reach-above
+expect #split-seam | value = 160 px

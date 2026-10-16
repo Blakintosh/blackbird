@@ -3,7 +3,7 @@
 # Full render sweep: every main screen and dialog, in one theme. target/sweep.sh <theme>
 set -u
 cd "$(dirname "$0")/../.."
-export TEMP="$PWD/target/chase-tmp" TMP="$PWD/target/chase-tmp" BLACKBIRD_FAKE_STEAM=1
+export BLACKBIRD_FAKE_STEAM=1
 C=./target/debug/chase.exe
 t="$1"; out="target/chase/sweep/$t"; mkdir -p "$out"
 c() { timeout 10 $C "$@" >/dev/null 2>&1; }
