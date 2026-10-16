@@ -138,9 +138,20 @@ fn launch(target: &str, theme: Option<String>) -> anyhow::Result<String> {
         command.args(["--theme", theme]);
     }
     let started = Instant::now();
+    let spawned_at = std::time::SystemTime::now();
+    // The app outlives this command, so it mustn't hold this command's pipes: a caller capturing chase's output
+    // (`out=$(chase launch …)`) would otherwise wait for the app to exit.
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    winx::processes::keep_std_handles_private();
     let child = command.spawn().with_context(|| format!("starting {target}"))?;
     let session_file = sessions_dir().join(format!("{}.json", child.id()));
-    while !session_file.exists() {
+    // Windows reuses process ids, so a file left by an earlier session with the same id doesn't count: only one
+    // written after this launch does.
+    let fresh = |path: &std::path::Path| {
+        std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|written| written >= spawned_at - Duration::from_secs(1))
+    };
+    while !fresh(&session_file) {
         if started.elapsed() > Duration::from_secs(20) {
             bail!("{target} started but its probe never announced itself");
         }

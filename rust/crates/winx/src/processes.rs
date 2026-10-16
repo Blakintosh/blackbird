@@ -92,6 +92,26 @@ pub(crate) fn for_each_process(mut f: impl FnMut(u32, String)) -> Result<(), Err
     Ok(())
 }
 
+/// Stops this process's stdin, stdout and stderr from being inherited by processes it starts. A launcher whose own
+/// output is being captured (`out=$(chase launch app)`) would otherwise hand the capture pipe to a long-lived child,
+/// and whoever reads the pipe would wait for that child to exit. Std's `Command` inherits every inheritable handle,
+/// not only the three it sets.
+pub fn keep_std_handles_private() {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation};
+    let handles = [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()];
+    for raw in handles {
+        if raw.is_null() {
+            continue;
+        }
+        // SAFETY: the handles are this process's own std handles, valid for its lifetime; clearing the inherit
+        // flag changes nothing about how this process uses them. A failure (e.g. a console handle) is harmless.
+        unsafe {
+            SetHandleInformation(HANDLE(raw), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)).ok();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
