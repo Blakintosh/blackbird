@@ -83,3 +83,11 @@ Release build, fake install, 15 cycles of: a build to completion (gdtdb, Dragon 
 mid-run, Run then Close game, a two-project batch build, and project switches by keyboard (45 builds, 15 cancels,
 15 launches). Private memory 102.8 MB after 5 cycles, 104.1 after 10, 104.2 after 15; handles 656–663; threads 67–71;
 no game process left behind; the app answered throughout.
+
+### Soak with outcome checks (`xtask/render/soak.sh`)
+
+10 cycles on the final release build, 112 checks, 0 failures. Each cycle checks that a build saves "succeeded" and its
+log ends "Build completed successfully.", a cancelled build saves "cancelled" and leaves no dragon or gdtdb process, Run
+starts exactly one game and Close ends it, and a two-project batch updates both projects' results. At the end the
+settings file still parses and the app answers. Memory 139.1 MB private at start (before the first trim), 103.6 MB
+after 10 cycles; handles 656 → 659; threads 71 → 67.
