@@ -60,8 +60,3 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
-
-# GPUI's Windows backend with one addition: `--software-render` picks the WARP adapter (BB-BOOT-07). See
-# vendor/gpui-pre-windows/BLACKBIRD.md; drop the patch once upstream can choose an adapter.
-[patch.crates-io]
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
