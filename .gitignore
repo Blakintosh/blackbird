@@ -177,8 +177,9 @@ DocProject/Help/*.hhp
 DocProject/Help/Html2
 DocProject/Help/html
 
-# Click-Once directory
+# Click-Once directory (not the Rust app's publish module)
 publish/
+!rust/crates/*/src/publish/
 
 # Publish Web Output
 *.[Pp]ublish.xml

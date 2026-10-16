@@ -231,6 +231,11 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
     });
 }
 
+/// Whether a dialog is open over the window.
+pub fn is_open(window: &mut Window, cx: &mut App) -> bool {
+    window.has_active_dialog(cx)
+}
+
 pub fn close(window: &mut Window, cx: &mut App) {
     window.close_dialog(cx);
 }

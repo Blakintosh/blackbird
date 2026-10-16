@@ -149,16 +149,23 @@ pub fn dragon_exe(install: &Install) -> Option<String> {
     Path::new(&path).is_file().then_some(path)
 }
 
+/// A zone's stock-carry dependency (`DragonLinker.StockDependencyOf`): none without a marker file; a marker that
+/// exists but can't be read still counts.
+pub fn stock_carry(folder: &str, zone: &str) -> Option<bb_core::build::dragon::StockDependency> {
+    let marker = dragon::carry_marker_path(folder, zone);
+    if !Path::new(&marker).is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&marker).ok();
+    dragon::stock_dependency(&marker, text.as_deref())
+}
+
 /// Plans one project's build, reading its stock-carry markers.
 pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose: Purpose, link_stock_anyway: bool) -> PlanDecision {
     let ps = settings.project_or_default(&project.key().to_string());
     let steps = project_steps(project, &ps);
     let exe = dragon_exe(install);
-    let stock_carry = |folder: &str, zone: &str| {
-        let marker = dragon::carry_marker_path(folder, zone);
-        let text = std::fs::read_to_string(&marker).ok();
-        dragon::stock_dependency(&marker, text.as_deref())
-    };
+    let stock_carry = |folder: &str, zone: &str| stock_carry(folder, zone);
     let inputs = PlanInputs {
         game_path: &install.game,
         tools_path: &install.tools,
@@ -209,4 +216,37 @@ pub fn plan_selection(
         }
     }
     BatchDecision::Ready { plans, launch }
+}
+
+/// Prepare for publish (BB-DRAG-04, BB-WS): link only, all languages, no launch, the stock linker unless the project
+/// needs Dragon. `Err` is the status line when there's nothing to link (C# `PrepareSelectedProjectForPublishAsync`).
+pub fn plan_publish(install: &Install, settings: &Settings, project: &Project, link_stock_anyway: bool) -> Result<BatchDecision, String> {
+    match decide(install, settings, project, Purpose::PreparePublish, link_stock_anyway) {
+        PlanDecision::AskStockAnyway(question) => Ok(BatchDecision::Ask(question)),
+        PlanDecision::Ready(plan) if plan.steps.is_empty() => Err(if project.kind == ProjectKind::Mod {
+            "Select at least one mod zone before preparing for publish.".to_string()
+        } else {
+            "Couldn't create a publish-ready link command.".to_string()
+        }),
+        PlanDecision::Ready(plan) => Ok(BatchDecision::Ready {
+            plans: vec![ProjectPlan { key: project.key().to_string(), name: project.name.clone(), steps: plan.steps }],
+            launch: None,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bb_drag_02_no_marker_is_no_carry() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_string_lossy().into_owned();
+        assert!(stock_carry(&folder, "zm_a").is_none());
+        let marker = dragon::carry_marker_path(&folder, "zm_a");
+        std::fs::create_dir_all(std::path::Path::new(&marker).parent().unwrap()).unwrap();
+        std::fs::write(&marker, r#"{"carried":["a"],"sound_aliases":0}"#).unwrap();
+        assert!(stock_carry(&folder, "zm_a").is_some());
+    }
 }

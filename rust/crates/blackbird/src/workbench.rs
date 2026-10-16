@@ -249,7 +249,16 @@ impl Focusable for Workbench {
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A dialog or menu that closed leaves nothing focused; take focus back so shortcuts keep working.
+        if window.focused(cx).is_none() && !titanium::overlay::is_dialog_open(window, cx) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| {
+                if window.focused(cx).is_none() {
+                    focus.focus(window, cx);
+                }
+            });
+        }
         let install = self.projects.read(cx).install.clone();
         let body = match install {
             InstallState::Searching | InstallState::NotFound => {

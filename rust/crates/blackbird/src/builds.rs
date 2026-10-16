@@ -33,6 +33,17 @@ struct Request {
     selected: Vec<Project>,
     run_after: bool,
     ignore_errors: bool,
+    /// Prepare for publish rather than a build.
+    publish: bool,
+}
+
+/// What planning hands back to the UI thread.
+enum Planned {
+    Decision(BatchDecision),
+    /// Prepare for publish, after its XPaks went to the Recycle Bin.
+    Publish { plans: Vec<bb_core::build::run::ProjectPlan>, moved_xpaks: usize },
+    /// Nothing ran; the status line says why.
+    Refused(String),
 }
 
 impl Workbench {
@@ -226,7 +237,22 @@ impl Workbench {
             self.set_status(&reason, cx);
             return;
         }
-        self.plan_and_start(Request { install, selected, run_after, ignore_errors }, false, window, cx);
+        self.plan_and_start(Request { install, selected, run_after, ignore_errors, publish: false }, false, window, cx);
+    }
+
+    /// Prepare for publish (Publish's "Prepare now"): clean generated XPaks to the Recycle Bin, then link all
+    /// languages without running the game.
+    pub(crate) fn prepare_for_publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.read(cx).is_running() {
+            self.set_status("A build is already running.", cx);
+            return;
+        }
+        let (Some(install), Some(project)) = (self.install(cx), self.projects.read(cx).active().cloned()) else {
+            self.set_status("Choose a project first.", cx);
+            return;
+        };
+        let request = Request { install, selected: vec![project], run_after: false, ignore_errors: false, publish: true };
+        self.plan_and_start(request, false, window, cx);
     }
 
     /// Plans in the background, then starts the build or asks about linking without Dragon.
@@ -241,16 +267,28 @@ impl Workbench {
         let planning = {
             let request = request.clone();
             cx.background_spawn(async move {
-                build_inputs::plan_selection(
-                    &request.install,
-                    &env,
-                    &settings,
-                    &request.selected,
-                    &tree,
-                    request.run_after,
-                    batch_launch,
-                    link_stock_anyway,
-                )
+                if !request.publish {
+                    return Planned::Decision(build_inputs::plan_selection(
+                        &request.install,
+                        &env,
+                        &settings,
+                        &request.selected,
+                        &tree,
+                        request.run_after,
+                        batch_launch,
+                        link_stock_anyway,
+                    ));
+                }
+                let Some(project) = request.selected.first() else { return Planned::Refused(String::new()) };
+                match build_inputs::plan_publish(&request.install, &settings, project, link_stock_anyway) {
+                    Err(why) => Planned::Refused(why),
+                    Ok(BatchDecision::Ready { plans, .. }) => match bb_fsops::clean_xpaks(&project.path, &bb_fsops::ShellRecycleBin) {
+                        Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
+                        Ok(None) => Planned::Refused("The XPaks weren't cleaned, so nothing was built.".to_string()),
+                        Err(e) => Planned::Refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
+                    },
+                    Ok(ask) => Planned::Decision(ask),
+                }
             })
         };
         let window_handle = window.window_handle();
@@ -258,8 +296,11 @@ impl Workbench {
             let decision = planning.await;
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |this, cx| match decision {
-                    BatchDecision::Ready { plans, launch } => this.start_planned(request, plans, launch, cx),
-                    BatchDecision::Ask(question) => this.ask_stock_anyway(question, request, window, cx),
+                    Planned::Decision(BatchDecision::Ready { plans, launch }) => this.start_planned(request, plans, launch, None, cx),
+                    Planned::Decision(BatchDecision::Ask(question)) => this.ask_stock_anyway(question, request, window, cx),
+                    Planned::Publish { plans, moved_xpaks } => this.start_planned(request, plans, None, Some(moved_xpaks), cx),
+                    Planned::Refused(why) if !why.is_empty() => this.set_status(&why, cx),
+                    Planned::Refused(_) => {}
                 })
                 .ok();
             })
@@ -272,6 +313,7 @@ impl Workbench {
         request: Request,
         plans: Vec<bb_core::build::run::ProjectPlan>,
         launch: Option<Command>,
+        moved_xpaks: Option<usize>,
         cx: &mut Context<Self>,
     ) {
         if self.session.read(cx).is_running() {
@@ -282,7 +324,10 @@ impl Workbench {
             cx.notify();
         });
         self.status = None;
-        let kind = BuildKind::Build { ignore_errors: request.ignore_errors };
+        let kind = match moved_xpaks {
+            Some(moved_xpaks) => BuildKind::PreparePublish { moved_xpaks },
+            None => BuildKind::Build { ignore_errors: request.ignore_errors },
+        };
         self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, cx));
     }
 

@@ -250,9 +250,19 @@ impl PublishModel {
             ActionKind::RetrySteam => self.retry_steam(cx),
             ActionKind::PullWorkshop => self.confirm_pull(window, cx),
             ActionKind::CleanXpaks => self.clean_xpaks(cx),
+            // These run in the main window, so Publish closes first (one dialog at a time).
             ActionKind::SetupDoctor | ActionKind::BuildNow | ActionKind::ReadyForPublish => {
-                self.show_error("Building from Publish isn't available in this build yet.", None);
-                cx.notify();
+                let bench = self.bench.clone();
+                titanium::overlay::close_dialog(window, cx);
+                window.defer(cx, move |window, cx| {
+                    bench
+                        .update(cx, |b, cx| match kind {
+                            ActionKind::SetupDoctor => b.run_command(crate::commands::Command::SetupDoctor, window, cx),
+                            ActionKind::BuildNow => b.build(bb_core::build::mode::Trigger::BuildOnly, window, cx),
+                            _ => b.prepare_for_publish(window, cx),
+                        })
+                        .ok();
+                });
             }
         }
     }
