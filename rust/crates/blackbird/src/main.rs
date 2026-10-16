@@ -77,8 +77,7 @@ fn main() {
                     }
                     // `chase set stats switch`: saved-log switch times since the last ask (p50, p95, max).
                     "stats" if value == "renders" => {
-                        let (renders, focused) = bench.update(cx, |b, _| (std::mem::take(&mut b.renders), ()));
-                        let _ = focused;
+                        let renders = bench.update(cx, |b, _| std::mem::take(&mut b.renders));
                         Ok(format!("{renders} workbench renders; focus: {:?}", window.focused(cx).is_some()))
                     }
                     "stats" => {

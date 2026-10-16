@@ -4,7 +4,6 @@ use bb_core::launch::RunTarget;
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
-use crate::projects::Projects;
 use crate::workbench::{BuildMode, Steps, Workbench};
 
 /// The Build button's face and why it can't start (empty when it can).

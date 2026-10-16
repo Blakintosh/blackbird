@@ -395,7 +395,7 @@ pub fn group(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -434,7 +434,8 @@ mod tests {
     /// `cargo test -p bb-core --release -- --ignored log_append_slope --nocapture`.
     #[test]
     #[ignore = "timing; run in release"]
-    #[allow(clippy::print_stdout)]
+    // allow: a timing measurement, not logic; it reads the clock and prints the result.
+    #[allow(clippy::print_stdout, clippy::disallowed_methods)]
     fn log_append_slope() {
         let batch: String = (0..1000).map(|i| if i % 50 == 0 { format!("^1ERROR: line {i}
 ") } else { format!("^7Linking asset {i}
