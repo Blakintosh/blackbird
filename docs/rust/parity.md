@@ -1,6 +1,6 @@
 # Parity checklist
 
-Every behaviour of the C# Blackbird that the Rust version must keep. A row is done when a test whose name contains
+Every behaviour of the C# Blackbird that the Rust version must keep. **Parity source: `main` (Blackbird 1.0.0) plus the run-map feature from `feat/run-into-map` (f2f7e07).** A row is done when a test whose name contains
 its ID in snake case passes (`bb_build_07_…`), and its story exists if it has a screen state. `xtask lint` (TI-PAR-01)
 checks this. **Source** points at the C# code that defines the behaviour today. Paths are under `Blackbird/`, and
 `MWVM` is `ViewModels/MainWindowViewModel.cs`.
@@ -19,21 +19,21 @@ T3 story, T5 manual smoke.
 | BB-BOOT-05 | Migrate `%APPDATA%\Typhoon` → `%APPDATA%\Blackbird` without overwriting. Skipped when `BLACKBIRD_DATA_DIR` is set. | `App.axaml.cs` | T1 | ☐ |
 | BB-BOOT-06 | Mica only once Windows grants it; otherwise a solid tint | `App.axaml.cs` | T5 | ☐ |
 | BB-BOOT-07 | `--software-render` fallback (GPUI equivalent: WARP adapter) | `Program.cs` | T5 | ☐ |
-| BB-BOOT-08 | Update check at most once a day, after the first frame | `Updater.cs`, `MWVM` | T1 | ☐ |
+| BB-BOOT-08 | Once a day, after the first frame, Blackbird's updater and the components check run together. Both are gated by `LastUpdateCheckUtc`; components are also gated by `CheckComponentUpdates`. | `App.axaml.cs:92-103` | T1 | ☐ |
 | BB-BOOT-09 | Exit: synchronous settings flush, drain the log-write queue for up to 2 s, Steam shutdown, then install on close or relaunch | `App.axaml.cs` | T1 | ☐ |
 
 ## Settings
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-SET-01 | `settings.json` schema: window bounds, paths, last project, recents (8), palette recents (8), collapsed groups, cached projects, per-project settings, tool shortcuts, theme, `UseBbLinker` (default true), `LastUpdateCheckUtc` | `Services/JsonSettingsService.cs` | T1 golden | ☐ |
+| BB-SET-01 | `settings.json` schema (PascalCase keys, no naming policy): window bounds, paths, last project and type, recents (8), palette recents (8), collapsed groups, cached projects, per-project settings, tool shortcuts, theme, `UseDragon` (default true; missing or null reads true), `LastUpdateCheckUtc`, `CheckComponentUpdates` (default true). The Rust reader also maps the branch-era `UseBbLinker` to `UseDragon` (C# drops it). | `Services/JsonSettingsService.cs:42-44,165-167,255-276` | T1 golden | ☐ |
 | BB-SET-02 | Per-project settings: display name, category, favourite, notes, launch config index, dvars per config, build language, step toggles and modes, presets, build mode, checked zones, run options, `QuickLaunchMap`, `LaunchOnline`, last build status/counts/time/duration, `LastPublishPrepTimestamp` | `Models/ProjectSettings.cs` | T1 golden | ☐ |
 | BB-SET-03 | Atomic write: temp file, flush, replace, keep `.bak` | `JsonSettingsService.cs` | T1 | ☐ |
 | BB-SET-04 | Debounced 400 ms. The snapshot is taken on change and written in the background, ordered by sequence. | same | T1 | ☐ |
 | BB-SET-05 | Corrupt file → `.corrupt-<ts>`, restore `.bak`. Locked file → writes blocked for the session, `LoadError` shown. | same | T1 + T3 | ☐ |
 | BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ☐ |
 | BB-SET-07 | First Rust run reads the C# `settings.json` (v1) and migrates its stringly fields to enums (v2) without data loss | new | T1 golden | ☐ |
-| BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `link-stamps/*.stamp`, `updates.log` | `AppPaths.cs` | T1 | ☐ |
+| BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `updates.log`, `crash.log`. Outside the data folder: the component registry `blackbird.json` (BB-COMP-01/02). | `AppPaths.cs` | T1 | ☐ |
 
 ## Install detection and setup
 
@@ -68,20 +68,20 @@ T3 story, T5 manual smoke.
 | BB-BUILD-02 | Light: `radiant_modtools -ledSilent +low\|+medium\|+high +localprobes +forceclean +recompute <map>` | same | T1 golden | ☐ |
 | BB-BUILD-03 | Link: `linker_modtools`. Mods link each ticked zone with `-fs_game <mod>`. | `MWVM.AddLinkCommands` | T1 golden | ☐ |
 | BB-BUILD-04 | Languages: one `-language` per language, or all 12. "Default" = game language for Dev, all for Ship. | same | T1 golden | ☐ |
-| BB-BUILD-05 | A normal link splits into a main `-skiploc` run plus a `-spawnedchild -localized` run per language. Publish prep uses one combined run. | same | T1 golden | ☐ |
+| BB-BUILD-05 | Every link, Dragon or stock, is one command: `<-language …> [-fs_game m] -modsource <zone>`. No `-skiploc` / `-spawnedchild -localized` split on main. | `MWVM.AddLinkCommands` ~3319-3430 | T1 golden | ☐ |
 | BB-BUILD-06 | `gdtdb /update` first, gated by SHA-256 over GDT and deffile inputs plus the `gdt.db`/WAL fingerprint | `Services/GdtDbGate` | T1 | ☐ |
-| BB-BUILD-07 | `LinkStamp` skips an unchanged link and replays the last output | `Services/LinkStamp` | T1 | ☐ |
-| BB-BUILD-08 | bb-linker: `BLACKBIRD_BB_LINKER` or `bb-linker\bb-linker.exe`; toggled in Tools; `BBL_REAL_BUILD=1` | `Services/BbLinker.cs` | T1 | ☐ |
-| BB-BUILD-09 | bb-linker exit `0x0BB10001`/`0x0BB10002` → insert the stock linker as the next step | `BuildService.cs` | T1 | ☐ |
-| BB-BUILD-10 | `-progress \\.\pipe\blackbird-link-…` JSON lines (`run`, `zone`, `progress`, `end`). Only passed if supported; capability cached by exe stamp (C# spawns the exe every time). | `BuildService.cs`, `BbLinker.cs` | T1 | ☐ |
+| BB-BUILD-07 | ~~Link stamps~~ Dropped: `LinkStamp.cs` was removed on main (1239fa1); Dragon skips unchanged work itself. | — | — | dropped |
+| BB-BUILD-08 | Dragon is found from `BLACKBIRD_DRAGON`, else `<tools>\bin\dragon.exe`. Tools > "Link with Dragon" is disabled with `MissingReason` when Dragon is missing, and checked only when installed and `UseDragon` is on. Dragon is looked for again on window activation and before each build. A Dragon step gets `TA_GAME_PATH`, `TA_TOOLS_PATH` (trailing `\`) and `BBL_REAL_BUILD=1`. | `Services/DragonLinker.cs:124-142`, `MWVM.RefreshDragon`, `PlanBuildAsync` | T1 | ☐ |
+| BB-BUILD-09 | Dragon exit codes: `0x0BB10001` (unsupported) and `0x0BB10002` (internal) insert the stock linker as the next step, unless the project has a stock-carry marker, in which case the build fails with `CarryFailureMessage`. `0x0BB10003` (stock carry) always fails. `0x0BB10004` (outputs held) is Dragon's own failed build and never falls back. | `DragonLinker.AfterStep:301`, `BuildService.cs:182-203` | T1 | ☐ |
+| BB-BUILD-10 | `-progress \\.\pipe\blackbird-link-…` JSON lines (`run`, `zone`, `progress`, `end`), passed only when supported. The usage-text probe is cached per (path, mtime) and `-capabilities` per (path, size, mtime). | `DragonLinker.SupportsAsync:351`, `Probe:235` | T1 | ☐ |
 | BB-BUILD-11 | Output flushed every 150 ms. Pipes drain for up to 1.5 s after exit. | `BuildService.cs` | T1 | ☐ |
 | BB-BUILD-12 | Cancel kills the whole process tree (job object) | same | T1 | ☐ |
 | BB-BUILD-13 | Outcome rules: non-zero exit after a final `done: XmY.Zs` line = completed with errors; exit 0 with any `^1` line = completed with errors | same | T1 golden | ☐ |
 | BB-BUILD-14 | Modes Build, Build & run, Build & run (ignore errors). Errors block the run unless ignoring. No steps ticked + Build & run = just run. | `MWVM` | T1 | ☐ |
 | BB-BUILD-15 | The result is saved against the project the build started on, even if the user switched after | `MWVM` | T1 | ☐ |
 | BB-BUILD-16 | Presets: named step sets, plus "All steps" and "Custom" | `MWVM` | T1 + T3 | ☐ |
-| BB-BUILD-17 | Status line shows bb-linker progress: percent, stage, asset counts, zone and language, ETA, elapsed | `MWVM` | T3 | ☐ |
-| BB-BUILD-18 | Umbra patch: map links only. Poll up to 15 s, verify the signature at RVA `0x355968`, patch `Sleep(1000)` → `Sleep(1)` in memory, never on disk. | `Services/LinkerUmbraPatch.cs` | T5 | ☐ |
+| BB-BUILD-17 | The status line shows Dragon's progress: percent, stage, asset counts, zone and language, ETA, elapsed. | `MWVM` | T3 | ☐ |
+| BB-BUILD-18 | ~~Umbra patch~~ Dropped: `LinkerUmbraPatch.cs` was removed on main (1239fa1). | — | — | dropped |
 
 ## Batch builds
 
@@ -98,8 +98,52 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-BATCH-05 | Projects build in tree order, one after another, each through its own `BuildPlan`. The gdtdb gate and link stamps apply per project. A project that ends with errors or fails doesn't stop the batch. Cancel stops the current project and marks the rest "Not built". | new | T1 | ☐ |
 | BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ☐ |
 | BB-BATCH-07 | The batch log shows one section per project, with a header line "1 of 3 · zm_castle_redux". Error and warning chips and Find work across the whole batch. Selecting a single project afterwards shows only its own saved log. | new | T2 + T3 | ☐ |
-| BB-BATCH-08 | The status line reads "Building 2 of 3 · zm_cascade · …" with that project's bb-linker progress. When the batch ends, it summarises: "Built 3 projects · 2 succeeded · 1 with errors". | new | T3 | ☐ |
+| BB-BATCH-08 | The status line reads "Building 2 of 3 · zm_cascade · …" with that project's Dragon progress. When the batch ends, it summarises: "Built 3 projects · 2 succeeded · 1 with errors". | new | T3 | ☐ |
 | BB-BATCH-09 | The selection is locked during a batch, extending BB-PROJ-08, and the tree says why. The selection itself is saved in settings and restored on launch. | new | T2 | ☐ |
+
+## Dragon and stock carry
+
+| ID | Behaviour | Source | Tier | Status |
+|---|---|---|---|---|
+| BB-DRAG-01 | Every link log names its linker. Dragon: `^4Dragon <ver> (dev build: <path>, <commit[..9]>, built <date>)`, falling back to the exe's write time as `d MMM yyyy HH:mm`. Stock: `[launcher] Linking with the stock linker (linker_modtools.exe).` plus "Dragon is installed, but Tools > Link with Dragon is off." or "Prepare for publish always links with it." | `DragonLinker.Header/StockHeader`, `BuildService.cs:61-65` | T1 golden | ☐ |
+| BB-DRAG-02 | Stock-carry marker `<project>\zone_source\<zone>.stockcarry.json` counts when `carried` is a non-empty array or `sound_aliases` > 0; an unreadable marker still counts. Sound-only (no assets, ≥ 1 alias) changes the wording and the hint. | `DragonLinker.StockDependencyOf:73` | T1 | ☐ |
+| BB-DRAG-03 | A carry project is never linked silently with the stock linker. With Dragon off or missing, Build asks "Link without Dragon?" (button "Link with stock linker anyway"). Declining sets "Build not started. This map needs Dragon for its stock assets."; accepting links with stock and a `^3` warning header. | `MWVM.PlanBuildAsync` ~2895-2927 | T1 + T3 | ☐ |
+| BB-DRAG-04 | Prepare for publish links with the stock linker, unless the project is a carry project and Dragon is in use. | `MWVM.AddLinkCommands` | T1 | ☐ |
+| BB-DRAG-05 | `-capabilities` JSON: `version`, `capabilities[]` (`stock-carry`, `stock-sound`), `commit`, `build_date`/`built`, `carry_contract` (expected 1). | `DragonLinker.ReadCapabilities:253` | T1 | ☐ |
+| BB-DRAG-06 | Each link outcome (`linker` dragon/stock, `fell_back`, `exit`, `ran`, `time`) is recorded in the component registry. | `ComponentRegistry.RecordBuildAsync` | T1 | ☐ |
+
+## Components and component updates
+
+| ID | Behaviour | Source | Tier | Status |
+|---|---|---|---|---|
+| BB-COMP-01 | Registry root `%LOCALAPPDATA%\BO3ModTools` (or `<BLACKBIRD_DATA_DIR>\BO3ModTools`). Install hash: FNV-1a 64 over the lower-cased canonical install path (`GetFinalPathNameByHandle`, `\\?\` stripped, `/`→`\`, trailing `\` trimmed), formatted `x16`. | `ComponentRegistry.cs:61-118` | T1 golden | ☐ |
+| BB-COMP-02 | `blackbird.json`: `id, version, path, use_dragon, dragon_path, dragon_effective, dragon_version, dragon_dev_build, written_at, last_builds{}` (≤ 100 projects, newest first), written via temp + move, best effort; rewritten on the Dragon toggle and after a component install. | `ComponentRegistry.cs:125-249` | T1 golden | ☐ |
+| BB-COMP-03 | Tools > "Components…" (palette `components`) scans off the UI thread and opens a modal: Blackbird, Apex, Dragon, Stock Library, Ultrasound, Radiant integration, each Ready / Attention / Missing with state text, detail and a "Get …" link. A second open while one is opening is ignored. | `ComponentScanner.Scan`, `MainWindow.axaml.cs:1708` | T1 + T3 | ☐ |
+| BB-COMP-04 | Detection: Apex `bin\Apex.exe` or an `asseteditor_modtools.exe` whose product name contains "Apex"; Stock Library `bin\stocklib\stocklib.exe` or the registry path, plus `stock.db`; Ultrasound `sound\snd_convert.exe` whose product name contains "Ultrasound" (or registry path, not Treyarch/Activision); Radiant `bin\plugins\RadiantPlugins.dll` + `StockLibrary\StockLibrary.dll`. | `ComponentScanner.cs`, `ComponentUpdates.IsInstalled:379` | T1 | ☐ |
+| BB-COMP-05 | "Use directly" banner from `stocklib status --install <BO3> --json` (`verdicts.use_directly.{ok,reason,fix}`, 15 s timeout), else the local rules (missing Dragon, contract mismatch, no carry, no stocklib, no index, switch off, dev build). | `ComponentScanner.cs:54-122` | T1 + T3 | ☐ |
+| BB-COMP-06 | Specs. Dragon: `Blakintosh/dragon-releases`, `bin/dragon.exe`, check `-check-update -json`, verify `-capabilities`→`version`, process `dragon`. Stock Library: `Blakintosh/stocklib-releases`, `bin/stocklib/stocklib.exe` + plugin `.dll`/`.ini` (only if `RadiantPlugins.dll` exists; `.ini` kept if present), check/verify `update-check --json`→`current`, processes `stocklib`, `radiant_modtools`. Ultrasound: `Blakintosh/ultrasound`, `sound/snd_convert.exe` + `sound/libFLAC.dll`, check `--check-update --json`, verify `--capabilities`. | `ComponentUpdates.cs:46-78` | T1 golden | ☐ |
+| BB-COMP-07 | Check contract: first `{…}` printed (`current, latest, update_available, url, bundle_url, digest (sha256:hex), notes, error`; legacy `.zip` in `url` = bundle). Fallback feed `GSCODE_UPDATE_FEED` (`{id}`) or GitHub latest, asset `<id>-X.Y.Z-win-x64.zip`. No digest, no update. Semver compare. Notes: first 3 lines, Markdown and `#` stripped. Timeouts 20 s CLI, 15 s feed. | `ComponentUpdates.ParseCheck:468`, `FetchRelease`, `Preview` | T1 golden | ☐ |
+| BB-COMP-08 | Downloads to `%TEMP%\gscode-updates\<id>\`, https/loopback/file only, SHA-256 must match, zip relative paths only and must contain the exe; a cached download with the right digest is reused. | `ComponentUpdates.DownloadAsync:662` | T1 | ☐ |
+| BB-COMP-09 | Install: only spec files written as `.new`; private backup of each replaced file in `…\<id>\backup\`; swap `target→.old`, `.new→target`; delete `updates\<id>.json`; verify the new exe starts and reports the latest version; roll back from `.old`/backup on failure; clean leftovers before each check. | `ComponentUpdates.Install:905`, `RollBack`, `CleanLeftovers` | T1 | ☐ |
+| BB-COMP-10 | Never during a build, Prepare for publish or an upload, or while `dragon`, `stocklib`, `snd_convert` or Radiant runs from this install: phase Waiting, watcher polls every 2 s (6 s while Ready) and installs once free; keeps running after a partial install. | `ComponentUpdates.WatchAsync:818`, `MWVM.ToolsBusyReason:1139` | T1 | ☐ |
+| BB-COMP-11 | Title-bar component update chip (separate from Blackbird's own): phases Idle, Checking, Downloading, Ready, Waiting, Installing, Installed, Failed; texts "Downloading…", "<Name> update" / "N component updates", "Update waiting", "Installing…", "Components updated", "Update failed"; flyout with notes and "Release notes" (https only), Install / "Install when free" / "Try again" and Later / "Don't wait" / "Close". Later hides until the next check; closing acknowledges Installed. | `ComponentUpdates.cs:215-280`, `MainWindow.axaml:141-158` | T2 + T3 | ☐ |
+| BB-COMP-12 | Help > Updates checkbox "Update Dragon, Stock Library and Ultrasound" bound to `CheckComponentUpdates` (menu stays open). It only affects the automatic check; Check now and palette `check-updates` always include components. | `MainWindow.axaml:102-105`, `MainWindow.axaml.cs:1003-1046` | T2 | ☐ |
+| BB-COMP-13 | Components rows show update badges ("X available · you have Y", "Downloading… N%", "Installing…", "Updated to X", error) and a per-row Update when downloaded; Get hidden while an update shows; dialog "Check for updates" with its status line. | `ComponentsDialogViewModel.cs`, `ComponentRow.cs` | T2 + T3 | ☐ |
+| BB-COMP-14 | After an install, Dragon is looked for again, `blackbird.json` rewritten, and the detail reads "Blackbird uses the new version from the next build." | `MWVM:1157+` | T1 | ☐ |
+| BB-COMP-15 | `BO3MT_UPDATES_MANAGED_BY=blackbird` on every build, link, gdtdb and Export2Rust convert process. | `ManagedUpdates.cs`, `BuildService.cs:86`, `Export2RustDialogViewModel.cs:301` | T1 | ☐ |
+| BB-COMP-16 | Component log lines go to `updates.log` as `[yyyy-MM-dd HH:mm:ss] Components: …`. | `ComponentUpdates.Log`, `AppUpdates.cs:24` | T1 | ☐ |
+
+## Run map (f2f7e07)
+
+| ID | Behaviour | Source | Tier | Status |
+|---|---|---|---|---|
+| BB-RUNMAP-01 | For a mod, Run is a split button; the map half shows "Main menu" or the code name, tooltip "Runs in X (Title). Pick another map." or "Runs at the main menu…"; Run's tooltip "Run the game at the main menu / in X (F5)". | f2f7e07 `MWVM`, `MainWindow.axaml` | T2 + T3 | ☐ |
+| BB-RUNMAP-02 | Picker, rebuilt on open: "Main menu" ("Loads the mod, no map"), then **Your maps** in the mod's modes (built: "Built d MMM"; unbuilt: "Not built", disabled, "m hasn't been built. Build it once to run into it."), then one group per mode ("Zombies", "Multiplayer") of built-ins minus `zm_levelcommon`; sorted by title else code name, case-insensitive; titles from `RunMaps.Titles`. | `RunMapPickerViewModel.cs`, `RunMaps.cs` | T1 golden + T3 | ☐ |
+| BB-RUNMAP-03 | Mode inference: `scripts\zm`/`scripts\mp`, `zm_`/`mp_` zone names, or `scripts/zm/` text in the first 64 KB of a zone; none or both means both, Zombies first. Footer "<Mode> maps · type to search every mode" or "Type to search maps". | `RunMaps.ModesOf` | T1 | ☐ |
+| BB-RUNMAP-04 | Search on code name or title substring; Main menu when "main menu" contains the query; other modes only while searching ("<Mode> · other mode"); an unlisted `^(zm\|mp)_[a-z0-9_]+$` adds "Use <name>" (enabled if it exists); no matches: "No map matches \"q\". Map names start with zm_ or mp_."; Enter picks the first selectable match, Down enters the list, headers and disabled rows can't be committed. | same + `MainWindow.axaml.cs` | T1 + T2 | ☐ |
+| BB-RUNMAP-05 | Stored in `ProjectSettings.QuickLaunchMap` ("" = main menu; maps always ""); a map rename rewrites references; Duplicate copies it; run command `+set fs_game <mod> [+devmap <map>]`. | f2f7e07 `MWVM` | T1 golden | ☐ |
+| BB-RUNMAP-06 | `RunMaps.Exists`: built-ins, then `usermaps\<n>`, then `<game>\zone\<n>.ff`; checked on mod switch, pick and rescan. Missing: warning glyph on the map half, Run and Build & run disabled with "<map> wasn't found. Pick another map to run.", never falls back. | f2f7e07 `MWVM` | T1 + T3 | ☐ |
+| BB-RUNMAP-07 | Palette "Run in map…" (`run-in-map`, mods only) opens the picker. | f2f7e07 `MainWindow.axaml.cs` | T2 | ☐ |
 
 ## Log
 
@@ -121,10 +165,10 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-GAME-01 | Offline: `BlackOps3.exe [dvars] +set fs_game X [+devmap X] [run options]`, cwd = game folder | `MWVM.LaunchGameCommand` | T1 golden | ☐ |
 | BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s). C# polls; Rust waits on process creation. | `MWVM.TrackSteamLaunchAsync` | T1 | ☐ |
 | BB-GAME-03 | Close kills the tree. Close pressed before Steam started the game kills it when it appears. | same | T1 | ☐ |
-| BB-GAME-04 | A mod's run map must exist: built-in, usermaps folder, or `zone\<n>.ff`. A missing map shows a warning on the Run half. | `RunMaps` | T1 + T3 | ☐ |
+| BB-GAME-04 | A mod's run map must exist: built-in, a `usermaps\<n>` folder, or `<game>\zone\<n>.ff` (see BB-RUNMAP-06). | `Models/RunMaps.cs` (f2f7e07) | T1 + T3 | ☐ |
 | BB-GAME-05 | Run options use quote-aware splitting | `MWVM` | T1 | ☐ |
 | BB-GAME-06 | Dvars: Dev/Ship presets from the embedded zip catalogue. False bools and int 0 omitted. `isCmd` → `+name value`. | `Data/*.zip`, `Dvar.cs` | T1 golden | ☐ |
-| BB-GAME-07 | Mod Run carries its map, picked from a searchable map picker | recent commits | T2 + T3 | ☐ |
+| BB-GAME-07 | A mod's Run carries its map, picked from a searchable map picker: see BB-RUNMAP-01..07. | f2f7e07 | — | see RUNMAP |
 | BB-GAME-08 | Run targets, built from the selection: **a map on its own**; **a map with a mod** (`+set fs_game <mod> +devmap <map>`, e.g. `+set fs_game castle_weapons +devmap zm_castle_redux`); or **a mod on its saved run map** (BB-GAME-07). One map selected: the map alone is the default, and the menu offers it with each selected mod. One mod selected: the existing run-map picker. Several selected: every map, every map × mod pair, and every mod on its run map, grouped as "Map with a mod", "Map only" and "Mod on its run map". The checked target is saved per selection and becomes the default next time. A target whose map is missing is listed with the warning and can't be run. | new (user request 16 Oct 2026) | T1 golden + T2 + T3 | ☐ |
 
 ## Project operations
@@ -175,7 +219,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 ## Screen states (each needs a story)
 
 Main: no install · finding projects · choose a project · no maps or mods · idle (map) · idle (mod) · building
-(indeterminate) · building (bb-linker %) · completed · completed with errors · failed · cancelled · game running ·
+(indeterminate) · building (Dragon %) · completed · completed with errors · failed · cancelled · game running ·
 log filtered · log find no match.
 Project tree: grouped with columns · search active (groups expanded) · filtered · mod expanded with zone checkboxes ·
 switching blocked during build (with the reason) · context menu.
@@ -184,7 +228,9 @@ Batch: three projects selected (summary column, Run menu with targets) · batch 
 Dialogs: First Run ×4 · Setup Doctor · New map or mod (valid, invalid, busy, error) · Rename · Duplicate ·
 Project info · Launch config · Analysis (results, cleaning) · Export2Rust (empty, queue, running) · Updates ×10 ·
 Message · Confirm · Publish (draft, preflight blocked, uploading, success, corrupt JSON, pull confirm).
-Title bar: drop-to-pin overlay · update chip · Setup Doctor chip.
+Title bar: drop-to-pin overlay · update chip · Setup Doctor chip · component update chip (each phase).
+Components: all ready · missing items · update available · downloading · waiting · failed · Use directly off.
+Dialogs (Dragon): Link without Dragon?
 
 ## Afterwards (not part of parity)
 
