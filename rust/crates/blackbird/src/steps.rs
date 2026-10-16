@@ -6,7 +6,43 @@ use titanium::prelude::*;
 use crate::projects::Projects;
 use crate::workbench::{BuildMode, Steps, Workbench};
 
-pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: Steps, mode: BuildMode) -> impl IntoElement {
+/// The Build button's face and why it can't start (empty when it can).
+pub type BuildFace = (String, String);
+/// Whether Run can start, and its tooltip.
+pub type RunFace = (bool, String);
+
+fn build_button(bench: &Entity<Workbench>, (label, blocked): BuildFace, mode: BuildMode) -> Button {
+    let cancel = label == "Cancel";
+    let bench = bench.clone();
+    let mut button = Button::new("build", label)
+        .kind(if cancel { ButtonKind::Secondary } else { ButtonKind::Primary })
+        .icon(if cancel { Icon::Close } else { Icon::Build })
+        .size(ControlSize::Large)
+        .full_width()
+        .on_click(move |_, window, cx| {
+            bench.update(cx, |b, cx| b.build(bb_core::build::mode::Trigger::Button(core(mode)), window, cx))
+        });
+    if !blocked.is_empty() && !cancel {
+        button = button.disabled(blocked);
+    }
+    button
+}
+
+fn run_button(bench: &Entity<Workbench>, (can_run, tooltip): RunFace, size: ControlSize) -> Button {
+    let bench = bench.clone();
+    let button = Button::new("run", "Run").icon(Icon::Play).size(size).on_click(move |_, _, cx| bench.update(cx, |b, cx| b.run_game(cx)));
+    if can_run { button } else { button.disabled(tooltip) }
+}
+
+fn core(mode: BuildMode) -> bb_core::build::BuildMode {
+    match mode {
+        BuildMode::Build => bb_core::build::BuildMode::Build,
+        BuildMode::BuildAndRun => bb_core::build::BuildMode::BuildAndRun,
+        BuildMode::BuildAndRunIgnoringErrors => bb_core::build::BuildMode::BuildAndRunIgnoringErrors,
+    }
+}
+
+pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: Steps, mode: BuildMode, build: BuildFace, run: RunFace) -> impl IntoElement {
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
         let bench = bench.clone();
         let key = key.to_string();
@@ -62,16 +98,12 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
             hstack()
                 .gap(Space::S2)
                 .align(Align::Center)
-                .child(Button::new("run", "Run").icon(Icon::Play))
+                .child(run_button(&bench, run, ControlSize::Default))
                 .child(spacer())
                 .child(MenuButton::new("launch-config", "Dev · Offline", Vec::new())),
         )
         .child(SplitButton::new(
-            Button::new("build", Workbench::mode_label(mode))
-                .kind(ButtonKind::Primary)
-                .icon(Icon::Build)
-                .size(ControlSize::Large)
-                .full_width(),
+            build_button(&bench, build, mode),
             "build-mode",
             "Build mode",
             modes,
@@ -80,7 +112,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
 }
 
 /// More than one project selected: a read-only summary of what each will build (BB-BATCH-02).
-pub fn batch_column(projects: &Entity<Projects>, count: usize, cx: &App) -> impl IntoElement {
+pub fn batch_column(bench: Entity<Workbench>, projects: &Entity<Projects>, count: usize, build: BuildFace, cx: &App) -> impl IntoElement {
     let names: Vec<String> = projects.read(cx).selected_projects().iter().map(|p| p.name.clone()).collect();
     vstack()
         .gap(Space::S2_5)
@@ -100,8 +132,8 @@ pub fn batch_column(projects: &Entity<Projects>, count: usize, cx: &App) -> impl
         .child(
             hstack()
                 .gap(Space::S2)
-                .child(Button::new("run", "Run").icon(Icon::Play).size(ControlSize::Large))
-                .child(Button::new("build", format!("Build {count} projects")).kind(ButtonKind::Primary).icon(Icon::Build).size(ControlSize::Large)),
+                .child(run_button(&bench, (false, "Select one project to run it.".to_string()), ControlSize::Large))
+                .child(build_button(&bench, build, BuildMode::Build)),
         )
         .into_column()
 }

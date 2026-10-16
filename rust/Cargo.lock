@@ -716,6 +716,8 @@ dependencies = [
  "bb-settings",
  "bo3",
  "chase",
+ "chrono",
+ "smol",
  "titanium",
 ]
 

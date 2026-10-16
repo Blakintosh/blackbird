@@ -3,6 +3,8 @@
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
+use bb_core::build::mode::Trigger;
+
 use crate::commands::Command;
 use crate::projects::InstallState;
 use crate::workbench::{BuildMode, Workbench};
@@ -23,7 +25,8 @@ impl Workbench {
             CopyLog | CopyLogErrors | CopyLogWarnings | ExportLog | ClearLog => has_log,
             OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
             RunInMap => is_mod,
-            CloseGame | Apex | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
+            CloseGame => self.session.read(cx).game.is_running(),
+            Apex | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
             NewMap | SetupDoctor | Components | AssetEditor | Radiant | GscodeLibrary | Bo3SourceExplorer | AddTool
             | OpenLogs | OpenGameRoot | OpenToolsRoot | CheckUpdates => ready,
             _ => has_project,
@@ -113,6 +116,11 @@ impl Workbench {
                     cx.open_with_system(std::path::Path::new(&tools));
                 }
             }
+            Build => self.build(Trigger::BuildOnly, window, cx),
+            BuildRunOnce => self.build(Trigger::BuildAndRun, window, cx),
+            BuildRunIgnoreErrorsOnce => self.build(Trigger::BuildAndRunIgnoringErrors, window, cx),
+            Run => self.run_game(cx),
+            CloseGame => self.close_game(cx),
             OpenLogs => cx.open_with_system(&bb_services::logs::data_dir().join("logs")),
             _ => self.pending(command, cx),
         }

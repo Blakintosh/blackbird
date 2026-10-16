@@ -6,6 +6,7 @@ use bo3::project::ProjectKind;
 use titanium::actions::{FocusHandle, Focusable};
 use titanium::prelude::*;
 
+use crate::build_session::{BuildSession, SessionEvent};
 use crate::commands::Command;
 use crate::keys;
 use crate::log_model::LogModel;
@@ -63,6 +64,7 @@ pub struct Workbench {
     pub(crate) palette: Entity<PaletteModel>,
     pub(crate) projects: Entity<Projects>,
     pub(crate) log: Entity<LogModel>,
+    pub(crate) session: Entity<BuildSession>,
     tree_scroll: UniformListScrollHandle,
     pub(crate) filter_input: Entity<TextInput>,
     pub(crate) find_input: Entity<TextInput>,
@@ -77,9 +79,15 @@ impl Workbench {
         let settings = cx.new(|_| settings);
         let projects = cx.new(|cx| Projects::new(settings.clone(), cx));
         let log = cx.new(|_| LogModel::new());
+        let session = cx.new(|_| BuildSession::new(settings.clone(), log.clone()));
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
         let subscriptions = vec![
+            cx.subscribe(&session, |this, _, event: &SessionEvent, cx| match event {
+                SessionEvent::Status(text) => this.set_status(text, cx),
+                SessionEvent::Persisted => cx.notify(),
+            }),
+            cx.observe(&session, |this, _, cx| this.session_changed(cx)),
             cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
@@ -106,6 +114,7 @@ impl Workbench {
             palette,
             projects,
             log,
+            session,
             tree_scroll: UniformListScrollHandle::new(),
             filter_input,
             find_input,
@@ -134,7 +143,9 @@ impl Workbench {
                 _ => BuildMode::BuildAndRun,
             };
         }
-        self.log.update(cx, |log, cx| log.load_saved(key, cx));
+        if !self.session.read(cx).is_running() {
+            self.log.update(cx, |log, cx| log.load_saved(key, cx));
+        }
         // Bring the selection into view when it changed from outside the tree (restore, palette).
         let projects = self.projects.read(cx);
         if reveal && let Some(row) = projects.selected.first().and_then(|k| projects.row_of(k)) {
@@ -227,7 +238,7 @@ impl Render for Workbench {
             .child(crate::chrome::title_bar())
             .child(crate::chrome::toolbar())
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
-            .child(crate::chrome::status_bar(&self.log, self.status.clone(), cx));
+            .child(crate::chrome::status_bar(&self.log, &self.session, self.status.clone(), cx));
         let this = cx.entity();
         let run = move |command: Command| {
             let this = this.clone();
@@ -291,13 +302,16 @@ impl Workbench {
     fn render_steps(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.projects.read(cx).selected.len();
         if selected > 1 {
-            return crate::steps::batch_column(&self.projects, selected, cx).into_any_element();
+            let build = self.build_button(cx);
+            return crate::steps::batch_column(cx.entity(), &self.projects, selected, build, cx).into_any_element();
         }
         let Some((key, kind, steps)) = self.active_steps(cx) else {
             return Card::new().width(Width::StepsColumn).into_any_element();
         };
         let mode = self.mode;
-        crate::steps::column(cx.entity(), key, kind, steps, mode).into_any_element()
+        let build = self.build_button(cx);
+        let run = self.run_button(cx);
+        crate::steps::column(cx.entity(), key, kind, steps, mode, build, run).into_any_element()
     }
 
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

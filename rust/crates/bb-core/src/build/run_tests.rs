@@ -114,6 +114,14 @@ fn bb_build_06_gate_skips_or_runs_gdtdb() {
     assert_eq!(sim.spawns()[0].0, "C:\\BO3\\gdtdb\\gdtdb.exe");
     let fx = sim.exit(0, 0, 1, &["^1duplicate asset"]);
     assert!(fx.contains(&BuildEffect::RecordGate { clean: false }));
+
+    // Cancelled mid-update: forgotten too.
+    let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], None);
+    sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: false });
+    sim.send(BuildEvent::Cancel);
+    let fx = sim.send(BuildEvent::StepExited { key: key(0, 0), exit_code: 1, at_ms: 10 });
+    assert!(fx.contains(&BuildEffect::RecordGate { clean: false }));
+    assert_eq!(sim.results()[0].1, BuildStatus::Cancelled);
 }
 
 #[test]

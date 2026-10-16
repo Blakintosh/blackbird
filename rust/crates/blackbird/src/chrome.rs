@@ -2,6 +2,7 @@
 
 use titanium::prelude::*;
 
+use crate::build_session::{BuildSession, GameState};
 use crate::log_model::LogModel;
 
 pub fn title_bar() -> impl IntoElement {
@@ -27,12 +28,33 @@ pub fn toolbar() -> impl IntoElement {
         ])
 }
 
-pub fn status_bar(log: &Entity<LogModel>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
+pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
     let store = &log.read(cx).store;
-    let status = match message {
-        Some(m) => m.to_string(),
-        None if store.is_empty() => "Ready".to_string(),
-        None => format!("{} lines", bb_core::log::group(store.total())),
+    let build = session.read(cx);
+    let activity = build.activity();
+    let status = match (&activity, message) {
+        (Some(a), _) => a.clone(),
+        (None, Some(m)) => m.to_string(),
+        (None, None) if store.is_empty() => "Ready".to_string(),
+        (None, None) => format!("{} lines", bb_core::log::group(store.total())),
     };
-    StatusBar::new().left(text(Text::Body, status))
+    let progress = activity.is_some().then(|| build.percent().map(|p| p / 100.));
+    let mut bar = StatusBar::new().progress(progress);
+    let pill = match &build.game {
+        GameState::Idle => None,
+        GameState::Starting => Some(("Starting Black Ops III…".to_string(), "Close")),
+        GameState::Running { .. } => Some(("Game running".to_string(), "Close")),
+        GameState::Stopping => Some(("Game running".to_string(), "Closing…")),
+    };
+    if let Some((label, action)) = pill {
+        let session = session.clone();
+        let mut close = Button::new("close-game", action).kind(ButtonKind::Ghost).size(ControlSize::Compact);
+        if build.game == GameState::Stopping {
+            close = close.busy(true);
+        } else {
+            close = close.on_click(move |_, _, cx| session.update(cx, |s, cx| s.close_game(cx)));
+        }
+        bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
+    }
+    bar.left(text(Text::Body, status))
 }
