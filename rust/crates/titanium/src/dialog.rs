@@ -45,6 +45,10 @@ pub struct DialogSpec {
     /// The last failure, inline in the footer. The dialog stays open with the input intact.
     pub error: Option<SharedString>,
     pub cancel: SharedString,
+    /// A muted line in the footer while there is no error ("Checking for updates…").
+    pub status: Option<SharedString>,
+    /// A second, quiet button before Cancel ("Check for updates").
+    pub secondary: Option<(SharedString, DialogAction)>,
 }
 
 impl DialogSpec {
@@ -61,6 +65,8 @@ impl DialogSpec {
             busy: false,
             error: None,
             cancel: "Cancel".into(),
+            status: None,
+            secondary: None,
         }
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
@@ -91,6 +97,19 @@ impl DialogSpec {
         self.cancel = label.into();
         self
     }
+    pub fn status(mut self, status: Option<SharedString>) -> Self {
+        self.status = status;
+        self
+    }
+    pub fn secondary(mut self, label: impl Into<SharedString>, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.secondary = Some((label.into(), Rc::new(action)));
+        self
+    }
+    /// A message with nothing to cancel: the primary ("Close") is the only button.
+    pub fn informational(mut self) -> Self {
+        self.cancel = SharedString::default();
+        self
+    }
 }
 
 /// Opens a dialog whose content is rebuilt from `build` on every render, so busy/error/validation states stay live.
@@ -115,7 +134,8 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             }
             b
         };
-        let cancel = Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx));
+        let cancel = (!spec.cancel.is_empty())
+            .then(|| Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx)));
         let footer = div()
             .flex()
             .items_center()
@@ -126,9 +146,12 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
                     .flex_1()
                     .min_w_0()
                     .text_color(if spec.error.is_some() { p.danger.hsla() } else { p.muted.hsla() })
-                    .children(spec.error.clone()),
+                    .children(spec.error.clone().or(spec.status.clone())),
             )
-            .child(cancel)
+            .children(spec.secondary.clone().map(|(label, action)| {
+                Button::new("dialog-secondary", label).kind(ButtonKind::Ghost).on_click(move |_, window, cx| action(window, cx))
+            }))
+            .children(cancel)
             .child(primary);
         dialog
             .w(px(spec.width.px()))

@@ -593,8 +593,10 @@ dependencies = [
  "bb-settings",
  "bo3",
  "chrono",
+ "png 0.17.16",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "smol",
  "tempfile",
  "winx",
@@ -713,9 +715,13 @@ dependencies = [
  "bb-core",
  "bb-services",
  "bb-settings",
+ "bb-updates",
  "bo3",
  "chase",
+ "chrono",
+ "smol",
  "titanium",
+ "winx",
 ]
 
 [[package]]

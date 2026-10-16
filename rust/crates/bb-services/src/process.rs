@@ -99,6 +99,67 @@ pub fn spawn(spec: &Spec, sink: Sender<Output>) -> Result<Running, String> {
     Ok(Running { job, pid })
 }
 
+/// What to start without watching it: a tool, a pinned program, VS Code. It isn't in a job, so closing Blackbird
+/// leaves it running.
+#[derive(Clone, Debug, Default)]
+pub struct Launch {
+    pub program: PathBuf,
+    /// The argument string as the user typed it (a pinned tool's Arguments), passed through as is.
+    pub raw_args: String,
+    pub cwd: Option<PathBuf>,
+}
+
+impl Launch {
+    /// Starts `program` in its own folder (`UseShellExecute` with `WorkingDirectory`, as the C# starts tools).
+    pub fn in_own_folder(program: impl Into<PathBuf>, raw_args: impl Into<String>) -> Self {
+        let program = program.into();
+        let cwd = program.parent().map(std::path::Path::to_path_buf);
+        Launch { program, raw_args: raw_args.into(), cwd }
+    }
+}
+
+/// Why a program didn't start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LaunchError {
+    /// It isn't there (any more).
+    Missing,
+    /// Windows wouldn't start it: the reason.
+    Failed(String),
+}
+
+/// Starts a program detached (BB-TOOL-01/02/03). `.cmd` and `.bat` programs (VS Code's `code`) go through
+/// `cmd /c` without a console window. Returns the pid.
+pub fn launch_detached(launch: &Launch) -> Result<u32, LaunchError> {
+    use std::os::windows::process::CommandExt as _;
+    if !launch.program.is_file() {
+        return Err(LaunchError::Missing);
+    }
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let is_script = launch
+        .program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    let mut command = if is_script {
+        let mut c = Command::new("cmd.exe");
+        c.raw_arg(format!("/d /c \"\"{}\" {}\"", launch.program.display(), launch.raw_args));
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    } else {
+        let mut c = Command::new(&launch.program);
+        if !launch.raw_args.trim().is_empty() {
+            c.raw_arg(&launch.raw_args);
+        }
+        c.creation_flags(DETACHED_PROCESS);
+        c
+    };
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(cwd) = launch.cwd.as_ref().filter(|c| c.is_dir()) {
+        command.current_dir(cwd);
+    }
+    command.spawn().map(|child| child.id()).map_err(|e| LaunchError::Failed(e.to_string()))
+}
+
 fn spawn_reader(mut pipe: impl Read + Send + 'static, tx: Sender<Option<String>>) {
     std::thread::Builder::new()
         .name("process-reader".into())
@@ -232,6 +293,22 @@ mod tests {
         let started = Instant::now();
         let (_text, _code) = collect(rx);
         assert!(started.elapsed() < Duration::from_secs(10), "killing the job should end the run quickly");
+    }
+
+    #[test]
+    fn bb_tool_01_launches_detached_with_raw_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("touch.cmd");
+        std::fs::write(&script, "@echo off\r\necho %~1> \"%~dp0out.txt\"\r\n").unwrap();
+        launch_detached(&Launch::in_own_folder(&script, "\"hello there\"")).unwrap();
+        let out = dir.path().join("out.txt");
+        let started = Instant::now();
+        while std::fs::read_to_string(&out).map_or(true, |t| t.trim().is_empty()) && started.elapsed() < Duration::from_secs(10) {
+            let (_t, r) = mpsc::channel::<()>();
+            r.recv_timeout(Duration::from_millis(50)).ok();
+        }
+        assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hello there");
+        assert_eq!(launch_detached(&Launch::in_own_folder(dir.path().join("missing.exe"), "")), Err(LaunchError::Missing));
     }
 
     #[test]

@@ -15,6 +15,10 @@ bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-services = { path = "../bb-services" }
 bb-settings = { path = "../bb-settings" }
+bb-updates = { path = "../bb-updates" }
+winx = { path = "../winx" }
+smol.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
 [features]

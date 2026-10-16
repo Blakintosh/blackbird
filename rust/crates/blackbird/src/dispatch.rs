@@ -17,15 +17,23 @@ impl Workbench {
         let is_mod = active.is_some_and(|p| p.kind == ProjectKind::Mod);
         let has_log = !self.log.read(cx).store.is_empty();
         let ready = matches!(projects.install, InstallState::Ready { .. });
+        let tools = self.tools.read(cx).probe.as_ref();
+        // Until the first check, a tool counts as there; a launch that finds it gone says so.
+        let has_tool = |found: fn(&bb_services::tools::ToolsProbe) -> bool| ready && tools.is_none_or(found);
         use Command::*;
         match command {
             ProjectPicker | Palette => false,
+            AssetEditor => has_tool(|p| p.asset_editor.is_some()),
+            Radiant => has_tool(|p| p.radiant.is_some()),
+            Apex => ready && tools.is_some_and(|p| p.apex.is_some()),
+            OpenScripts | OpenLui => has_project && tools.is_some_and(|p| p.vscode.is_some()),
+            ThemeSystem | ThemeGraphite | ThemeSlate | ThemeLight => true,
             CopyLog | CopyLogErrors | CopyLogWarnings | ExportLog | ClearLog => has_log,
             OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
             RunInMap => is_mod,
-            CloseGame | Apex | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
-            NewMap | SetupDoctor | Components | AssetEditor | Radiant | GscodeLibrary | Bo3SourceExplorer | AddTool
-            | OpenLogs | OpenGameRoot | OpenToolsRoot | CheckUpdates => ready,
+            CloseGame | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl => false,
+            GscodeLibrary | Bo3SourceExplorer | AddTool | CheckUpdates => true,
+            NewMap | SetupDoctor | Components | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
             _ => has_project,
         }
     }
@@ -114,6 +122,26 @@ impl Workbench {
                 }
             }
             OpenLogs => cx.open_with_system(&bb_services::logs::data_dir().join("logs")),
+            AssetEditor => self.tools.update(cx, |t, cx| t.open_asset_editor(cx)),
+            Radiant => {
+                // Radiant opens the selected map's .map.
+                let map = active.filter(|p| p.kind == ProjectKind::Map).zip(install.as_ref()).map(|(p, (game, _))| {
+                    bb_core::build::plan::map_source_path(game, &p.name)
+                });
+                self.tools.update(cx, |t, cx| t.open_radiant(map, cx));
+            }
+            Apex => self.tools.update(cx, |t, cx| t.open_apex(cx)),
+            GscodeLibrary => cx.open_url(crate::workbench_tools::GSCODE_LIBRARY_URL),
+            Bo3SourceExplorer => cx.open_url(crate::workbench_tools::BO3_SOURCE_EXPLORER_URL),
+            AddTool => self.add_tool(cx),
+            CheckUpdates => self.updates.update(cx, |u, cx| u.check_now(true, cx)),
+            Components => self.open_components(window, cx),
+            OpenScripts | OpenLui => {
+                if let Some(p) = active {
+                    let (folder, label) = if command == OpenScripts { ("scripts", "scripts") } else { ("ui", "ui") };
+                    self.tools.update(cx, |t, cx| t.open_in_vscode(p.path.join(folder), label, cx));
+                }
+            }
             _ => self.pending(command, cx),
         }
     }

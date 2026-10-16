@@ -68,6 +68,8 @@ pub struct Workbench {
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
     pub(crate) status: Option<SharedString>,
+    pub(crate) tools: Entity<crate::tools::Tools>,
+    pub(crate) updates: Entity<crate::updates::Updates>,
     _subscriptions: Vec<Subscription>,
     debounce: Option<Task<()>>,
 }
@@ -79,7 +81,8 @@ impl Workbench {
         let log = cx.new(|_| LogModel::new());
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
-        let subscriptions = vec![
+        let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, window, cx);
+        let mut subscriptions = vec![
             cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
@@ -96,12 +99,15 @@ impl Workbench {
                 }
             }),
         ];
+        subscriptions.extend(chrome_subscriptions);
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        Workbench {
+        let mut this = Workbench {
             settings,
+            tools,
+            updates,
             focus,
             palette,
             projects,
@@ -113,7 +119,9 @@ impl Workbench {
             status: None,
             _subscriptions: subscriptions,
             debounce: None,
-        }
+        };
+        this.sync_install(cx);
+        this
     }
 
     /// Typing drives work through a 150 ms debounce (blackbird-craft); replacing the task cancels the last one.
@@ -224,8 +232,8 @@ impl Render for Workbench {
         };
         let content = panel(Surface::Base)
             .fill()
-            .child(crate::chrome::title_bar())
-            .child(crate::chrome::toolbar())
+            .child(crate::chrome::title_bar(self, cx))
+            .child(crate::chrome::toolbar(self, cx))
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
             .child(crate::chrome::status_bar(&self.log, self.status.clone(), cx));
         let this = cx.entity();

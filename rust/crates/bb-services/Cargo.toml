@@ -16,6 +16,8 @@ serde.workspace = true
 serde_json.workspace = true
 smol.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+png = "0.17"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

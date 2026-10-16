@@ -281,6 +281,29 @@ impl ComponentIo {
         text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
     }
 
+    /// The Dragon Blackbird would link with, for its registry entry (BB-COMP-02): `BLACKBIRD_DRAGON` or the
+    /// installed one, and what `-capabilities` says when it's there.
+    pub fn dragon_state(&self) -> super::registry::DragonState {
+        let configured = dragon::configured_path(self.dragon_override.as_deref(), &self.root());
+        let found = Path::new(&configured).is_file();
+        let info = if found { self.dragon_info(Path::new(&configured)) } else { None };
+        super::registry::DragonState {
+            found,
+            version: info.as_ref().and_then(|i| i.version.clone()),
+            has_stock_carry: info.as_ref().is_some_and(dragon::DragonInfo::has_stock_carry),
+            dev_build: dragon::is_override(self.dragon_override.as_deref(), &configured),
+            configured,
+        }
+    }
+
+    /// Rewrites Blackbird's own entry in the registry from the install and the Dragon toggle. Best effort.
+    pub fn write_blackbird_entry(&self, version: &str, use_dragon: bool) {
+        let dragon = self.dragon_state();
+        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let inputs = super::registry::EntryInputs { install: &self.game_path, version, exe_path: &exe, use_dragon, dragon: &dragon };
+        super::registry::ComponentRegistry::new(self.registry.clone()).write(&inputs, chrono::Utc::now());
+    }
+
     /// What `dragon -capabilities` says.
     pub fn dragon_info(&self, exe: &Path) -> Option<dragon::DragonInfo> {
         let env = dragon::install_environment(&self.game_path, &self.root());
