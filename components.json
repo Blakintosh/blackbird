@@ -1,0 +1,18 @@
+{
+  "schema": "gscode.components/0",
+  "release": "blackbird",
+  "repo": "Blakintosh/blackbird",
+  "about": "What an installer installs. Paths are relative to the BO3 folder. The component shares the release version (<Version> in Blackbird.csproj). release.ps1 refuses to pack unless the zip holds exactly these files, then writes this into the zip as blackbird.json with the version and each file's size and SHA-256. Blackbird replaces the Mod Tools Launcher, which the installer backs up. The schema is described in gscode-installer's design (components, capabilities, receipts).",
+  "components": [
+    {
+      "id": "blackbird",
+      "name": "Blackbird",
+      "summary": "A faster launcher for building, running and publishing your mods.",
+      "busy": ["modlauncher.exe"],
+      "files": [
+        { "path": "bin/modlauncher.exe" },
+        { "path": "bin/steam/steam_api64.dll" }
+      ]
+    }
+  ]
+}
