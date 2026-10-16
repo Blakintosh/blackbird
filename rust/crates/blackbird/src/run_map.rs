@@ -1,6 +1,7 @@
 //! The run-map picker (BB-RUNMAP-01..07): which map a mod runs into. bb-core's `Picker` decides the rows; this
 //! adapts them to the Titanium palette and saves the choice as the mod's `QuickLaunchMap`.
 
+use crate::guard::GuardedSpawn as _;
 use bb_core::runmap::RunMapState;
 use bb_core::runmap::picker::{self, Picker, Row, RowKind};
 use bb_services::build_inputs::{DiskMapFiles, Install};
@@ -100,7 +101,7 @@ impl Workbench {
             .collect();
         let key = project.key().to_string();
         let current = settings.project_or_default(&key).quick_launch_map;
-        let load = cx.background_spawn(async move { load_picker(&install, &project, &maps, &current) });
+        let load = cx.guarded_spawn(async move { load_picker(&install, &project, &maps, &current) });
         let (settings, bench) = (self.settings.clone(), cx.entity().downgrade());
         let handle = window.window_handle();
         self.plan_task = Some(cx.spawn(async move |_, cx| {

@@ -2,6 +2,7 @@
 //! preflight rows, the versions, and the draft autosave. The publish flow itself is `bb_workshop::flow`, driven
 //! from `run.rs`.
 
+use crate::guard::GuardedSpawn as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -170,7 +171,7 @@ impl PublishModel {
         let zone = self.zone.clone();
         let mut profiles = self.profiles.clone();
         let mut active = self.form_item_from(cx);
-        cx.background_spawn(async move {
+        cx.guarded_spawn(async move {
             files::save_workshop_files(&zone, &mut profiles, &mut active).ok();
         })
         // detach: the dialog (and this model with its tasks) is closing; the last edit must still reach the disk.
@@ -252,7 +253,7 @@ impl PublishModel {
         }
         self.preview_debounce = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(150)).await;
-            let lines = cx.background_spawn(async move { bbcode::preview(&text) }).await;
+            let lines = cx.guarded_spawn(async move { bbcode::preview(&text) }).await;
             this.update(cx, |this, cx| {
                 this.preview = lines;
                 cx.notify();
@@ -269,7 +270,7 @@ impl PublishModel {
             cx.background_executor().timer(Duration::from_millis(150)).await;
             let probe = preflight::FsProbe;
             let rows = cx
-                .background_spawn(async move {
+                .guarded_spawn(async move {
                     (preflight::thumbnail_check(&thumbnail, &probe), preflight::gallery_check(&gallery, &probe))
                 })
                 .await;
@@ -340,7 +341,7 @@ impl PublishModel {
                 previous.await;
             }
             let saved = cx
-                .background_spawn(async move {
+                .guarded_spawn(async move {
                     files::save_workshop_files(&zone, &mut profiles, &mut active).map_err(|e| (e.to_string(), detail_of(&e)))
                 })
                 .await;

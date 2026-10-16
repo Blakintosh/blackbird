@@ -1,6 +1,7 @@
 //! The updates entity: Blackbird's own update (BB-UPD-*) and the Mod Tools components' (BB-COMP-10..16), each a
 //! bb-updates reducer whose effects run here as owned background tasks. The views are in `updates_view.rs`.
 
+use crate::guard::GuardedSpawn as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
@@ -243,11 +244,11 @@ impl Updates {
             UpdateEffect::SwapOnExit(_) | UpdateEffect::Relaunch => {}
             UpdateEffect::Log(line) => {
                 // detach: one line appended to updates.log; nothing waits for it.
-                cx.background_spawn(async move { io.log(&line) }).detach();
+                cx.guarded_spawn(async move { io.log(&line) }).detach();
             }
             effect @ (UpdateEffect::Fetch | UpdateEffect::Download(_) | UpdateEffect::Swap(_)) => {
                 let (tx, rx) = smol::channel::unbounded();
-                let work = cx.background_spawn(async move {
+                let work = cx.guarded_spawn(async move {
                     io.run(effect, &mut |event| {
                         tx.send_blocking(event).ok();
                     });
@@ -302,7 +303,7 @@ impl Updates {
             ComponentEffect::Log(line) => {
                 let line = line.clone();
                 // detach: one line appended to updates.log; nothing waits for it.
-                cx.background_spawn(async move { io.log(&line) }).detach();
+                cx.guarded_spawn(async move { io.log(&line) }).detach();
                 return;
             }
             ComponentEffect::ProbeBusy { after } | ComponentEffect::ProbeBlocker { after, .. } => *after,
@@ -313,7 +314,7 @@ impl Updates {
         let (tx, rx) = smol::channel::unbounded();
         let task = cx.spawn(async move |this, cx| {
             timer.await;
-            let work = cx.background_spawn(async move {
+            let work = cx.guarded_spawn(async move {
                 io.run(effect, &mut |event| {
                     tx.send_blocking(event).ok();
                 });
@@ -337,7 +338,7 @@ impl Updates {
     pub fn write_registry(&mut self, cx: &mut Context<Self>) {
         let Some(io) = self.comp_io.clone() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
-        self.registry = Some(cx.background_spawn(async move { io.write_blackbird_entry(APP_VERSION, use_dragon) }));
+        self.registry = Some(cx.guarded_spawn(async move { io.write_blackbird_entry(APP_VERSION, use_dragon) }));
     }
 
     /// A link finished: record it in the registry (BB-DRAG-06), after the entry write that's in flight.
@@ -345,7 +346,7 @@ impl Updates {
         let Some(io) = self.comp_io.clone() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
         let previous = self.registry.take();
-        self.registry = Some(cx.background_spawn(async move {
+        self.registry = Some(cx.guarded_spawn(async move {
             if let Some(previous) = previous {
                 previous.await;
             }

@@ -2,6 +2,7 @@
 //! preflight rows' fix actions. Decisions are `bb_workshop::flow`'s; this runs what it asks for and feeds the
 //! answers back.
 
+use crate::guard::GuardedSpawn as _;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
 use bb_workshop::preflight::{ActionKind, Section};
@@ -141,7 +142,7 @@ impl PublishModel {
                 previous.await;
             }
             let prepared = cx
-                .background_spawn(async move {
+                .guarded_spawn(async move {
                     let saved = files::save_workshop_files(&zone, &mut profiles, &mut active)?;
                     let moved = files::prepare_zone_for_upload(&zone)?;
                     Ok::<_, files::WorkshopFileError>((saved, moved))
@@ -218,7 +219,7 @@ impl PublishModel {
         self.sync_task = Some(cx.spawn(async move |this, cx| {
             let remote = steam.current_item(file_id, cancel).recv().await.ok().flatten();
             let thumbnail = local.thumbnail.clone();
-            let thumb_exists = cx.background_spawn(async move { bb_services::tools::is_file(std::path::Path::new(&thumbnail)) }).await;
+            let thumb_exists = cx.guarded_spawn(async move { bb_services::tools::is_file(std::path::Path::new(&thumbnail)) }).await;
             this.update(cx, |m, cx| {
                 if m.draft_status == sync::SYNC_STATUS && m.error.is_none() {
                     m.draft_status.clear();
@@ -292,7 +293,7 @@ impl PublishModel {
     fn clean_xpaks(&mut self, cx: &mut Context<Self>) {
         let folder = self.project.path.clone();
         self.sync_task = Some(cx.spawn(async move |this, cx| {
-            let cleaned = cx.background_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) }).await;
+            let cleaned = cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) }).await;
             this.update(cx, |m, cx| {
                 match cleaned {
                     Ok(Some(moved)) => {
@@ -339,7 +340,7 @@ impl PublishModel {
                 Some(remote) => {
                     let (thumb, gallery) = (local.thumbnail.clone(), local.preview_image_list());
                     let media = cx
-                        .background_spawn({
+                        .guarded_spawn({
                             let remote = remote.clone();
                             async move { sync::download_workshop_media(&remote, &media_folder, &thumb, &gallery, &sync::UreqHttp::default()) }
                         })

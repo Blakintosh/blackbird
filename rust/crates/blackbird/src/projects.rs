@@ -1,5 +1,6 @@
 //! The project catalogue and selection: what the tree shows (BB-PROJ-*, BB-BATCH-01/09).
 
+use crate::guard::GuardedSpawn as _;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -128,7 +129,7 @@ impl Projects {
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         let s = self.settings.read(cx).snapshot.clone();
         let (saved_game, saved_tools) = (s.game_path.clone(), s.tools_path.clone());
-        let task = cx.background_spawn(async move {
+        let task = cx.guarded_spawn(async move {
             let probe = bo3::probe::FsProbe::new();
             let inputs = bo3::install::DetectInputs::from_system(saved_game, saved_tools);
             let found = bo3::install::detect_paths(&inputs, &probe);
@@ -207,7 +208,7 @@ impl Projects {
         self.settings.update(cx, |s, cx| s.update(cx, |s| *s = migrated));
         if let Some(data) = self.settings.read(cx).data.clone() {
             let moved = migration.moved;
-            self.housekeeping = Some(cx.background_spawn(async move {
+            self.housekeeping = Some(cx.guarded_spawn(async move {
                 for (old, new) in moved {
                     bb_services::settings::move_build_log(&data, &old, &new).ok();
                 }

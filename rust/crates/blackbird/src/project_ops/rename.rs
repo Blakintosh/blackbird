@@ -1,6 +1,7 @@
 //! Rename folder… (BB-OPS-04, BB-RUNMAP-05). Copy from `Views/RenameProjectDialog.axaml` and its view model. The
 //! explanation in the dialog is the one confirmation: pressing Rename is the decision.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -129,7 +130,7 @@ impl RenameForm {
         let new_name = form::value(&self.name, cx);
         let (target, game, display) = (self.target.clone(), self.game.clone(), self.display.clone());
         let job_name = new_name.clone();
-        let job = cx.background_spawn(async move {
+        let job = cx.guarded_spawn(async move {
             bb_fsops::rename_project(&ProjectChange {
                 game: &game,
                 kind: target.kind,

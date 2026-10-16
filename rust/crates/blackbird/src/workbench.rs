@@ -184,6 +184,8 @@ impl Workbench {
             log_task: None,
         };
         this.sync_install(cx);
+        // An action's background work that fails unexpectedly says so here (BB-BOOT-04).
+        crate::guard::report_failures(window, cx).detach();
         // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
         // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
         this._subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {

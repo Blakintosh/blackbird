@@ -11,6 +11,7 @@ mod rename;
 pub mod settings_edits;
 mod workbench_ui;
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 
 use bb_core::names::NameKind;
@@ -144,7 +145,7 @@ impl ProjectOps {
 
     pub(crate) fn move_build_log(&mut self, old_key: String, new_key: String, cx: &mut Context<Self>) {
         let Some(data) = self.settings.read(cx).data.clone() else { return };
-        self.housekeeping = Some(cx.background_spawn(async move {
+        self.housekeeping = Some(cx.guarded_spawn(async move {
             // Best effort: log housekeeping never fails the rename that caused it.
             bb_services::settings::move_build_log(&data, &old_key, &new_key).ok();
         }));
@@ -179,7 +180,7 @@ impl ProjectOps {
         }
         let shown = settings_edits::shown_name(&self.settings.read(cx).snapshot, target.kind, &target.name);
         let folder = target.folder.clone();
-        let task = cx.background_spawn(async move { bb_fsops::recycle_project(&folder, &bb_fsops::ShellRecycleBin) });
+        let task = cx.guarded_spawn(async move { bb_fsops::recycle_project(&folder, &bb_fsops::ShellRecycleBin) });
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
             this.update_in(cx, |this, window, cx| match outcome {
@@ -212,7 +213,7 @@ impl ProjectOps {
         }
         let shown = settings_edits::shown_name(&self.settings.read(cx).snapshot, target.kind, &target.name);
         let folder = target.folder.clone();
-        let task = cx.background_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) });
+        let task = cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) });
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
             this.update_in(cx, |this, window, cx| match outcome {

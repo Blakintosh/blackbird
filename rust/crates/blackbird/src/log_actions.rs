@@ -2,6 +2,7 @@
 //! which asks once, then deletes the saved log file and the project's stored build result. Words are the C#
 //! `MainWindow`'s.
 
+use crate::guard::GuardedSpawn as _;
 use bb_core::log::Severity;
 use titanium::prelude::*;
 
@@ -93,7 +94,7 @@ impl Workbench {
         let folder = project.map(|p| p.path);
         self.log_task = Some(cx.spawn_in(window, async move |this, cx| {
             let start = cx
-                .background_spawn(async move {
+                .guarded_spawn(async move {
                     folder.filter(|f| bb_services::tools::is_dir(f)).unwrap_or_else(|| bb_services::logs::data_dir().join("logs"))
                 })
                 .await;
@@ -101,7 +102,7 @@ impl Workbench {
             let Ok(picked) = cx.update(|_, cx| pick_save_path(&start, &suggested, cx)) else { return };
             let Some(path) = picked.await else { return };
             let target = path.clone();
-            let written = cx.background_spawn(async move { bb_services::logs::write_export(&target, &text) }).await;
+            let written = cx.guarded_spawn(async move { bb_services::logs::write_export(&target, &text) }).await;
             this.update_in(cx, |this, window, cx| match written {
                 Ok(()) => this.say(format!("{}: {}", kind.exported(), path.display()), cx),
                 Err(_) => window.defer(cx, |window, cx| {
@@ -160,7 +161,7 @@ impl Workbench {
         });
         self.status = None;
         // Best effort: the result is already cleared in settings.
-        cx.background_spawn(async move {
+        cx.guarded_spawn(async move {
             bb_services::logs::delete_saved_log(&bb_services::logs::data_dir(), &key).ok();
         })
         // detach: a one-shot delete of a small file that must finish even if another log action starts.

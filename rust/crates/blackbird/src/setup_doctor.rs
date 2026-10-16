@@ -2,6 +2,7 @@
 //! and the Mod Tools. The twelve checks come from `bo3::validate`; every check, detection and save runs off the UI
 //! thread, and each one replaces the last one's task, so a slow answer never replaces a newer one.
 
+use crate::guard::GuardedSpawn as _;
 use std::time::Duration;
 
 use bo3::validate::{SetupCheck, SetupValidation};
@@ -121,7 +122,7 @@ impl SetupDoctor {
     /// Checks the folders as they are now; with `then_save`, saves when everything required is there.
     fn recheck(&mut self, then_save: bool, cx: &mut Context<Self>) {
         let (game, tools) = self.paths(cx);
-        let work = cx.background_spawn(async move { bo3::validate_setup(&game, &tools, &bo3::FsProbe::new()) });
+        let work = cx.guarded_spawn(async move { bo3::validate_setup(&game, &tools, &bo3::FsProbe::new()) });
         self.check = Some(cx.spawn(async move |this, cx| {
             let validation = work.await;
             this.update(cx, |this, cx| {
@@ -188,7 +189,7 @@ impl SetupDoctor {
 
     fn check_pair(&mut self, game: String, tools: String, cx: &mut Context<Self>) {
         let (g, t) = (game.clone(), tools.clone());
-        let work = cx.background_spawn(async move { bo3::validate_setup(&g, &t, &bo3::FsProbe::new()) });
+        let work = cx.guarded_spawn(async move { bo3::validate_setup(&g, &t, &bo3::FsProbe::new()) });
         self.check = Some(cx.spawn(async move |this, cx| {
             let validation = work.await;
             this.update(cx, |this, cx| this.load(&validation, Some((game, tools)), cx)).ok();
@@ -212,7 +213,7 @@ impl SetupDoctor {
             .ok();
         }));
         let (current_game, current_tools) = self.paths(cx);
-        let work = cx.background_spawn(async move {
+        let work = cx.guarded_spawn(async move {
             let probe = bo3::FsProbe::new();
             let found = bo3::detect_paths(&bo3::DetectInputs::from_system(String::new(), String::new()), &probe);
             let game = found.game_path.as_ref().map_or(current_game, |p| p.to_string_lossy().into_owned());

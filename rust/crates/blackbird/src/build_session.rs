@@ -5,6 +5,7 @@
 //!
 //! Also tracks the game (BB-GAME-01..03): launched after a build or by Run, closed from the status bar.
 
+use crate::guard::GuardedSpawn as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -207,7 +208,7 @@ impl BuildSession {
             }
             BuildEffect::Log { project, text } => self.append(&project, &text, cx),
             BuildEffect::ProbeDragon { key, exe, env } => {
-                let probe = cx.background_spawn(async move { bb_services::dragon_probe::probe_dragon(&exe, &env) });
+                let probe = cx.guarded_spawn(async move { bb_services::dragon_probe::probe_dragon(&exe, &env) });
                 self.tasks.push(cx.spawn(async move |this, cx| {
                     let probe = probe.await;
                     this.update(cx, |this, cx| this.dispatch(BuildEvent::DragonProbed { key, probe }, cx)).ok();
@@ -215,7 +216,7 @@ impl BuildSession {
             }
             BuildEffect::CheckGate { key } => {
                 let Some(gate) = self.gate.clone() else { return };
-                let check = cx.background_spawn(async move {
+                let check = cx.guarded_spawn(async move {
                     let mut gate = gate;
                     let up_to_date = gate.check();
                     (gate, up_to_date)
@@ -231,14 +232,14 @@ impl BuildSession {
             }
             BuildEffect::RecordGate { clean } => {
                 if let Some(gate) = self.gate.clone() {
-                    cx.background_spawn(async move { if clean { gate.record_clean() } else { gate.forget() } }).detach();
+                    cx.guarded_spawn(async move { if clean { gate.record_clean() } else { gate.forget() } }).detach();
                 }
             }
             BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => self.spawn(key, exe, args, working_dir, env, progress, cx),
             BuildEffect::KillRun { run } => match &self.step {
                 Some(step) if step.key.run == run => {
                     let process = step.process.clone();
-                    cx.background_spawn(async move { process.kill() }).detach();
+                    cx.guarded_spawn(async move { process.kill() }).detach();
                 }
                 _ => {
                     let at_ms = self.now_ms();
@@ -376,7 +377,7 @@ impl BuildSession {
         if self.saves.len() > 16 {
             self.saves.drain(..8);
         }
-        self.saves.push(cx.background_spawn(async move {
+        self.saves.push(cx.guarded_spawn(async move {
             bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok();
         }));
         let line = self.state.last.as_ref().map(|r| r.summary()).unwrap_or_else(|| {
@@ -405,7 +406,7 @@ impl BuildSession {
         }
         let requested = self.clock.now();
         self.game = GameState::Starting;
-        let start = cx.background_spawn({
+        let start = cx.guarded_spawn({
             let command = command.clone();
             async move {
                 // Err((missing, message)): a missing exe only sets the status, as `LaunchGameCommand` does.
@@ -455,13 +456,13 @@ impl BuildSession {
                 return;
             }
             let found = cx
-                .background_spawn(async move { game::wait_for_steam_game(requested, game::steam_wait(), || false) })
+                .guarded_spawn(async move { game::wait_for_steam_game(requested, game::steam_wait(), || false) })
                 .await;
             let wait = this.update(cx, |this, cx| {
                 if this.steam_wait != wait_id || this.game != GameState::Starting {
                     // Closed while Steam was starting it: close it now it's here.
                     if let Some(game) = found {
-                        cx.background_spawn(async move { game.close().ok() }).detach();
+                        cx.guarded_spawn(async move { game.close().ok() }).detach();
                     }
                     return None;
                 }
@@ -488,7 +489,7 @@ impl BuildSession {
         self.game = GameState::Running { pid: game.pid() };
         self.game_handle = Some(game.clone());
         self.dispatch(BuildEvent::GameRunning(true), cx);
-        let exited = cx.background_spawn(async move { game.wait() });
+        let exited = cx.guarded_spawn(async move { game.wait() });
         cx.spawn(async move |this, cx| {
             exited.await;
             this.update(cx, |this, cx| {
@@ -509,7 +510,7 @@ impl BuildSession {
             }
             (GameState::Running { .. }, Some(game)) => {
                 self.game = GameState::Stopping;
-                let close = cx.background_spawn(async move { game.close() });
+                let close = cx.guarded_spawn(async move { game.close() });
                 cx.spawn(async move |this, cx| {
                     if close.await.is_err() {
                         this.update(cx, |this, cx| {

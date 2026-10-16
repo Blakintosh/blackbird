@@ -1,5 +1,6 @@
 //! New map or mod… (BB-OPS-01/02/03). Copy from `Views/NewItemDialog.axaml` and `NewItemDialogViewModel`.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 
 use bb_core::names::{self, NameKind};
@@ -74,7 +75,7 @@ impl NewItemForm {
             })];
         let probe_tools = tools.to_string_lossy().into_owned();
         let scan =
-            cx.background_spawn(
+            cx.guarded_spawn(
                 async move { bo3::project::scan_map_templates(&probe_tools, &bo3::probe::FsProbe::new()) },
             );
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -238,7 +239,7 @@ impl NewItemForm {
         let template = self.template_name().unwrap_or_default().to_string();
         let zones = self.chosen_zones();
         let job_name = name.clone();
-        let job = cx.background_spawn(async move {
+        let job = cx.guarded_spawn(async move {
             match kind {
                 ProjectKind::Map => bb_fsops::create_map_from_template(&game, &tools, &job_name, &template),
                 ProjectKind::Mod => bb_fsops::create_mod(&game, &tools, &job_name, &zones),

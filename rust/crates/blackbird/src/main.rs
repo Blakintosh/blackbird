@@ -13,6 +13,7 @@ mod dvars_dialog;
 mod empty_states;
 mod export2rust;
 mod first_run;
+mod guard;
 mod keys;
 mod launch_config;
 mod log_actions;
@@ -38,6 +39,7 @@ mod workbench;
 mod workbench_tools;
 mod workshop;
 
+use crate::guard::GuardedSpawn as _;
 use titanium::prelude::*;
 
 fn main() {
@@ -80,6 +82,12 @@ fn main() {
                         Ok(format!("opened {value}"))
                     }
                     // `chase set stats switch`: saved-log switch times since the last ask (p50, p95, max).
+                    // `chase set fail background`: an action's background work stops unexpectedly (BB-BOOT-04 check).
+                    "fail" if value == "background" => {
+                        #[allow(clippy::panic)] // allow: the debug-only check of what an unexpected failure does
+                        cx.guarded_spawn(async { panic!("chase: simulated failure in background work") }).detach();
+                        Ok("failed a background task".into())
+                    }
                     "stats" if value == "renders" => {
                         let renders = bench.update(cx, |b, _| std::mem::take(&mut b.renders));
                         Ok(format!("{renders} workbench renders; focus: {:?}", window.focused(cx).is_some()))

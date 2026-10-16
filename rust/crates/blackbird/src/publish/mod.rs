@@ -7,6 +7,7 @@ mod run;
 mod versions;
 mod view;
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 
 use bb_workshop::files;
@@ -90,7 +91,7 @@ impl Workbench {
                 SteamHandle::Unavailable(reason) => (false, reason.clone()),
             };
             let opened = cx
-                .background_spawn(async move {
+                .guarded_spawn(async move {
                     let probe = bo3::probe::FsProbe::new();
                     let setup_healthy = bo3::validate::validate_setup(&game, &tools, &probe).is_healthy();
                     let xpak_count = bb_fsops::xpak_files(&project.path).map(|x| x.len()).unwrap_or(0);

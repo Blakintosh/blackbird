@@ -2,6 +2,7 @@
 //! `<Mod Tools>\bin\export2rust.exe` over them through the process supervisor. The queue's rules are
 //! `bb_core::export2rust`; this is the interpreter and the view. Words are the C# `Export2RustDialog`'s.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -64,7 +65,7 @@ impl Export2RustWindow {
         let exporter = tools.join("bin").join("export2rust.exe");
         let probe = exporter.clone();
         let check = cx.spawn(async move |this, cx| {
-            let found = cx.background_spawn(async move { bb_services::tools::is_file(&probe) }).await;
+            let found = cx.guarded_spawn(async move { bb_services::tools::is_file(&probe) }).await;
             this.update(cx, |this, cx| {
                 this.exporter_found = found;
                 cx.notify();
@@ -132,7 +133,7 @@ impl Export2RustWindow {
             return;
         }
         self.add_task = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_spawn(async move { bb_services::tools::existing_files(&paths) }).await;
+            let found = cx.guarded_spawn(async move { bb_services::tools::existing_files(&paths) }).await;
             this.update(cx, |this, cx| {
                 if this.queue.add(found) > 0 && this.selected.is_none() {
                     this.selected = Some(0);
@@ -185,7 +186,7 @@ impl Export2RustWindow {
             .ok();
         }));
         self.run_task = Some(cx.spawn(async move |this, cx| {
-            let exists = cx.background_spawn(async move { bb_services::tools::files_exist(&pending) }).await;
+            let exists = cx.guarded_spawn(async move { bb_services::tools::files_exist(&pending) }).await;
             let Ok(chunks) = this.update(cx, |this, cx| {
                 let (chunks, first) = this.queue.begin(&exists, &exporter);
                 if first.is_some() {
@@ -208,14 +209,14 @@ impl Export2RustWindow {
                     env: [("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string())].into_iter().collect(),
                 };
                 let (tx, rx) = mpsc::channel();
-                let started = cx.background_spawn(async move { bb_services::process::spawn(&spec, tx) }).await;
+                let started = cx.guarded_spawn(async move { bb_services::process::spawn(&spec, tx) }).await;
                 let ok = this.update(cx, |this, cx| this.chunk_started(&chunk, started, cx)).unwrap_or(false);
                 if !ok {
                     continue;
                 }
                 let mut rx = rx;
                 loop {
-                    let (next, back) = cx.background_spawn(async move { (rx.recv(), rx) }).await;
+                    let (next, back) = cx.guarded_spawn(async move { (rx.recv(), rx) }).await;
                     rx = back;
                     let done = this.update(cx, |this, cx| this.chunk_output(&chunk, next, cx)).unwrap_or(true);
                     if done {

@@ -1,6 +1,7 @@
 //! Tools > Components… (BB-COMP-03/05/13): the Mod Tools apps installed for this game, the "Use directly" verdict,
 //! and each component's update. The scan runs off the UI thread; a second open while one is opening is ignored.
 
+use crate::guard::GuardedSpawn as _;
 use std::rc::Rc;
 
 use bb_updates::components::ComponentEvent;
@@ -18,7 +19,7 @@ impl Workbench {
         }
         let Some(io) = updates.read(cx).component_io() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
-        let scan = cx.background_spawn(async move { io.scan(use_dragon, APP_VERSION) });
+        let scan = cx.guarded_spawn(async move { io.scan(use_dragon, APP_VERSION) });
         let task = cx.spawn_in(window, {
             let updates = updates.clone();
             async move |_, cx| {

@@ -2,6 +2,7 @@
 //! severity filter and search, Open at the line in VS Code (else with the system), Clean GDT duplicates through
 //! the Recycle Bin, Copy report, and Analyze again. Words are the C# `ProjectAnalysisDialog`'s.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -142,7 +143,7 @@ impl AnalysisWindow {
             .ok();
         }));
         let display = name.clone();
-        let work = cx.background_spawn(async move {
+        let work = cx.guarded_spawn(async move {
             // A panic in the walk becomes the window's failed state; the app keeps running.
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let input = AnalysisInput { project: &project, display_name: &display, game: &game, tools: &tools };
@@ -256,7 +257,7 @@ impl AnalysisWindow {
     fn open_issue(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(issue) = self.issues.get(index) else { return };
         let (file, line) = (issue.file.clone(), issue.line);
-        let opened = cx.background_spawn(async move {
+        let opened = cx.guarded_spawn(async move {
             match bb_services::tools::open_in_vscode(&file, line) {
                 Ok(()) => None,
                 Err(_) => bb_services::tools::open_target(&file),

@@ -2,6 +2,7 @@
 //! Build and Run buttons' state. The build itself runs in [`crate::build_session::BuildSession`]; planning reads
 //! disk, so it runs in a background task, and what launching depends on is cached in [`LaunchEnv`].
 
+use crate::guard::GuardedSpawn as _;
 use bb_core::build::mode::{self, BuildContext, Trigger};
 use bb_core::build::plan::StockAnywayQuestion;
 use bb_core::build::run::BuildKind;
@@ -70,7 +71,7 @@ impl Workbench {
                 (key, map)
             })
             .collect();
-        let probe = cx.background_spawn(async move { LaunchEnv::probe(&install, &mods) });
+        let probe = cx.guarded_spawn(async move { LaunchEnv::probe(&install, &mods) });
         self.env_task = Some(cx.spawn(async move |this, cx| {
             let env = probe.await;
             this.update(cx, |this, cx| {
@@ -308,7 +309,7 @@ impl Workbench {
             .map(|t| self.target_command(&request.install, &t, cx));
         let planning = {
             let request = request.clone();
-            cx.background_spawn(async move {
+            cx.guarded_spawn(async move {
                 if !request.publish {
                     return Planned::Decision(build_inputs::plan_selection(
                         &request.install,

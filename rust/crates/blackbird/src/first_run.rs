@@ -2,6 +2,7 @@
 //! asking, then says what it found in one line with one next step. Each search or check replaces the last one's
 //! task, so a slow auto-detect never replaces the folder the user chose meanwhile.
 
+use crate::guard::GuardedSpawn as _;
 use std::time::Duration;
 
 use bo3::validate::{SetupCheckKind, SetupValidation};
@@ -107,7 +108,7 @@ impl FirstRun {
         self.begin(cx);
         let s = self.settings.read(cx).snapshot.clone();
         let (saved_game, saved_tools) = (s.game_path.clone(), s.tools_path.clone());
-        let work = cx.background_spawn(async move {
+        let work = cx.guarded_spawn(async move {
             let probe = bo3::FsProbe::new();
             let found = bo3::detect_paths(&bo3::DetectInputs::from_system(saved_game, saved_tools), &probe);
             let game = found.game_path.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -125,7 +126,7 @@ impl FirstRun {
     /// Checks a pair of folders (a picked folder is both).
     fn check(&mut self, game: String, tools: String, cx: &mut Context<Self>) {
         self.begin(cx);
-        let work = cx.background_spawn(async move {
+        let work = cx.guarded_spawn(async move {
             let validation = bo3::validate_setup(&game, &tools, &bo3::FsProbe::new());
             (game, tools, validation)
         });

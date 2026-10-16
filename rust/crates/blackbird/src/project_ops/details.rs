@@ -1,6 +1,7 @@
 //! Project info… : display name, category, notes and the folder (with Rename folder…), and the Workshop versions,
 //! read-only. Copy from `Views/ProjectDetailsDialog.axaml` and its view model.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -45,7 +46,7 @@ fn workshop_details(folder: &Path) -> (String, Vec<Version>) {
 pub(super) fn load_and_open(ops: &mut ProjectOps, window: &mut Window, cx: &mut Context<ProjectOps>) {
     let Some(target) = ops.active(cx) else { return };
     let folder = target.folder.clone();
-    let load = cx.background_spawn(async move { workshop_details(&folder) });
+    let load = cx.guarded_spawn(async move { workshop_details(&folder) });
     ops.details_load = Some(cx.spawn_in(window, async move |this, cx| {
         let details = load.await;
         this.update_in(cx, |ops, window, cx| {

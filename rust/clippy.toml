@@ -65,6 +65,8 @@ disallowed-methods = [
   { path = "std::thread::sleep",         reason = "never block the UI thread; use timers" },
   { path = "std::time::Instant::now",    reason = "use the Clock service so stories and tests are deterministic" },
   { path = "std::time::SystemTime::now", reason = "use the Clock service" },
+  { path = "gpui::AppContext::background_spawn", reason = "use guard::GuardedSpawn::guarded_spawn: a panic in plain background work ends the app (BB-BOOT-04)" },
+  { path = "gpui::BackgroundExecutor::spawn", reason = "use guard::GuardedSpawn::guarded_spawn (BB-BOOT-04)" },
 ]
 
 disallowed-types = [

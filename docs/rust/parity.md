@@ -15,7 +15,7 @@ T3 story, T5 manual smoke.
 | BB-BOOT-01 | `SetDefaultDllDirectories(System32 \| UserDirs)` before anything loads. Native deps never resolve from `<BO3>\bin` (DXVK `dxgi.dll`/`d3d11.dll`). | `Program.cs` | T1 + T5 | ☑ |
 | BB-BOOT-02 | Finish a previous update: delete `.old` files first thing | `Services/Updater.cs` | T1 | ☑ |
 | BB-BOOT-03 | Single instance via the `Local\Blackbird.SingleInstance` mutex. A second launch restores and focuses the first window, then exits. | `Program.cs` | T5 | ☑ |
-| BB-BOOT-04 | Crash handling: unhandled → `crash.log` plus one native message box. A UI-thread error shows "That didn't work" and keeps running. | `App.axaml.cs` | T1 | ◐ |
+| BB-BOOT-04 | Crash handling: unhandled → `crash.log` plus one native message box. A UI-thread error shows "That didn't work" and keeps running. | `App.axaml.cs` | T1 | ☑ |
 | BB-BOOT-05 | Migrate `%APPDATA%\Typhoon` → `%APPDATA%\Blackbird` without overwriting. Skipped when `BLACKBIRD_DATA_DIR` is set. | `App.axaml.cs` | T1 | ☑ |
 | BB-BOOT-06 | Mica only once Windows grants it; otherwise a solid tint | `App.axaml.cs` | T5 | ☑ |
 | BB-BOOT-07 | `--software-render` fallback (GPUI equivalent: WARP adapter) | `Program.cs` | T5 | ☑ |

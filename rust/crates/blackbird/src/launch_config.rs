@@ -1,6 +1,7 @@
 //! The launch config menu in the steps column (BB-GAME-05/06, BB-BUILD-04): Dev or Ship, offline or online through
 //! Steam, the build language, and "Edit launch config…". Everything is saved per project in `ProjectSettings`.
 
+use crate::guard::GuardedSpawn as _;
 use std::sync::Arc;
 
 use bb_core::build::lang::{self, BuildLanguage};
@@ -97,7 +98,7 @@ impl Workbench {
         }
         self.launch.language_for = game.to_string();
         let game = game.to_string();
-        let work = cx.background_spawn(async move { bo3::detect_game_language(&game, &bo3::FsProbe::new()).as_str() });
+        let work = cx.guarded_spawn(async move { bo3::detect_game_language(&game, &bo3::FsProbe::new()).as_str() });
         self.launch.language_task = Some(cx.spawn(async move |this, cx| {
             let language = work.await;
             this.update(cx, |this, cx| {
@@ -120,7 +121,7 @@ impl Workbench {
             return;
         }
         // The full catalogue is tens of milliseconds of unzipping; the manual defaults stand in if it's damaged.
-        let work = cx.background_spawn(async move { Catalogue::embedded().unwrap_or_else(|_| Catalogue::manual()) });
+        let work = cx.guarded_spawn(async move { Catalogue::embedded().unwrap_or_else(|_| Catalogue::manual()) });
         self.launch.catalogue_task = Some(cx.spawn_in(window, async move |this, cx| {
             let catalogue = Arc::new(work.await);
             this.update_in(cx, |this, window, cx| {

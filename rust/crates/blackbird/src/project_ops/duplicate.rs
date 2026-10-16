@@ -1,5 +1,6 @@
 //! Duplicate project… (BB-OPS-05, BB-RUNMAP-05). Copy from `Views/DuplicateProjectDialog.axaml` and its view model.
 
+use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 
 use bb_core::names::{self, NameKind};
@@ -113,7 +114,7 @@ impl DuplicateForm {
         let category = form::value(&self.category, cx);
         let (target, game) = (self.target.clone(), self.game.clone());
         let (job_name, job_display) = (new_name.clone(), display.clone());
-        let job = cx.background_spawn(async move {
+        let job = cx.guarded_spawn(async move {
             bb_fsops::duplicate_project(&ProjectChange {
                 game: &game,
                 kind: target.kind,

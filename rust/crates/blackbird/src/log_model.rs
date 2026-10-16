@@ -1,5 +1,6 @@
 //! The log the main window shows: one `LogStore` per project, loaded off the UI thread (BB-LOG-*).
 
+use crate::guard::GuardedSpawn as _;
 use bb_core::log::{Filter, LogColor, LogStore, Severity};
 use bb_services::settings::Clock as _;
 use titanium::prelude::*;
@@ -31,7 +32,7 @@ impl LogModel {
         };
         let filter = self.store.filter().clone();
         let started = bb_services::settings::SystemClock.now();
-        let parse = cx.background_spawn(async move {
+        let parse = cx.guarded_spawn(async move {
             let text = bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default();
             let mut store = LogStore::from_text(&text);
             store.set_filter(filter);
