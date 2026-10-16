@@ -215,6 +215,7 @@ row with a ✓ in its column. Apex adds the rest.
 | `ToggleButton` | Kit Toggle | ✓ | ✓ | Steps (Compile/Light/Link), segmented filters |
 | `Segmented` | Kit TabBar `.segmented()` | ✓ | ✓ | Ents/Full, Low/Medium/High, All/Local/Stock |
 | `MenuButton` | Kit DropdownMenu | ✓ | ✓ | "⋯" menus, launch config |
+| `MenuBar` | Kit Button + PopupMenu | ✓ | ✓ | The title bar's File/Edit/Tools/Help. One menu open at a time; while one is open, pointing at another opens it, as in any Windows menu bar. |
 | `TextField` | Kit Input | ✓ | ✓ | `.select_all_on_focus()` for rename-style fields; prefix and suffix slots |
 | `TextArea` | Kit Textarea | ✓ | ✓ | Notes, Workshop description and changelog (with a byte-limit counter) |
 | `SearchField` | Kit Input | ✓ | ✓ | Built-in 150 ms debounce, clear button, result-count slot ("3 of 120 lines"), Esc clears. Ctrl+F only ever focuses it. |

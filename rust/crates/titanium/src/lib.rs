@@ -69,7 +69,7 @@ pub mod prelude {
     pub use crate::icon::Icon;
     pub use crate::list::{ListHeight, RowHeight, VirtualList};
     pub use crate::logview::{LogSource, LogTone, LogView};
-    pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
+    pub use crate::menu::{MenuBar, MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::primitives::{Align, Justify, KeyScope, Stack, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, window_options};

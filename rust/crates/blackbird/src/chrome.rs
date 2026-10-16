@@ -43,20 +43,19 @@ fn help_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuE
 /// The title bar: File and Tools come from `menus`, Edit and Help are built here.
 pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>, cx: &mut Context<Workbench>) -> impl IntoElement {
     let this = cx.entity();
-    let menu = |id: &'static str, label: &'static str, entries: Vec<MenuEntry>| {
-        MenuButton::new(id, label, entries).plain().size(ControlSize::Compact)
-    };
     let doctor = bench.tools.read(cx).tool_issues().map(|message| {
         UpdateChip::new("setup-doctor-chip", "Setup Doctor")
             .glyph(Icon::Warning, Some(Intent::Caution))
             .tooltip(message)
             .on_click(run(&this, Command::SetupDoctor))
     });
+    let menus = MenuBar::new("menu-bar")
+        .menu("File", file)
+        .menu("Edit", edit_menu(&this))
+        .menu("Tools", tools)
+        .menu("Help", help_menu(bench, &this, cx));
     let bar = TitleBar::new()
-        .left(menu("menu-file", "File", file))
-        .left(menu("menu-edit", "Edit", edit_menu(&this)))
-        .left(menu("menu-tools", "Tools", tools))
-        .left(menu("menu-help", "Help", help_menu(bench, &this, cx)))
+        .left(menus)
         .right(hstack().gap(Space::S1).children(crate::updates_view::app_chip(&bench.updates, cx)).children(
             crate::updates_view::component_chip(&bench.updates, cx),
         ).children(doctor));

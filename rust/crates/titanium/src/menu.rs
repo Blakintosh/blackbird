@@ -5,8 +5,12 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, Size};
-use gpui_kit::{App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div};
+use gpui_kit::component::{Selectable as _, Sizable as _, Size};
+use gpui_kit::{
+    Anchor, App, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
+    Window, anchored, deferred, div,
+};
 
 use crate::button::{Button, ButtonKind};
 use crate::icon::Icon;
@@ -155,6 +159,175 @@ impl RenderOnce for MenuButton {
         };
         trigger.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
     }
+}
+
+/// The title bar's menus (File, Edit…). One is open at a time, and while one is open, pointing at another opens that
+/// one instead, as in any Windows menu bar. Clicking the open menu's name closes it.
+///
+/// # Use when
+/// The window's top-level menus, and only there.
+/// # Don't use when
+/// A single menu anywhere else: use `MenuButton`.
+#[derive(IntoElement)]
+pub struct MenuBar {
+    id: ElementId,
+    menus: Vec<(SharedString, Rc<Vec<MenuEntry>>)>,
+}
+
+impl MenuBar {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        MenuBar { id: id.into(), menus: Vec::new() }
+    }
+
+    pub fn menu(mut self, label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
+        self.menus.push((label.into(), Rc::new(entries)));
+        self
+    }
+}
+
+/// Which menu is open, and its popup, kept across frames for the bar.
+#[derive(Default)]
+struct MenuBarState {
+    open: Option<usize>,
+    popup: Option<Entity<PopupMenu>>,
+    /// What had focus before the first menu opened; it gets focus back when the bar closes.
+    return_focus: Option<FocusHandle>,
+    _dismissed: Option<Subscription>,
+}
+
+impl MenuBarState {
+    fn show(&mut self, menu: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open == menu {
+            return;
+        }
+        if self.open.is_none() {
+            self.return_focus = window.focused(cx);
+        }
+        // Switching menus drops the old popup; its replacement is built (and focused) when the bar next draws.
+        self.open = menu;
+        self.popup = None;
+        self._dismissed = None;
+        if menu.is_none()
+            && let Some(focus) = self.return_focus.take()
+        {
+            focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+}
+
+impl RenderOnce for MenuBar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| MenuBarState::default());
+        let open = state.read(cx).open;
+        let mut bar = div().id(self.id).flex().items_center().gap(gpui_kit::px(1.));
+        for (ix, (label, entries)) in self.menus.into_iter().enumerate() {
+            let trigger = KitButton::new(SharedString::from(format!("menu-{}", label.to_lowercase())))
+                .ghost()
+                .with_size(Size::Small)
+                .label(label)
+                .selected(open == Some(ix))
+                .on_mouse_down(MouseButton::Left, {
+                    let state = state.clone();
+                    move |_, window, cx| {
+                        // The title bar would otherwise start dragging the window.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        state.update(cx, |s, cx| {
+                            let next = if s.open == Some(ix) { None } else { Some(ix) };
+                            s.show(next, window, cx);
+                        });
+                    }
+                })
+                .on_click({
+                    // The mouse is handled on press, above; this is Enter or Space on a focused menu name.
+                    let state = state.clone();
+                    move |event: &ClickEvent, window, cx| {
+                        if matches!(event, ClickEvent::Keyboard(_)) {
+                            state.update(cx, |s, cx| {
+                                let next = if s.open == Some(ix) { None } else { Some(ix) };
+                                s.show(next, window, cx);
+                            });
+                        }
+                    }
+                });
+            let mut item = div()
+                .id(("menu-bar-item", ix))
+                .relative()
+                .child(trigger)
+                .on_hover({
+                    let state = state.clone();
+                    move |hovered, window, cx| {
+                        if *hovered {
+                            state.update(cx, |s, cx| {
+                                if s.open.is_some() {
+                                    s.show(Some(ix), window, cx);
+                                }
+                            });
+                        }
+                    }
+                });
+            if open == Some(ix) {
+                let popup = popup_for(&state, ix, &entries, window, cx);
+                item = item.child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(gpui_kit::px(8.))
+                        .child(div().occlude().top_1().child(popup)),
+                ));
+            }
+            bar = bar.child(item);
+        }
+        bar
+    }
+}
+
+/// The open menu's popup: built and focused the first time it draws, then kept until it closes.
+fn popup_for(
+    state: &Entity<MenuBarState>,
+    ix: usize,
+    entries: &Rc<Vec<MenuEntry>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    if let Some(popup) = state.read(cx).popup.clone() {
+        return popup;
+    }
+    let entries = entries.clone();
+    let popup = PopupMenu::build(window, cx, move |menu, window, cx| fill_menu(menu, &entries, window, cx));
+    popup.focus_handle(cx).focus(window, cx);
+    // Escape, a click outside or a chosen item dismisses the popup. The bar settles after the event: a press on a
+    // menu name dismisses the popup too, and that press has already switched or closed the bar itself.
+    let dismissed = window.subscribe(&popup, cx, {
+        let state = state.downgrade();
+        move |_, _: &DismissEvent, window, cx| {
+            let state = state.clone();
+            window.defer(cx, move |window, cx| {
+                _ = state.update(cx, |s, cx| {
+                    if s.open != Some(ix) {
+                        return;
+                    }
+                    s.open = None;
+                    s.popup = None;
+                    s._dismissed = None;
+                    // The popup hands focus back itself unless an item moved it on (a dialog); this covers a popup
+                    // that opened from another menu, whose earlier focus is gone.
+                    let return_focus = s.return_focus.take();
+                    if window.focused(cx).is_none()
+                        && let Some(focus) = return_focus
+                    {
+                        focus.focus(window, cx);
+                    }
+                    cx.notify();
+                });
+            });
+        }
+    });
+    state.update(cx, |s, _| {
+        s.popup = Some(popup.clone());
+        s._dismissed = Some(dismissed);
+    });
+    popup
 }
 
 /// An action with modes: the main half runs the current mode, the caret opens the mode menu.
