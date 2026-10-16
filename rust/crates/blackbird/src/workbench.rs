@@ -10,6 +10,7 @@ use crate::commands::Command;
 use crate::keys;
 use crate::log_model::LogModel;
 use crate::palette::PaletteModel;
+use crate::project_ops::{OpsEvent, ProjectOps};
 use crate::projects::{InstallState, Projects, ProjectsEvent};
 use crate::settings_model::SettingsModel;
 
@@ -62,6 +63,7 @@ pub struct Workbench {
     pub(crate) focus: FocusHandle,
     pub(crate) palette: Entity<PaletteModel>,
     pub(crate) projects: Entity<Projects>,
+    pub(crate) ops: Entity<ProjectOps>,
     pub(crate) log: Entity<LogModel>,
     tree_scroll: UniformListScrollHandle,
     pub(crate) filter_input: Entity<TextInput>,
@@ -76,10 +78,19 @@ impl Workbench {
     pub fn new(settings: SettingsModel, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = cx.new(|_| settings);
         let projects = cx.new(|cx| Projects::new(settings.clone(), cx));
+        let ops = cx.new(|cx| ProjectOps::new(settings.clone(), projects.clone(), cx));
+        crate::project_ops::attach_row_menu(&projects, &ops, cx);
         let log = cx.new(|_| LogModel::new());
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
         let subscriptions = vec![
+            cx.subscribe_in(&ops, window, |this, _, event: &OpsEvent, window, cx| match event {
+                OpsEvent::Status(text) => {
+                    this.status = Some(text.clone());
+                    cx.notify();
+                }
+                OpsEvent::Run(command) => this.run_command(*command, window, cx),
+            }),
             cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
@@ -105,6 +116,7 @@ impl Workbench {
             focus,
             palette,
             projects,
+            ops,
             log,
             tree_scroll: UniformListScrollHandle::new(),
             filter_input,
@@ -225,7 +237,12 @@ impl Render for Workbench {
         let content = panel(Surface::Base)
             .fill()
             .child(crate::chrome::title_bar())
-            .child(crate::chrome::toolbar())
+            .child(crate::chrome::toolbar({
+                let this = cx.entity().downgrade();
+                move |command, window, cx| {
+                    this.update(cx, |b, cx| b.run_command(command, window, cx)).ok();
+                }
+            }))
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
             .child(crate::chrome::status_bar(&self.log, self.status.clone(), cx));
         let this = cx.entity();
@@ -264,7 +281,7 @@ impl Render for Workbench {
 }
 
 impl Workbench {
-    fn render_tree(&mut self, _: &mut Context<Self>) -> impl IntoElement {
+    fn render_tree(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let projects = self.projects.clone();
         Card::new()
             .grow()
@@ -273,8 +290,13 @@ impl Workbench {
                     .gap(Space::S1_5)
                     .pad(Space::S2)
                     .child(vstack().grow().child(SearchField::new(&self.filter_input).shortcut("Ctrl P")))
-                    .child(MenuButton::new("filter", "Filter: All", Vec::new()).icon(Icon::Filter)),
+                    .child(
+                        MenuButton::new("filter", "Filter projects", crate::project_ops::filter_entries(&self.projects, cx))
+                            .icon(Icon::Filter),
+                    )
+                    .children(self.project_actions_button(cx)),
             )
+            .child(vstack().children(self.project_filter_chip(cx)).children(self.picker_empty_text(cx)))
             .child(
                 TreeTable::new(
                     "projects",

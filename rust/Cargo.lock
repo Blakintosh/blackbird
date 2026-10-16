@@ -711,6 +711,7 @@ name = "blackbird"
 version = "0.1.0"
 dependencies = [
  "bb-core",
+ "bb-fsops",
  "bb-services",
  "bb-settings",
  "bo3",

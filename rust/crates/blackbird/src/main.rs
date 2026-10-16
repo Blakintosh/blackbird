@@ -7,6 +7,8 @@ mod keys;
 mod log_model;
 mod palette;
 mod palette_score;
+mod project_filter;
+mod project_ops;
 mod projects;
 mod settings_model;
 mod steps;

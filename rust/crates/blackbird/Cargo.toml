@@ -14,6 +14,7 @@ titanium.workspace = true
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-services = { path = "../bb-services" }
+bb-fsops = { path = "../bb-fsops" }
 bb-settings = { path = "../bb-settings" }
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
