@@ -61,7 +61,15 @@ fn main() {
         // `BLACKBIRD_MICA=0` keeps the solid colour (comparisons, screenshots).
         let mica = std::env::var("BLACKBIRD_MICA").map_or(true, |v| v != "0") && bb_services::display::mica_available();
         Theme::set_backdrop(mica, cx);
-        let opened = titanium::app::open_window(window_options(mica), cx, |window, cx| {
+        let s = &settings.snapshot;
+        let saved = WindowPlacement {
+            width: s.window_width,
+            height: s.window_height,
+            x: s.window_x,
+            y: s.window_y,
+            maximized: s.window_maximized,
+        };
+        let opened = titanium::app::open_window(window_options(mica, Some(saved), cx), cx, |window, cx| {
             cx.new(|cx| workbench::Workbench::new(settings, window, cx))
         });
         // Closing the window ends the app, which runs the quit hooks (settings flushed, update installed on close).

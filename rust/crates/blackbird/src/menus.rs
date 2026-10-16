@@ -11,6 +11,7 @@ fn command(bench: &Entity<Workbench>, command: Command) -> MenuEntry {
     MenuEntry::item(command.spec().label, move |window, cx| {
         bench.update(cx, |b, cx| b.run_command(command, window, cx))
     })
+    .keys(crate::keys::action_for(command))
 }
 
 /// File: New map or mod…, Command palette…, Theme ▸, Exit.
@@ -21,6 +22,7 @@ pub fn file(bench: &Entity<Workbench>, theme: &bb_settings::Theme) -> Vec<MenuEn
             bench.read(cx).settings.read(cx).flush();
             cx.quit();
         })
+        .keys(Some(Box::new(crate::keys::Quit)))
     };
     vec![
         command(bench, Command::NewMap),

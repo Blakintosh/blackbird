@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button as KitButton, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::{Selectable as _, Sizable as _, Size};
 use gpui_kit::{
-    Anchor, App, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
+    Action, Anchor, App, AppContext as _, ClickEvent, Context, DismissEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
     Window, anchored, deferred, div,
 };
 
@@ -27,6 +28,9 @@ pub enum MenuEntry {
         /// Disabled entries say why (shown in the menu as a dimmed second line is not supported by Kit, so the
         /// reason becomes the item's label suffix: "Publish… — Fix 1 blocker").
         disabled: Option<SharedString>,
+        /// The action this item's shortcut is bound to. The menu shows that binding beside the label ("Ctrl+N"), as
+        /// Windows menus do; clicking still runs `handler`.
+        keys: Option<Rc<dyn Action>>,
         handler: MenuHandler,
     },
     Separator,
@@ -40,7 +44,7 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     pub fn item(label: impl Into<SharedString>, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        MenuEntry::Item { label: label.into(), checked: false, disabled: None, handler: Rc::new(handler) }
+        MenuEntry::Item { label: label.into(), checked: false, disabled: None, keys: None, handler: Rc::new(handler) }
     }
 
     pub fn checked(mut self, value: bool) -> Self {
@@ -53,6 +57,15 @@ impl MenuEntry {
     pub fn disabled(mut self, reason: Option<impl Into<SharedString>>) -> Self {
         if let MenuEntry::Item { disabled, .. } = &mut self {
             *disabled = reason.map(Into::into);
+        }
+        self
+    }
+
+    /// Shows the key bound to `action` beside the label. The binding itself is the app's; the menu reads it, so the
+    /// two can't disagree.
+    pub fn keys(mut self, action: Option<Box<dyn Action>>) -> Self {
+        if let MenuEntry::Item { keys, .. } = &mut self {
+            *keys = action.map(Rc::from);
         }
         self
     }
@@ -71,15 +84,19 @@ pub(crate) fn fill_menu(
 ) -> PopupMenu {
     for entry in entries {
         menu = match entry {
-            MenuEntry::Item { label, checked, disabled, handler } => {
+            MenuEntry::Item { label, checked, disabled, keys, handler } => {
                 let handler = handler.clone();
                 let label = match disabled {
                     Some(reason) => SharedString::from(format!("{label} — {reason}")),
                     None => label.clone(),
                 };
+                let mut item = PopupMenuItem::new(label);
+                if let Some(action) = keys {
+                    // Kit draws the action's binding; the handler below still runs on click instead of the action.
+                    item = item.action(action.boxed_clone());
+                }
                 menu.item(
-                    PopupMenuItem::new(label)
-                        .checked(*checked)
+                    item.checked(*checked)
                         .disabled(disabled.is_some())
                         .on_click(move |_: &ClickEvent, window, cx| handler(window, cx)),
                 )
@@ -154,7 +171,7 @@ impl RenderOnce for MenuButton {
         let mut trigger = KitButton::new(self.id).with_size(kit_size(self.size));
         trigger = if self.ghost { trigger.ghost() } else { trigger.outline() };
         trigger = match self.icon {
-            Some(icon) => trigger.icon(icon.kit()).tooltip(self.label),
+            Some(icon) => trigger.icon(icon.kit()).accessibility_label(self.label.clone()).tooltip(self.label),
             None => trigger.label(self.label).dropdown_caret(self.caret),
         };
         trigger.dropdown_menu(move |menu, window, cx| fill_menu(menu, &entries, window, cx))
@@ -172,11 +189,18 @@ impl RenderOnce for MenuButton {
 pub struct MenuBar {
     id: ElementId,
     menus: Vec<(SharedString, Rc<Vec<MenuEntry>>)>,
+    state: Option<Entity<MenuBarState>>,
 }
 
 impl MenuBar {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        MenuBar { id: id.into(), menus: Vec::new() }
+        MenuBar { id: id.into(), menus: Vec::new(), state: None }
+    }
+
+    /// State the app owns, so its shortcuts (Alt+F, F10) can open a menu with [`MenuBarState::open`].
+    pub fn state(mut self, state: &Entity<MenuBarState>) -> Self {
+        self.state = Some(state.clone());
+        self
     }
 
     pub fn menu(mut self, label: impl Into<SharedString>, entries: Vec<MenuEntry>) -> Self {
@@ -187,8 +211,10 @@ impl MenuBar {
 
 /// Which menu is open, and its popup, kept across frames for the bar.
 #[derive(Default)]
-struct MenuBarState {
+pub struct MenuBarState {
     open: Option<usize>,
+    /// How many menus the bar drew last, for Left/Right to wrap around.
+    count: usize,
     popup: Option<Entity<PopupMenu>>,
     /// What had focus before the first menu opened; it gets focus back when the bar closes.
     return_focus: Option<FocusHandle>,
@@ -196,6 +222,27 @@ struct MenuBarState {
 }
 
 impl MenuBarState {
+    pub fn new(cx: &mut App) -> Entity<Self> {
+        cx.new(|_| MenuBarState::default())
+    }
+
+    /// Opens the menu at `index` (0 is the first), as Alt+<its letter> or F10 would.
+    pub fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index < self.count {
+            self.show(Some(index), window, cx);
+        }
+    }
+
+    /// Left/Right while a menu is open: the neighbouring menu, wrapping at the ends.
+    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open else { return };
+        if self.count == 0 {
+            return;
+        }
+        let next = if forward { (open + 1) % self.count } else { (open + self.count - 1) % self.count };
+        self.show(Some(next), window, cx);
+    }
+
     fn show(&mut self, menu: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         if self.open == menu {
             return;
@@ -218,9 +265,27 @@ impl MenuBarState {
 
 impl RenderOnce for MenuBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| MenuBarState::default());
+        let state = self.state.clone().unwrap_or_else(|| window.use_keyed_state(self.id.clone(), cx, |_, _| MenuBarState::default()));
+        let count = self.menus.len();
+        if state.read(cx).count != count {
+            state.update(cx, |s, _| s.count = count);
+        }
         let open = state.read(cx).open;
-        let mut bar = div().id(self.id).flex().items_center().gap(gpui_kit::px(1.));
+        // An open popup passes Left and Right on when it has no submenu to enter or leave: they move along the bar.
+        let mut bar = div()
+            .id(self.id)
+            .role(Role::MenuBar)
+            .flex()
+            .items_center()
+            .gap(gpui_kit::px(1.))
+            .on_action({
+                let state = state.clone();
+                move |_: &SelectLeft, window, cx| state.update(cx, |s, cx| s.step(false, window, cx))
+            })
+            .on_action({
+                let state = state.clone();
+                move |_: &SelectRight, window, cx| state.update(cx, |s, cx| s.step(true, window, cx))
+            });
         for (ix, (label, entries)) in self.menus.into_iter().enumerate() {
             let trigger = KitButton::new(SharedString::from(format!("menu-{}", label.to_lowercase())))
                 .ghost()
@@ -294,7 +359,15 @@ fn popup_for(
         return popup;
     }
     let entries = entries.clone();
-    let popup = PopupMenu::build(window, cx, move |menu, window, cx| fill_menu(menu, &entries, window, cx));
+    // Shortcuts resolve against what had focus before the bar opened, also when this menu opened from another.
+    let context = state.read(cx).return_focus.clone();
+    let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
+        let menu = match context.clone() {
+            Some(focus) => menu.action_context(focus),
+            None => menu,
+        };
+        fill_menu(menu, &entries, window, cx)
+    });
     popup.focus_handle(cx).focus(window, cx);
     // Escape, a click outside or a chosen item dismisses the popup. The bar settles after the event: a press on a
     // menu name dismisses the popup too, and that press has already switched or closed the bar itself.
@@ -366,7 +439,10 @@ impl SplitButton {
 impl RenderOnce for SplitButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let entries = self.entries.clone();
-        let mut caret = KitButton::new(self.menu_id).icon(Icon::ChevronDown.kit()).tooltip(self.menu_label);
+        let mut caret = KitButton::new(self.menu_id)
+            .icon(Icon::ChevronDown.kit())
+            .accessibility_label(self.menu_label.clone())
+            .tooltip(self.menu_label);
         caret = match self.kind {
             ButtonKind::Primary => caret.primary(),
             ButtonKind::Danger => caret.danger(),

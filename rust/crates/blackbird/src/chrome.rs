@@ -15,7 +15,7 @@ fn run(bench: &Entity<Workbench>, command: Command) -> impl Fn(&mut Window, &mut
 
 /// A menu line from the command catalogue: the palette's label, so the two never disagree.
 fn item(bench: &Entity<Workbench>, command: Command) -> MenuEntry {
-    MenuEntry::item(command.spec().label, run(bench, command))
+    MenuEntry::item(command.spec().label, run(bench, command)).keys(crate::keys::action_for(command))
 }
 
 fn edit_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
@@ -50,6 +50,7 @@ pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>,
             .on_click(run(&this, Command::SetupDoctor))
     });
     let menus = MenuBar::new("menu-bar")
+        .state(&bench.menu_bar)
         .menu("File", file)
         .menu("Edit", edit_menu(&this))
         .menu("Tools", tools)

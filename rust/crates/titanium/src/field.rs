@@ -58,11 +58,18 @@ pub struct SearchField {
     state: Entity<TextInput>,
     shortcut: Option<SharedString>,
     width: Option<f32>,
+    clear_on_escape: bool,
 }
 
 impl SearchField {
     pub fn new(state: &Entity<TextInput>) -> Self {
-        SearchField { state: state.clone(), shortcut: None, width: None }
+        SearchField { state: state.clone(), shortcut: None, width: None, clear_on_escape: false }
+    }
+    /// Escape clears the text, as in any Windows search box (BB-WIN-14). Once it's empty, Escape goes on to close
+    /// whatever is open. Off when the app gives Escape a wider meaning here (the log's find also resets filters).
+    pub fn clear_on_escape(mut self) -> Self {
+        self.clear_on_escape = true;
+        self
     }
     pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
         self.shortcut = Some(keys.into());
@@ -77,8 +84,11 @@ impl SearchField {
 
 impl RenderOnce for SearchField {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = &Theme::get(cx).palette;
         let empty = self.state.read(cx).value().is_empty();
+        if self.clear_on_escape {
+            self.state.update(cx, |s, _| s.set_clean_on_escape(!empty));
+        }
+        let p = &Theme::get(cx).palette;
         let mut input = Input::new(&self.state)
             .prefix(div().text_color(p.subtle.hsla()).child(Icon::Search.small()))
             .cleanable(true);

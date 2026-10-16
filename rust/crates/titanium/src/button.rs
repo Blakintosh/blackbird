@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
+use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Theme};
 use crate::tokens::{ControlSize, Radius};
@@ -105,7 +106,7 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div()
             .flex()
             .items_center()
@@ -115,7 +116,7 @@ impl RenderOnce for Button {
         let grow = self.full_width;
         let disabled = self.disabled;
         let tip = disabled.clone().or(self.tooltip);
-        chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, cx)
+        chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, window, cx)
     }
 }
 
@@ -171,10 +172,10 @@ impl IconButton {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
         let tip = self.disabled.clone();
-        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, self.on_click, content, cx)
+        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, self.on_click, content, window, cx)
     }
 }
 
@@ -192,8 +193,10 @@ fn chrome(
     busy: bool,
     on_click: Option<ClickHandler>,
     content: impl IntoElement,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
+    let focus = crate::focus::handle(&id, disabled.is_none(), window, cx);
     let p = &Theme::get(cx).palette;
     let (bg, fg, border, hover) = match kind {
         ButtonKind::Primary => (Some(p.accent), p.on(Intent::Accent), None, p.accent.with_alpha(0.88)),
@@ -210,6 +213,8 @@ fn chrome(
         .role(Role::Button)
         .aria_label(label.clone())
         .test_support()
+        .track_focus(&focus)
+            .focus_ring(cx)
         .flex()
         .items_center()
         .justify_center()
@@ -222,8 +227,7 @@ fn chrome(
         .font_family(face.family())
         .whitespace_nowrap()
         .text_color(Theme::hsla(fg))
-        .focus_visible(|s| s.border_2().border_color(Theme::hsla(p.accent)))
-        .child(content);
+                .child(content);
 
     el = if square { el.w(height) } else { el.px(size.pad_x()) };
     el = if grow { el.flex_1() } else { el.flex_none() };
@@ -245,7 +249,13 @@ fn chrome(
         let hover = Theme::hsla(hover);
         el = el.cursor_pointer().hover(move |s| s.bg(hover));
         if !inert && let Some(handler) = on_click {
-            el = el.on_click(move |event, window, cx| handler(event, window, cx));
+            let keyboard = handler.clone();
+            el = el.on_click(move |event, window, cx| handler(event, window, cx)).on_key_down(move |event, window, cx| {
+                if crate::focus::is_press(event, &["enter", "space"]) {
+                    cx.stop_propagation();
+                    keyboard(&ClickEvent::default(), window, cx);
+                }
+            });
         }
     }
     el

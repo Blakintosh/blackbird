@@ -4,7 +4,7 @@ use gpui_kit::component::TitleBar as KitTitleBar;
 use gpui_kit::component::resizable::{ResizableState, resizable_panel, v_resizable};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement, Pixels, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    Bounds, ParentElement, Pixels, Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
     Window, WindowOptions, div, px,
 };
 
@@ -15,12 +15,110 @@ use crate::tokens::{Radius, Space};
 /// Window options for a Titanium window: our own title bar, Mica-friendly background.
 /// The main window's options. With `mica` the window asks Windows for the Mica backdrop (only pass it when
 /// Windows will grant it, so the window never shows as black glass; see `Theme::set_backdrop`).
-pub fn window_options(mica: bool) -> WindowOptions {
+pub fn window_options(mica: bool, placement: Option<WindowPlacement>, cx: &App) -> WindowOptions {
     let mut options = KitTitleBar::window_options();
     if mica {
         options.window_background = gpui_kit::WindowBackgroundAppearance::MicaBackdrop;
     }
+    options.window_min_size = Some(gpui_kit::size(px(MIN_WINDOW.0), px(MIN_WINDOW.1)));
+    let displays: Vec<Bounds<Pixels>> = cx.displays().iter().map(|d| d.visible_bounds()).collect();
+    options.window_bounds = placement.and_then(|p| restore_bounds(p, &displays));
     options
+}
+
+/// The smallest the main window goes, as in the C# app.
+pub const MIN_WINDOW: (f32, f32) = (880., 520.);
+
+/// Where the main window was, as the settings file keeps it (`WindowWidth`, `WindowHeight`, `WindowX`, `WindowY`,
+/// `WindowMaximized`), in GPUI's logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowPlacement {
+    pub width: f64,
+    pub height: f64,
+    pub x: f64,
+    pub y: f64,
+    pub maximized: bool,
+}
+
+/// Where `window` is now. A maximized window reports the size and place it restores to (BB-SET-09).
+pub fn placement(window: &Window) -> WindowPlacement {
+    let (bounds, maximized) = match window.window_bounds() {
+        gpui_kit::WindowBounds::Windowed(b) => (b, false),
+        gpui_kit::WindowBounds::Maximized(b) | gpui_kit::WindowBounds::Fullscreen(b) => (b, true),
+    };
+    WindowPlacement {
+        width: f64::from(f32::from(bounds.size.width)),
+        height: f64::from(f32::from(bounds.size.height)),
+        x: f64::from(f32::from(bounds.origin.x)),
+        y: f64::from(f32::from(bounds.origin.y)),
+        maximized,
+    }
+}
+
+/// Where to reopen (BB-SET-09): the saved size if it's at least the minimum; the saved place only where the title
+/// bar could still be grabbed (a point just inside its top-left) on some display, otherwise centred on the first
+/// display; maximized if it closed maximized. `None` leaves it to Windows.
+fn restore_bounds(p: WindowPlacement, displays: &[Bounds<Pixels>]) -> Option<gpui_kit::WindowBounds> {
+    #[allow(clippy::cast_possible_truncation)]
+    let (w, h, x, y) = (p.width as f32, p.height as f32, p.x as f32, p.y as f32);
+    if w < MIN_WINDOW.0 || h < MIN_WINDOW.1 || !w.is_finite() || !h.is_finite() {
+        return None;
+    }
+    let size = gpui_kit::size(px(w), px(h));
+    let grab = gpui_kit::point(px(x + 120.), px(y + 16.));
+    let origin = if x.is_finite() && y.is_finite() && displays.iter().any(|d| d.contains(&grab)) {
+        gpui_kit::point(px(x), px(y))
+    } else {
+        let screen = displays.first()?;
+        gpui_kit::point(screen.center().x - size.width / 2., screen.center().y - size.height / 2.)
+    };
+    let bounds = Bounds { origin, size };
+    Some(if p.maximized { gpui_kit::WindowBounds::Maximized(bounds) } else { gpui_kit::WindowBounds::Windowed(bounds) })
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    fn screen(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds { origin: gpui_kit::point(px(x), px(y)), size: gpui_kit::size(px(w), px(h)) }
+    }
+
+    fn at(x: f64, y: f64) -> WindowPlacement {
+        WindowPlacement { width: 1200., height: 800., x, y, maximized: false }
+    }
+
+    fn origin(b: Option<gpui_kit::WindowBounds>) -> (f32, f32) {
+        let Some(gpui_kit::WindowBounds::Windowed(b) | gpui_kit::WindowBounds::Maximized(b)) = b else { return (f32::NAN, f32::NAN) };
+        (f32::from(b.origin.x), f32::from(b.origin.y))
+    }
+
+    #[test]
+    fn bb_set_09_restores_where_the_title_bar_can_be_grabbed() {
+        let one = [screen(0., 0., 1920., 1040.)];
+        assert_eq!(origin(restore_bounds(at(300., 200.), &one)), (300., 200.));
+        // A monitor left of the primary has negative coordinates and is still a place to restore to.
+        let two = [screen(0., 0., 1920., 1040.), screen(-1600., 0., 1600., 860.)];
+        assert_eq!(origin(restore_bounds(at(-1500., 100.), &two)), (-1500., 100.));
+    }
+
+    #[test]
+    fn bb_set_09_centres_when_the_saved_place_is_gone() {
+        // The monitor it was on has been unplugged: centred on what's left.
+        let one = [screen(0., 0., 1920., 1040.)];
+        assert_eq!(origin(restore_bounds(at(-1500., 100.), &one)), (360., 120.));
+        // Only the very edge visible isn't enough to grab it.
+        assert_eq!(origin(restore_bounds(at(1900., 100.), &one)), (360., 120.));
+    }
+
+    #[test]
+    fn bb_set_09_keeps_maximized_and_ignores_impossible_sizes() {
+        let one = [screen(0., 0., 1920., 1040.)];
+        let max = WindowPlacement { maximized: true, ..at(100., 100.) };
+        assert!(matches!(restore_bounds(max, &one), Some(gpui_kit::WindowBounds::Maximized(_))));
+        assert!(restore_bounds(WindowPlacement { width: 300., ..at(100., 100.) }, &one).is_none());
+        assert!(restore_bounds(WindowPlacement { height: f64::NAN, ..at(100., 100.) }, &one).is_none());
+    }
 }
 
 /// The 32 px title bar: app mark, menus, then right-aligned slots, with caption buttons drawn by the platform

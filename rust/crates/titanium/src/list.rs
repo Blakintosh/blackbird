@@ -40,6 +40,14 @@ pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollH
         .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
 }
 
+/// How many rows of `row_height` the list shows at once, at least 1: Page Up and Page Down move by this.
+pub fn rows_per_page(scroll: &UniformListScrollHandle, row_height: f32) -> usize {
+    let visible = f32::from(scroll.viewport_bounds().size.height);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rows = (visible / row_height.max(1.)).floor() as usize;
+    rows.max(1)
+}
+
 /// "fits" when every row is visible, otherwise how far down the list is: "120 of 1840 px". It reads the last
 /// frame's layout, which is what is on screen.
 fn scroll_position(scroll: &UniformListScrollHandle) -> SharedString {

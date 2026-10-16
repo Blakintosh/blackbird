@@ -61,6 +61,8 @@ impl BuildMode {
 
 pub struct Workbench {
     pub(crate) settings: Entity<SettingsModel>,
+    /// The title bar's menus, owned here so Alt+F and F10 can open them.
+    pub(crate) menu_bar: Entity<MenuBarState>,
     pub(crate) focus: FocusHandle,
     pub(crate) palette: Entity<PaletteModel>,
     pub(crate) projects: Entity<Projects>,
@@ -151,12 +153,13 @@ impl Workbench {
                 }
             }),
         ];
-        subscriptions.extend(chrome_subscriptions);
+        subscriptions.extend(chrome_subscriptions.into_iter().chain([Self::save_placement(window, cx)]));
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let mut this = Workbench {
+            menu_bar: MenuBarState::new(cx),
             settings,
             tools,
             updates,
@@ -353,7 +356,7 @@ impl Render for Workbench {
                 move |window: &mut Window, cx: &mut App| this.update(cx, |b, cx| b.dismiss(window, cx))
             },
         );
-        key_scope("Workbench", &self.focus)
+        let scope = key_scope("Workbench", &self.focus)
             .on_action(move |_: &keys::Build, w, cx| build(w, cx))
             .on_action(move |_: &keys::BuildByMode, w, cx| f5(w, cx))
             .on_action(move |_: &keys::Palette, w, cx| palette(w, cx))
@@ -383,12 +386,74 @@ impl Render for Workbench {
                 let p = self.projects.clone();
                 move |_: &keys::SelectAll, _, cx| p.update(cx, |p, cx| p.select_all(cx))
             })
-            .on_action(move |_: &keys::Dismiss, w, cx| dismiss(w, cx))
-            .child(content)
+            .on_action(move |_: &keys::Dismiss, w, cx| dismiss(w, cx));
+        self.window_keys(scope).child(content)
     }
 }
 
+/// Rows a page of the project tree holds (rows are 28–30 px), for Page Up and Page Down.
+fn page(scroll: &UniformListScrollHandle) -> isize {
+    isize::try_from(rows_per_page(scroll, 30.)).unwrap_or(1).saturating_sub(1).max(1)
+}
+
 impl Workbench {
+    /// Keys any Windows window has (BB-WIN-02, BB-WIN-06): list navigation by the end and the page, the menu bar's
+    /// access keys, and Alt+F4.
+    fn window_keys(&self, scope: KeyScope) -> KeyScope {
+        scope
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::SelectFirst, _, cx| p.update(cx, |p, cx| p.step(isize::MIN, false, cx))
+            })
+            .on_action({
+                let p = self.projects.clone();
+                move |_: &keys::SelectLast, _, cx| p.update(cx, |p, cx| p.step(isize::MAX, false, cx))
+            })
+            .on_action({
+                let (p, scroll) = (self.projects.clone(), self.tree_scroll.clone());
+                move |_: &keys::PagePrevious, _, cx| p.update(cx, |p, cx| p.step(-page(&scroll), false, cx))
+            })
+            .on_action({
+                let (p, scroll) = (self.projects.clone(), self.tree_scroll.clone());
+                move |_: &keys::PageNext, _, cx| p.update(cx, |p, cx| p.step(page(&scroll), false, cx))
+            })
+            .on_action(self.open_menu::<keys::OpenFileMenu>(0))
+            .on_action(self.open_menu::<keys::OpenEditMenu>(1))
+            .on_action(self.open_menu::<keys::OpenToolsMenu>(2))
+            .on_action(self.open_menu::<keys::OpenHelpMenu>(3))
+            .on_action({
+                // Alt+F4, as File > Exit: settings flushed, then the normal quit hooks.
+                let settings = self.settings.clone();
+                move |_: &keys::Quit, _, cx| {
+                    settings.read(cx).flush();
+                    cx.quit();
+                }
+            })
+    }
+
+    /// The window reopens where it was (BB-SET-09): every move and resize goes to the settings, whose writes are
+    /// debounced.
+    fn save_placement(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.observe_window_bounds(window, |this, window, cx| {
+            let now = placement(window);
+            this.settings.update(cx, |m, cx| {
+                m.update(cx, |s| {
+                    s.window_maximized = now.maximized;
+                    s.window_width = now.width;
+                    s.window_height = now.height;
+                    s.window_x = now.x;
+                    s.window_y = now.y;
+                });
+            });
+        })
+    }
+
+    /// A handler for an Alt+<letter> action that opens the title bar's menu at `index`.
+    fn open_menu<A: 'static>(&self, index: usize) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+        let menu_bar = self.menu_bar.clone();
+        move |_, window, cx| menu_bar.update(cx, |m, cx| m.open(index, window, cx))
+    }
+
     fn render_tree(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let projects = self.projects.clone();
         Card::new()
@@ -397,7 +462,7 @@ impl Workbench {
                 hstack()
                     .gap(Space::S1_5)
                     .pad(Space::S2)
-                    .child(vstack().grow().child(SearchField::new(&self.filter_input).shortcut("Ctrl P")))
+                    .child(vstack().grow().child(SearchField::new(&self.filter_input).shortcut("Ctrl P").clear_on_escape()))
                     .child(
                         MenuButton::new("filter", "Filter projects", crate::project_ops::filter_entries(&self.projects, cx))
                             .icon(Icon::Filter),

@@ -13,6 +13,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, img, px,
 };
 
+use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::menu::{MenuEntry, fill_menu};
 use crate::theme::{Intent, Theme};
@@ -184,7 +185,8 @@ impl ToolButton {
 }
 
 impl RenderOnce for ToolButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = crate::focus::handle(&self.id, self.disabled.is_none(), window, cx);
         let p = Theme::get(cx).palette;
         let glyph = match &self.image {
             Some(path) => img(path.clone()).size(px(18.)).into_any_element(),
@@ -196,7 +198,9 @@ impl RenderOnce for ToolButton {
             .role(Role::Button)
             .aria_label(self.label)
             .test_support()
-            .flex()
+            .track_focus(&focus)
+            .focus_ring(cx)
+                        .flex()
             .flex_none()
             .items_center()
             .justify_center()
@@ -210,7 +214,13 @@ impl RenderOnce for ToolButton {
             let hover = p.hover.hsla();
             el = el.cursor_pointer().hover(move |s| s.bg(hover));
             if let Some(click) = self.on_click {
-                el = el.on_click(move |_, window, cx| click(window, cx));
+                let keyboard = click.clone();
+                el = el.on_click(move |_, window, cx| click(window, cx)).on_key_down(move |event, window, cx| {
+                    if crate::focus::is_press(event, &["enter", "space"]) {
+                        cx.stop_propagation();
+                        keyboard(window, cx);
+                    }
+                });
             }
         }
         if self.menu.is_empty() {

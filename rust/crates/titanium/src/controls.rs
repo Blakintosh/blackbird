@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, Toggled, Window, div, px, relative,
 };
 
+use crate::focus::FocusRing as _;
 use crate::icon::Icon;
 use crate::theme::{Fg, Intent, Theme};
 use crate::tokens::{Radius, Space, Text};
@@ -58,7 +59,9 @@ impl Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let can_toggle = self.disabled.is_none() && self.on_toggle.is_some();
+        let focus = crate::focus::handle(&self.id, can_toggle, window, cx);
         let p = &Theme::get(cx).palette;
         let (size, line, weight, face) = if self.mono { Text::Mono.metrics() } else { Text::Body.metrics() };
         let mut boxed = div().size(px(14.)).rounded(px(3.)).flex().items_center().justify_center();
@@ -74,6 +77,9 @@ impl RenderOnce for Checkbox {
             .aria_label(self.label.clone())
             .aria_toggled(if checked { Toggled::True } else { Toggled::False })
             .test_support()
+            .track_focus(&focus)
+            .focus_ring(cx)
+                        .rounded(px(3.))
             .flex()
             .items_center()
             .gap(Space::S2.px())
@@ -90,7 +96,16 @@ impl RenderOnce for Checkbox {
                 gpui_kit::component::tooltip::Tooltip::new(reason.clone()).build(window, cx)
             });
         } else if let Some(handler) = self.on_toggle {
-            el = el.cursor_pointer().on_click(move |_, window, cx| handler(!checked, window, cx));
+            let keyboard = handler.clone();
+            el = el.cursor_pointer().on_click(move |_, window, cx| handler(!checked, window, cx)).on_key_down(
+                move |event, window, cx| {
+                    // Space toggles a checkbox; Enter is left to the dialog's default button.
+                    if crate::focus::is_press(event, &["space"]) {
+                        cx.stop_propagation();
+                        keyboard(!checked, window, cx);
+                    }
+                },
+            );
         }
         el
     }
@@ -123,7 +138,9 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (selected, count, keys) = (self.selected, self.options.len(), self.on_pick.clone());
+        let focus = crate::focus::handle(&self.id, keys.is_some(), window, cx);
         let p = Theme::get(cx).palette;
         let height = if self.compact { px(24.) } else { px(28.) };
         let (size, line, _, face) = if self.compact { Text::Caption.metrics() } else { Text::Body.metrics() };
@@ -158,6 +175,21 @@ impl RenderOnce for Segmented {
             .role(Role::RadioGroup)
             .aria_label(self.label)
             .test_support()
+            .track_focus(&focus)
+            .focus_ring(cx)
+                        // A radio group is one tab stop; the arrows pick within it, as in any Windows dialog.
+            .on_key_down(move |event, window, cx| {
+                let Some(pick) = &keys else { return };
+                let next = match event.keystroke.key.as_str() {
+                    "left" | "up" => selected.checked_sub(1),
+                    "right" | "down" => (selected + 1 < count).then_some(selected + 1),
+                    _ => return,
+                };
+                cx.stop_propagation();
+                if let Some(next) = next {
+                    pick(next, window, cx);
+                }
+            })
             .flex()
             .h(height)
             .rounded(Radius::Sm.px())
@@ -246,7 +278,9 @@ impl FilterChip {
 }
 
 impl RenderOnce for FilterChip {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let can_toggle = self.enabled && self.on_toggle.is_some();
+        let focus = crate::focus::handle(&self.id, can_toggle, window, cx);
         let p = Theme::get(cx).palette;
         let color = p.intent(self.intent);
         let (size, line, _, face) = Text::Body.metrics();
@@ -256,7 +290,9 @@ impl RenderOnce for FilterChip {
             .aria_label(self.text.clone())
             .aria_toggled(if self.active { Toggled::True } else { Toggled::False })
             .test_support()
-            .h(px(24.))
+            .track_focus(&focus)
+            .focus_ring(cx)
+                        .h(px(24.))
             .px(px(8.))
             .flex()
             .items_center()
@@ -275,7 +311,15 @@ impl RenderOnce for FilterChip {
         if !self.enabled {
             el = el.opacity(0.45);
         } else if let Some(handler) = self.on_toggle {
-            el = el.cursor_pointer().hover(move |s| s.bg(p.hover.hsla())).on_click(move |_, w, cx| handler(w, cx));
+            let keyboard = handler.clone();
+            el = el.cursor_pointer().hover(move |s| s.bg(p.hover.hsla())).on_click(move |_, w, cx| handler(w, cx)).on_key_down(
+                move |event, window, cx| {
+                    if crate::focus::is_press(event, &["enter", "space"]) {
+                        cx.stop_propagation();
+                        keyboard(window, cx);
+                    }
+                },
+            );
         }
         el
     }
