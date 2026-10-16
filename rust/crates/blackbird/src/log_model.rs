@@ -1,6 +1,7 @@
 //! The log the main window shows: one `LogStore` per project, loaded off the UI thread (BB-LOG-*).
 
 use bb_core::log::{Filter, LogColor, LogStore, Severity};
+use bb_services::settings::Clock as _;
 use titanium::prelude::*;
 
 pub struct LogModel {
@@ -9,11 +10,13 @@ pub struct LogModel {
     /// True while a saved log is being read, so the view stays blank instead of showing the empty state.
     pub loading: bool,
     load: Option<Task<()>>,
+    /// How long each saved-log switch took, selection to log swapped in (ms), for `chase set stats switch`.
+    pub switch_ms: Vec<u64>,
 }
 
 impl LogModel {
     pub fn new() -> Self {
-        LogModel { store: LogStore::new(), scroll: UniformListScrollHandle::new(), loading: false, load: None }
+        LogModel { store: LogStore::new(), scroll: UniformListScrollHandle::new(), loading: false, load: None, switch_ms: Vec::new() }
     }
 
     /// Loads `key`'s saved log in the background and swaps it in (BB-LOG-08). Replacing the task cancels a
@@ -27,6 +30,7 @@ impl LogModel {
             return;
         };
         let filter = self.store.filter().clone();
+        let started = bb_services::settings::SystemClock.now();
         let parse = cx.background_spawn(async move {
             let text = bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default();
             let mut store = LogStore::from_text(&text);
@@ -38,6 +42,8 @@ impl LogModel {
             this.update(cx, |this, cx| {
                 this.store = store;
                 this.loading = false;
+                let took = bb_services::settings::SystemClock.now().duration_since(started).unwrap_or_default();
+                this.switch_ms.push(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
                 this.scroll.scroll_to_bottom();
                 cx.notify();
             })

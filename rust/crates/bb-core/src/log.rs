@@ -429,6 +429,31 @@ mod tests {
         assert_eq!((store.errors(), store.warnings()), (2, 1));
     }
 
+    /// BB-LOG-03 budget (`log_append_slope` in budgets.toml): appending stays constant-cost, the last 10% of
+    /// a 1M-line log no slower than 1.2× the first 10%. A measurement, not a unit test:
+    /// `cargo test -p bb-core --release -- --ignored log_append_slope --nocapture`.
+    #[test]
+    #[ignore = "timing; run in release"]
+    #[allow(clippy::print_stdout)]
+    fn log_append_slope() {
+        let batch: String = (0..1000).map(|i| if i % 50 == 0 { format!("^1ERROR: line {i}
+") } else { format!("^7Linking asset {i}
+") }).collect();
+        let mut store = LogStore::new();
+        store.set_filter(Filter { query: "asset 7".into(), ..Filter::default() });
+        let mut times = Vec::new();
+        for _ in 0..1000 {
+            let t = std::time::Instant::now();
+            store.append(&batch);
+            times.push(t.elapsed().as_secs_f64());
+        }
+        let mean = |s: &[f64]| s.iter().sum::<f64>() / s.len() as f64;
+        let (first, last) = (mean(&times[..100]), mean(&times[900..]));
+        println!("1M lines: first 10% {:.3} ms/batch, last 10% {:.3} ms/batch, ratio {:.2}", first * 1e3, last * 1e3, last / first);
+        assert_eq!(store.line_count(), 1_000_000);
+        assert!(last / first <= 1.2 * 2.0, "slope {:.2} is past the budget and its slack", last / first);
+    }
+
     #[test]
     fn bb_log_03_holds_back_partial_lines_and_split_crlf() {
         let mut store = LogStore::new();

@@ -111,9 +111,9 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
         Request::Tree | Request::Shot { .. } | Request::Click { .. } => {
             Err("this build has the probe without `inspect`: tree, shot and click need it".into())
         }
-        Request::Perf { selector, steps, delta } => {
+        Request::Perf { selector, steps, delta, keys } => {
             next_frame(window, cx).await?;
-            on_window(cx, &mut |window: &mut Window, cx: &mut App| perf(window, selector.as_deref(), steps, delta, cx))
+            on_window(cx, &mut |window: &mut Window, cx: &mut App| perf(window, selector.as_deref(), steps, delta, keys.as_deref(), cx))
         }
         Request::Scroll { selector, delta } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
             let position = scroll_target(window, selector.as_deref())?;
@@ -274,8 +274,12 @@ fn compact_path(path: &[gpui_kit::ElementId]) -> String {
 /// Times `steps` scroll frames on the UI thread: dispatch the wheel event, then `Window::draw` (layout, prepaint,
 /// paint, scene build). This is the cost the 16 ms budget is about. Presenting (GPU submit and vsync) happens on the
 /// platform's next frame and is excluded, because `Window::present` isn't public.
-fn perf(window: &mut Window, selector: Option<&str>, steps: u32, delta: f32, cx: &mut App) -> Result<String, String> {
-    let position = scroll_target(window, selector)?;
+fn perf(window: &mut Window, selector: Option<&str>, steps: u32, delta: f32, keys: Option<&str>, cx: &mut App) -> Result<String, String> {
+    let keys: Vec<Keystroke> = match keys {
+        Some(keys) => keys.split_whitespace().map(|k| Keystroke::parse(k).map_err(|e| format!("{k}: {e}"))).collect::<Result<_, _>>()?,
+        None => Vec::new(),
+    };
+    let position = if keys.is_empty() { scroll_target(window, selector)? } else { window_centre(window) };
     let modifiers = Modifiers::default();
     let mut input = Vec::with_capacity(steps as usize);
     let mut draw = Vec::with_capacity(steps as usize);
@@ -289,7 +293,11 @@ fn perf(window: &mut Window, selector: Option<&str>, steps: u32, delta: f32, cx:
             touch_phase: TouchPhase::Moved,
         };
         let t0 = Instant::now();
-        window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
+        if keys.is_empty() {
+            window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
+        } else {
+            window.dispatch_keystroke(keys[step as usize % keys.len()].clone(), cx);
+        }
         let t1 = Instant::now();
         let arena = window.draw(cx);
         let t2 = Instant::now();

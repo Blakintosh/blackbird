@@ -35,7 +35,8 @@ pub enum Request {
     Wait,
     /// Scrolls `steps` times by `delta` px over `selector` (or the window centre) and times each frame on the UI
     /// thread: input dispatch, then layout and paint (`Window::draw`), then present.
-    Perf { selector: Option<String>, steps: u32, delta: f32 },
+    /// Scroll `selector` `steps` times by `delta`, or with `keys`, press them in turn; time each dispatch and draw.
+    Perf { selector: Option<String>, steps: u32, delta: f32, #[serde(default)] keys: Option<String> },
     /// One wheel scroll of `delta` px (positive scrolls down) over `selector` or the window centre.
     Scroll { selector: Option<String>, delta: f32 },
 }

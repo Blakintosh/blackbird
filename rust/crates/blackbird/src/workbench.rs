@@ -82,6 +82,8 @@ pub struct Workbench {
     pub(crate) plan_task: Option<Task<()>>,
     /// A Workshop upload is running (BB-COMP-10).
     pub(crate) uploading: bool,
+    /// Renders since the last `chase set stats renders` (debug: idle must not render).
+    pub(crate) renders: u64,
     pub(crate) launch: crate::launch_config::LaunchState,
     /// First Run opens by itself once, when the first scan finds no install.
     pub(crate) first_run_offered: bool,
@@ -174,6 +176,7 @@ impl Workbench {
             env_task: None,
             plan_task: None,
             uploading: false,
+            renders: 0,
             launch: Default::default(),
             first_run_offered: false,
             _subscriptions: subscriptions,
@@ -288,6 +291,7 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         // A dialog or menu that closed leaves nothing focused; take focus back so shortcuts keep working.
         if window.focused(cx).is_none() && !titanium::overlay::is_dialog_open(window, cx) {
             let focus = self.focus.clone();

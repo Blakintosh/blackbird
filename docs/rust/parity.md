@@ -51,7 +51,7 @@ T3 story, T5 manual smoke.
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
 | BB-PROJ-01 | Map = `usermaps\<n>\zone_source\<n>.zone`. Mod = `mods\<n>\zone_source\{core,mp,cp,zm}_mod.zone` (at least one). | `FileSystemService.ScanMaps/ScanMods` | T1 golden | ☑ |
-| BB-PROJ-02 | The cached list paints first; a background rescan replaces it | `MWVM` | T2 + perf | ◐ |
+| BB-PROJ-02 | The cached list paints first; a background rescan replaces it | `MWVM` | T2 + perf | ☑ |
 | BB-PROJ-03 | ~~Folder sizes~~ Dropped: the project tree doesn't show size (decision 15 Oct 2026). Remove the size walk and its cache. | `MWVM` | — | dropped |
 | BB-PROJ-04 | Published = any profile or `workshop.json` with a non-zero publisher ID | `MWVM` | T1 | ☑ |
 | BB-PROJ-05 | Filters: All, Recent, Favorites, ZM maps (`zm_`), MP maps, Mods, Published, Unpublished, custom categories | `MWVM` | T1 | ☑ |
@@ -151,12 +151,12 @@ projects, because zone checkboxes already mean "which zones of this mod".
 |---|---|---|---|---|
 | BB-LOG-01 | `^0`–`^9` stripped. `^1`–`^7` → colours 1–7. `^0`, `^8`, `^9` reset. | `Models/BuildLogCodes.cs` | T1 golden | ☑ |
 | BB-LOG-02 | Error = line contains `^1`. Warning = `^3` and no `^1`. | same | T1 | ☑ |
-| BB-LOG-03 | Constant cost per append. Partial lines held back. | `ViewModels/BuildLog.cs` | T1 + perf slope | ◐ |
+| BB-LOG-03 | Constant cost per append. Partial lines held back. | `ViewModels/BuildLog.cs` | T1 + perf slope | ☑ |
 | BB-LOG-04 | Error and warning chips toggle filters | `Views/ColoredLogView` | T2 | ☑ |
 | BB-LOG-05 | Find: 150 ms debounce, "N of M lines". Esc resets find and filters. Ctrl+F only focuses. | same | T2 | ☑ |
 | BB-LOG-06 | Follows the tail only while scrolled to the bottom | same | T2 | ☑ |
 | BB-LOG-07 | Copy log, errors or warnings; Export (save picker); Clear (confirm, deletes the file and the stored result) | same | T2 | ☑ |
-| BB-LOG-08 | Per-project saved log loads off the UI thread; switching shows it within 50 ms | `MWVM` | perf | ◐ |
+| BB-LOG-08 | Per-project saved log loads off the UI thread; switching shows it within 50 ms | `MWVM` | perf | ☑ |
 
 ## Game
 

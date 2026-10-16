@@ -75,6 +75,22 @@ fn main() {
                         });
                         Ok(format!("opened {value}"))
                     }
+                    // `chase set stats switch`: saved-log switch times since the last ask (p50, p95, max).
+                    "stats" if value == "renders" => {
+                        let (renders, focused) = bench.update(cx, |b, _| (std::mem::take(&mut b.renders), ()));
+                        let _ = focused;
+                        Ok(format!("{renders} workbench renders; focus: {:?}", window.focused(cx).is_some()))
+                    }
+                    "stats" => {
+                        let times = bench.update(cx, |b, cx| b.log.update(cx, |l, _| std::mem::take(&mut l.switch_ms)));
+                        if times.is_empty() {
+                            return Ok("no switches yet".into());
+                        }
+                        let mut sorted = times.clone();
+                        sorted.sort_unstable();
+                        let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
+                        Ok(format!("{} switches · p50 {} ms · p95 {} ms · max {} ms", sorted.len(), at(0.5), at(0.95), at(1.0)))
+                    }
                     "theme" => {
                         let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
                         Theme::set(id, cx);

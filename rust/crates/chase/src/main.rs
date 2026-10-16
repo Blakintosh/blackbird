@@ -82,7 +82,7 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         "perf" => {
             let steps = flag("--steps").map(|s| s.parse()).transpose().context("--steps")?.unwrap_or(240);
             let delta = flag("--delta").map(|s| s.parse()).transpose().context("--delta")?.unwrap_or(120.0);
-            send(Request::Perf { selector: first(), steps, delta })
+            send(Request::Perf { selector: first(), steps, delta, keys: flag("--keys") })
         }
         _ => Ok("usage: chase launch|tree|shot|click|right|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
     }
