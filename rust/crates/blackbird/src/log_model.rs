@@ -46,6 +46,16 @@ impl LogModel {
         cx.notify();
     }
 
+    /// Clear log (BB-LOG-07): empties the view and drops a load still running.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.load = None;
+        self.loading = false;
+        let filter = self.store.filter().clone();
+        self.store = LogStore::new();
+        self.store.set_filter(filter);
+        cx.notify();
+    }
+
     /// Appends streamed output; follows the tail only while the view is already at the bottom (BB-LOG-06).
     pub fn append(&mut self, chunk: &str, cx: &mut Context<Self>) {
         let pinned = self.scroll.is_scrolled_to_end().unwrap_or(true);

@@ -15,6 +15,11 @@ bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-services = { path = "../bb-services" }
 bb-settings = { path = "../bb-settings" }
+bb-fsops = { path = "../bb-fsops" }
+bb-workshop = { path = "../bb-workshop" }
+anyhow.workspace = true
+# Upload progress from the Steam actor arrives on its channel.
+async-channel = "2"
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
 [features]

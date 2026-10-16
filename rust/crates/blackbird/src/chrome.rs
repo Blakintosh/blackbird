@@ -2,7 +2,9 @@
 
 use titanium::prelude::*;
 
+use crate::commands::Command;
 use crate::log_model::LogModel;
+use crate::workbench::Workbench;
 
 pub fn title_bar() -> impl IntoElement {
     let menu = |id: &'static str, label: &'static str| MenuButton::new(id, label, Vec::new()).plain().size(ControlSize::Compact);
@@ -13,16 +15,24 @@ pub fn title_bar() -> impl IntoElement {
         .left(menu("menu-help", "Help"))
 }
 
-pub fn toolbar() -> impl IntoElement {
+pub fn toolbar(bench: &Entity<Workbench>) -> impl IntoElement {
     let tool = |id: &'static str, label: &'static str, icon: Icon| {
         Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).into_any_element()
     };
+    let command = |id: &'static str, label: &'static str, icon: Icon, command: Command| {
+        let bench = bench.clone();
+        Button::new(id, label)
+            .kind(ButtonKind::Ghost)
+            .icon(icon)
+            .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.run_command(command, window, cx)))
+            .into_any_element()
+    };
     Toolbar::new()
-        .group(vec![tool("new", "New…", Icon::Plus), tool("publish", "Publish…", Icon::Upload)])
+        .group(vec![tool("new", "New…", Icon::Plus), command("publish", "Publish…", Icon::Upload, Command::Publish)])
         .group(vec![
             tool("asset-editor", "Asset Editor", Icon::Folder),
             tool("radiant", "Radiant", Icon::Sun),
-            tool("export2rust", "Export2Rust", Icon::Link),
+            command("export2rust", "Export2Rust", Icon::Link, Command::Export2Rust),
             IconButton::new("pin-tool", Icon::Plus, "Pin a program").into_any_element(),
         ])
 }

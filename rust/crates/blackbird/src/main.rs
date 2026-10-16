@@ -1,16 +1,22 @@
 //! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/plan.md and architecture.md.
 
+mod analysis;
 mod chrome;
 mod commands;
 mod dispatch;
+mod export2rust;
 mod keys;
+mod log_actions;
 mod log_model;
 mod palette;
 mod palette_score;
 mod projects;
+mod publish;
 mod settings_model;
 mod steps;
+mod tool_windows;
 mod workbench;
+mod workshop;
 
 use titanium::prelude::*;
 
