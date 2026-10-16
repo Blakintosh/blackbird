@@ -96,10 +96,10 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-BATCH-03 | The Build button reads "Build N projects". All three modes stay available. Build & run (and ignoring errors) builds the whole batch, then runs the current run target (BB-GAME-08). Without "ignoring errors", the run happens only if every project in the batch built without errors. | new | T1 + T2 | ◐ |
 | BB-BATCH-04 | Run stays enabled with a multi-selection. Its split menu lists the run targets the selection allows (BB-GAME-08), and the main half runs the checked one. Launch config applies to whichever target runs. | new | T2 + T3 | ☑ |
 | BB-BATCH-05 | Projects build in tree order, one after another, each through its own `BuildPlan`. The gdtdb gate and link stamps apply per project. A project that ends with errors or fails doesn't stop the batch. Cancel stops the current project and marks the rest "Not built". | new | T1 | ☑ |
-| BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ◐ |
-| BB-BATCH-07 | The batch log shows one section per project, with a header line "1 of 3 · zm_castle_redux". Error and warning chips and Find work across the whole batch. Selecting a single project afterwards shows only its own saved log. | new | T2 + T3 | ◐ |
+| BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ☑ |
+| BB-BATCH-07 | The batch log shows one section per project, with a header line "1 of 3 · zm_castle_redux". Error and warning chips and Find work across the whole batch. Selecting a single project afterwards shows only its own saved log. | new | T2 + T3 | ☑ |
 | BB-BATCH-08 | The status line reads "Building 2 of 3 · zm_cascade · …" with that project's Dragon progress. When the batch ends, it summarises: "Built 3 projects · 2 succeeded · 1 with errors". | new | T3 | ☑ |
-| BB-BATCH-09 | The selection is locked during a batch, extending BB-PROJ-08, and the tree says why. The selection itself is saved in settings and restored on launch. | new | T2 | ◐ |
+| BB-BATCH-09 | The selection is locked during a batch, extending BB-PROJ-08, and the tree says why. The selection itself is saved in settings and restored on launch. | new | T2 | ☑ |
 
 ## Dragon and stock carry
 

@@ -40,6 +40,8 @@ pub struct Projects {
     anchor: Option<ProjectKey>,
     /// Why the selection can't change right now (a build is running).
     pub locked: Option<SharedString>,
+    /// Projects a running batch hasn't reached yet: their Last build cell reads "Queued" (BB-BATCH-06).
+    pub queued: Vec<String>,
     rows: Vec<Row>,
     scan: Option<Task<()>>,
     housekeeping: Option<Task<()>>,
@@ -91,6 +93,7 @@ impl Projects {
             selected: Vec::new(),
             anchor: None,
             locked: None,
+            queued: Vec::new(),
             rows: Vec::new(),
             scan: None,
             housekeeping: None,
@@ -489,7 +492,11 @@ impl TreeSource for Projects {
                         } else {
                             Cell::Empty
                         },
-                        last_build_cell(ps),
+                        if self.queued.iter().any(|k| k == p.key().as_str()) {
+                            Cell::Status { text: bb_core::build::batch::QUEUED.into(), intent: None }
+                        } else {
+                            last_build_cell(ps)
+                        },
                     ],
                 }
             }

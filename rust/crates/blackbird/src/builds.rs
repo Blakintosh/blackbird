@@ -354,11 +354,24 @@ impl Workbench {
 
     /// Called when the session changes: unlock the selection once the build ends.
     pub(crate) fn session_changed(&mut self, cx: &mut Context<Self>) {
-        let running = self.session.read(cx).is_running();
-        let locked = self.projects.read(cx).locked.is_some();
-        if locked && !running {
+        let session = self.session.read(cx);
+        let running = session.is_running();
+        let queued: Vec<String> = session
+            .state
+            .batch
+            .as_ref()
+            .map(|b| b.projects.iter().skip(b.current.project + 1).map(|p| p.key.clone()).collect())
+            .unwrap_or_default();
+        let (locked, was_queued) = {
+            let p = self.projects.read(cx);
+            (p.locked.is_some(), p.queued.clone())
+        };
+        if (locked && !running) || queued != was_queued {
             self.projects.update(cx, |p, cx| {
-                p.locked = None;
+                if !running {
+                    p.locked = None;
+                }
+                p.queued = queued;
                 cx.notify();
             });
         }

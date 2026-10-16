@@ -332,6 +332,10 @@ impl Workbench {
                     .children(self.project_actions_button(cx)),
             )
             .child(vstack().children(self.project_filter_chip(cx)).children(self.picker_empty_text(cx)))
+            // Why the selection can't change while a build runs (BB-BATCH-09).
+            .child(vstack().children(self.projects.read(cx).locked.clone().map(|reason| {
+                hstack().pad_x(Space::S3).pad_y(Space::S1).child(text(Text::Caption, reason).fg(Fg::Subtle))
+            })))
             .child(
                 TreeTable::new(
                     "projects",
