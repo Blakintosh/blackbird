@@ -98,10 +98,11 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             on_window(cx, &mut |window: &mut Window, _: &mut App| shot(window, selector.as_deref(), &out))
         }
         #[cfg(feature = "inspect")]
-        Request::Click { selector } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+        Request::Click { selector, right } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
             let node = find(window, &selector)?;
             let [x, y, w, h] = node.bounds;
-            click(window, point(px(x + w / 2.), px(y + h / 2.)), cx);
+            let button = if right { MouseButton::Right } else { MouseButton::Left };
+            click(window, point(px(x + w / 2.), px(y + h / 2.)), button, cx);
             Ok(format!("clicked {}", node.line()))
         }),
         #[cfg(not(feature = "inspect"))]
@@ -210,12 +211,12 @@ fn find(window: &Window, selector: &str) -> Result<Node, String> {
 }
 
 #[cfg(feature = "inspect")]
-fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, cx: &mut App) {
+fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, button: MouseButton, cx: &mut App) {
     let modifiers = Modifiers::default();
     window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers }), cx);
     window.dispatch_event(
         PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
+            button,
             position,
             modifiers,
             click_count: 1,
@@ -224,7 +225,7 @@ fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, cx: &mut App) {
         cx,
     );
     window.dispatch_event(
-        PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers, click_count: 1 }),
+        PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
         cx,
     );
 }

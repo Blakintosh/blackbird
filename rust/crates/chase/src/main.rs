@@ -66,7 +66,8 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             let out = flag("--out").unwrap_or_else(|| default_shot_path(first().as_deref()));
             send(Request::Shot { selector: first(), out })
         }
-        "click" => send(Request::Click { selector: first().ok_or_else(|| anyhow!("click what?"))? }),
+        "click" => send(Request::Click { selector: first().ok_or_else(|| anyhow!("click what?"))?, right: false }),
+        "right" => send(Request::Click { selector: first().ok_or_else(|| anyhow!("right-click what?"))?, right: true }),
         "key" => send(Request::Key { keys: positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ") }),
         "type" => send(Request::Type { text: positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ") }),
         "set" => match positional.as_slice() {
@@ -83,7 +84,7 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             let delta = flag("--delta").map(|s| s.parse()).transpose().context("--delta")?.unwrap_or(120.0);
             send(Request::Perf { selector: first(), steps, delta })
         }
-        _ => Ok("usage: chase launch|tree|shot|click|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
+        _ => Ok("usage: chase launch|tree|shot|click|right|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
     }
 }
 
