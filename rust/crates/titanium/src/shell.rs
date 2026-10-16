@@ -1,9 +1,10 @@
 //! L3 shell pieces: `TitleBar`, `Toolbar`, `StatusBar`, `Card`, and the resizable `VerticalSplit`.
 
 use gpui_kit::component::TitleBar as KitTitleBar;
-use gpui_kit::component::resizable::{resizable_panel, v_resizable};
+use gpui_kit::component::resizable::{ResizableState, resizable_panel, v_resizable};
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, WindowOptions,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement, Pixels, Render, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Window, WindowOptions,
     div, px,
 };
 
@@ -158,6 +159,9 @@ impl RenderOnce for Card {
 }
 
 /// Two panes stacked with a hairline drag handle; the split is remembered by GPUI Kit's resizable state.
+///
+/// GPUI Kit's handle can be grabbed 4 px either side of its line. The split adds `SPLIT_REACH` more on each side,
+/// so the seam is easy to catch; a drag there moves the same split the handle does.
 #[derive(IntoElement)]
 pub struct VerticalSplit {
     id: ElementId,
@@ -172,11 +176,72 @@ impl VerticalSplit {
     }
 }
 
+/// The extra grab band on each side of the split's handle.
+const SPLIT_REACH: f32 = 5.;
+/// GPUI Kit's own band: its 1 px line with 4 px either side, starting 4 px above the seam.
+const HANDLE_ABOVE: f32 = 4.;
+const HANDLE_BAND: f32 = 9.;
+
+/// A drag that started in one of the split's extra grab bands.
+#[derive(Clone, Copy)]
+struct SplitDrag;
+
+/// Dragging the split shows nothing under the pointer; the panes move instead.
+struct NoPreview;
+
+impl Render for NoPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 impl RenderOnce for VerticalSplit {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        v_resizable(self.id)
-            .child(resizable_panel().size(px(self.top_height)).size_range(px(160.)..px(900.)).child(self.top))
-            .child(resizable_panel().child(self.bottom))
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key = SharedString::from(format!("{:?}", self.id));
+        let state = window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-split"))), cx, |_, _| ResizableState::default());
+        // Where the pointer and the seam were when a band was pressed. GPUI starts the drag a few pixels later, so
+        // the seam follows the pointer's movement from the press rather than from the drag's start.
+        let pressed: Entity<(Pixels, Pixels)> =
+            window.use_keyed_state(ElementId::from(SharedString::from(format!("{key}-pressed"))), cx, |_, _| (px(0.), px(0.)));
+        let seam = state.read(cx).sizes().first().copied().unwrap_or(px(self.top_height));
+        let band = |id: &'static str, from_seam: f32| {
+            let (state, pressed) = (state.clone(), pressed.clone());
+            div()
+                .id(id)
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(seam + px(from_seam))
+                .h(px(SPLIT_REACH))
+                .occlude()
+                .cursor_row_resize()
+                .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+                    let seam = state.read(cx).sizes().first().copied().unwrap_or(seam);
+                    pressed.update(cx, |p, _| *p = (e.position.y, seam));
+                })
+                .on_drag(SplitDrag, |_, _, _, cx| cx.new(|_| NoPreview))
+        };
+        let resize = {
+            let (state, pressed) = (state.clone(), pressed.clone());
+            move |e: &DragMoveEvent<SplitDrag>, window: &mut Window, cx: &mut App| {
+                let (pointer, seam) = *pressed.read(cx);
+                let top = seam + (e.event.position.y - pointer);
+                state.update(cx, |s, cx| s.resize_panel(0, top, window, cx));
+            }
+        };
+        div()
+            .id(self.id.clone())
+            .relative()
+            .size_full()
+            .on_drag_move(resize)
+            .child(
+                v_resizable(self.id)
+                    .with_state(&state)
+                    .child(resizable_panel().size(px(self.top_height)).size_range(px(160.)..px(900.)).child(self.top))
+                    .child(resizable_panel().child(self.bottom)),
+            )
+            .child(band("split-reach-above", -HANDLE_ABOVE - SPLIT_REACH))
+            .child(band("split-reach-below", HANDLE_BAND - HANDLE_ABOVE))
     }
 }
 
