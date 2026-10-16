@@ -1,0 +1,29 @@
+[package]
+name = "bb-workshop"
+description = "Steam Workshop for Blackbird: the Steam actor, Workshop files, preflight, pull and the publish flow."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+bo3 = { path = "../bo3" }
+bb-core = { path = "../bb-core" }
+winx = { path = "../winx" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+# Replies from the Steam actor: awaitable, or blocking for tests and the dev CLI.
+async-channel = "2"
+# Pull from Workshop downloads the item's images.
+ureq = "3"
+# steam_api64.dll is loaded by full path from `<exe dir>\steam\` (BB-WS-01), never linked: BO3's own, older
+# steam_api64.dll sits beside modlauncher.exe and an import would bind to it at process start.
+libloading = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

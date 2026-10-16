@@ -1,0 +1,196 @@
+use super::*;
+use crate::model::{Profile, Visibility};
+
+/// `<tmp>\mods\demo\zone`, created.
+fn project() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let zone = dir.path().join("mods").join("demo").join("zone");
+    fs::create_dir_all(&zone).unwrap();
+    (dir, zone)
+}
+
+fn item(id: &str, title: &str) -> WorkshopItem {
+    let mut item = WorkshopItem { publisher_id: id.into(), title: title.into(), ..WorkshopItem::default() };
+    item.set_tag_list(&["Zombies", "Map"]);
+    item.set_visibility(Visibility::Unlisted);
+    item
+}
+
+#[test]
+fn bb_ws_05_profiles_round_trip_beside_zone() {
+    let (_dir, zone) = project();
+    let mut profiles = Profiles::from_workshop_json(Some(&item("42", "Stable build")));
+    profiles.profiles.push(Profile {
+        id: "canary".into(),
+        name: "Canary".into(),
+        workshop_json: Some(item("", "Canary build")),
+    });
+    profiles.active_profile_id = "canary".into();
+    let mut active = profiles.profiles[1].item();
+
+    let outcome = save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+    assert!(outcome.moved.is_empty());
+    assert!(profiles_path(&zone).is_file(), "versions file sits beside zone");
+    assert!(!legacy_profiles_path(&zone).exists());
+
+    let read_back = read_profiles(&zone, read_workshop_json(&zone).as_ref());
+    assert_eq!(read_back, profiles);
+    assert_eq!(read_workshop_json(&zone).unwrap().title, "Canary build");
+
+    // The C# property names and order, two-space indented.
+    let text = fs::read_to_string(zone.join(WORKSHOP_JSON_NAME)).unwrap();
+    assert!(text.starts_with("{\n  \"PublisherID\": \"\",\n  \"Title\": \"Canary build\""), "{text}");
+    let text = fs::read_to_string(profiles_path(&zone)).unwrap();
+    assert!(text.starts_with("{\n  \"activeProfileId\": \"canary\",\n  \"profiles\": ["), "{text}");
+}
+
+#[test]
+fn bb_ws_05_missing_profiles_read_as_one_stable_version_of_workshop_json() {
+    let (_dir, zone) = project();
+    fs::write(zone.join(WORKSHOP_JSON_NAME), r#"{"PublisherID":"7","Title":"T"}"#).unwrap();
+    let profiles = read_profiles(&zone, read_workshop_json(&zone).as_ref());
+    assert_eq!(profiles.profiles.len(), 1);
+    assert_eq!(profiles.profiles[0].id, "stable");
+    assert_eq!(profiles.profiles[0].name, "Stable");
+    assert_eq!(profiles.profiles[0].item().publisher_id, "7");
+}
+
+#[test]
+fn bb_ws_05_legacy_copies_in_zone_are_read_then_migrated() {
+    let (_dir, zone) = project();
+    let legacy_media = legacy_media_folder(&zone);
+    fs::create_dir_all(legacy_media.join("sub")).unwrap();
+    fs::write(legacy_media.join("thumb.png"), b"png").unwrap();
+    fs::write(legacy_media.join("sub").join("g.jpg"), b"jpg").unwrap();
+    // A file of the same name already in the new folder is never overwritten.
+    fs::create_dir_all(media_folder(&zone)).unwrap();
+    fs::write(media_folder(&zone).join("thumb.png"), b"other").unwrap();
+
+    let thumb = legacy_media.join("thumb.png").to_string_lossy().into_owned();
+    let gallery = legacy_media.join("sub").join("g.jpg").to_string_lossy().into_owned();
+    let legacy_json = format!(
+        r#"{{"activeProfileId":"stable","profiles":[{{"id":"stable","name":"Stable","workshopJson":{{"PublisherID":"9","Thumbnail":{},"PreviewImages":[{}]}}}}]}}"#,
+        serde_json::to_string(&thumb).unwrap(),
+        serde_json::to_string(&gallery).unwrap()
+    );
+    fs::write(legacy_profiles_path(&zone), &legacy_json).unwrap();
+
+    // Read: the legacy copy is the fallback.
+    let mut profiles = read_profiles(&zone, None);
+    assert_eq!(profiles.profiles[0].item().publisher_id, "9");
+
+    // Save: media and versions move out of zone, and the paths follow.
+    let mut active = profiles.profiles[0].item();
+    let outcome = save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+    assert_eq!(outcome.moved.0.len(), 2);
+    assert!(!legacy_media.exists(), "the emptied legacy folder is removed");
+    assert!(!legacy_profiles_path(&zone).exists());
+    let moved_thumb = media_folder(&zone).join("thumb (2).png");
+    assert_eq!(fs::read(&moved_thumb).unwrap(), b"png");
+    assert_eq!(fs::read(media_folder(&zone).join("thumb.png")).unwrap(), b"other");
+    assert_eq!(active.thumbnail, moved_thumb.to_string_lossy());
+    assert_eq!(profiles.profiles[0].item().thumbnail, moved_thumb.to_string_lossy());
+    assert_eq!(
+        active.preview_images,
+        vec![media_folder(&zone).join("sub").join("g.jpg").to_string_lossy().into_owned()]
+    );
+    assert_eq!(outcome.media_folder, Some(media_folder(&zone)));
+}
+
+#[test]
+fn bb_ws_05_legacy_versions_file_is_kept_when_project_already_has_one() {
+    let (_dir, zone) = project();
+    fs::write(profiles_path(&zone), r#"{"activeProfileId":"stable","profiles":[]}"#).unwrap();
+    fs::write(legacy_profiles_path(&zone), r#"{"activeProfileId":"old","profiles":[]}"#).unwrap();
+    let mut profiles = read_profiles(&zone, None);
+    write_profiles(&zone, &mut profiles).unwrap();
+    assert!(!legacy_profiles_path(&zone).exists());
+    let kept = project_folder_of(&zone).join("workshop.profiles (2).json");
+    assert!(fs::read_to_string(kept).unwrap().contains("\"old\""));
+}
+
+#[test]
+fn bb_ws_06_corrupt_json_blocks_every_write() {
+    for (name, in_project) in [(WORKSHOP_JSON_NAME, false), (PROFILES_NAME, true), (PROFILES_NAME, false)] {
+        let (_dir, zone) = project();
+        let path = if in_project { project_folder_of(&zone).join(name) } else { zone.join(name) };
+        fs::write(&path, "{ \"PublisherID\": \"123\", ").unwrap();
+        assert_eq!(find_corrupt_file(&zone), Some(path.clone()));
+
+        let mut profiles = Profiles::default();
+        let mut active = WorkshopItem::default();
+        for result in [
+            write_workshop_json(&zone, &mut active).err(),
+            write_profiles(&zone, &mut profiles).err(),
+            save_workshop_files(&zone, &mut profiles, &mut active).err(),
+        ] {
+            let error = result.expect("a corrupt file blocks the write");
+            assert!(matches!(&error, WorkshopFileError::Corrupt { path: p } if *p == path));
+            assert_eq!(
+                error.to_string(),
+                format!("{name} isn't valid JSON, so Blackbird won't overwrite it. Fix or delete it, then try again.")
+            );
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"PublisherID\": \"123\", ", "left exactly as it was");
+    }
+}
+
+#[test]
+fn bb_ws_06_null_and_type_mismatch() {
+    assert!(!is_corrupt_item_text("null"));
+    assert!(is_corrupt_item_text("[]"));
+    assert!(is_corrupt_item_text(r#"{"Tags": ["a"]}"#));
+    assert!(!is_corrupt_profiles_text(r#"{"profiles": null}"#));
+    assert!(is_corrupt_profiles_text(r#"{"profiles": {}}"#));
+}
+
+#[test]
+fn bb_ws_06_prepare_zone_moves_blackbirds_files_out() {
+    let (_dir, zone) = project();
+    let project = project_folder_of(&zone);
+    fs::write(zone.join("core_mod.ff"), b"ff").unwrap();
+    fs::write(zone.join(WORKSHOP_JSON_NAME), "{}").unwrap();
+    fs::write(zone.join("workshop.json.abc.tmp"), "").unwrap();
+    fs::write(zone.join("workshop.json.corrupt-1"), "bad").unwrap();
+    fs::write(legacy_profiles_path(&zone), "{}").unwrap();
+    fs::create_dir_all(legacy_media_folder(&zone)).unwrap();
+    fs::write(legacy_media_folder(&zone).join("a.png"), b"a").unwrap();
+
+    let moved = prepare_zone_for_upload(&zone).unwrap();
+    assert_eq!(moved.0.len(), 1);
+    let mut left: Vec<String> =
+        fs::read_dir(&zone).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+    left.sort();
+    assert_eq!(left, ["core_mod.ff", "workshop.json"]);
+    assert!(project.join("workshop.json.corrupt-1").is_file());
+    assert!(project.join(PROFILES_NAME).is_file());
+    assert!(project.join(MEDIA_FOLDER_NAME).join("a.png").is_file());
+}
+
+#[test]
+fn bb_ws_06_blackbird_file_names() {
+    assert!(is_blackbird_file("workshop.profiles.json"));
+    assert!(is_blackbird_file("WORKSHOP.json.1234.tmp"));
+    assert!(is_blackbird_file("workshop.json.corrupt-20240101"));
+    assert!(is_blackbird_file("workshop_media\\a.png"));
+    assert!(is_blackbird_file("Workshop_Media/sub/a.png"));
+    assert!(!is_blackbird_file("workshop.json"));
+    assert!(!is_blackbird_file("workshop_media"));
+    assert!(!is_blackbird_file("other\\workshop.profiles.json"));
+}
+
+#[test]
+fn unique_paths_number_clashes() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.png"), "").unwrap();
+    fs::write(dir.path().join("a (2).png"), "").unwrap();
+    assert_eq!(unique_file_path(dir.path(), "a.png"), dir.path().join("a (3).png"));
+    assert_eq!(unique_file_path(dir.path(), "b.png"), dir.path().join("b.png"));
+}
+
+#[test]
+fn workshop_image_extensions() {
+    assert!(is_workshop_image("C:\\x\\a.JPEG"));
+    assert!(!is_workshop_image("a.bmp"));
+    assert!(!is_workshop_image("dir.png\\a"));
+}
