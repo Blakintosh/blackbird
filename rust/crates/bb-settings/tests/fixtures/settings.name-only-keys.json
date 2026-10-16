@@ -1,0 +1,12 @@
+{
+  "LastActiveProject": "zm_old",
+  "LastActiveProjectType": "map",
+  "RecentProjects": ["zm_old", "map:zm_keyed", "zm_both", "zm_gone"],
+  "Projects": {
+    "zm_old": { "Notes": "from before keys had types" },
+    "zm_both": { "Notes": "legacy, built later", "LastBuildTimestamp": "2026-03-01T12:00:00+00:00" },
+    "map:zm_keyed": { "DisplayName": "Keyed" },
+    "mod:zm_both": { "Notes": "keyed, built earlier", "LastBuildTimestamp": "2026-02-01T12:00:00+00:00" },
+    "zm_gone": { "Notes": "no project of this name on disk" }
+  }
+}

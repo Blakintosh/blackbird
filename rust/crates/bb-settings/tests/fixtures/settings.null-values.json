@@ -1,0 +1,21 @@
+{
+  "WindowWidth": null,
+  "GamePath": null,
+  "LastActiveProjectType": null,
+  "RecentProjects": null,
+  "CachedProjects": null,
+  "Projects": {
+    "map:zm_a": {
+      "DisplayName": null,
+      "CompileModeIndex": null,
+      "EnvironmentDvars": null,
+      "CheckedZones": null,
+      "LastBuildStatus": null
+    }
+  },
+  "ToolShortcuts": null,
+  "Theme": null,
+  "UseDragon": null,
+  "LastUpdateCheckUtc": null,
+  "CheckComponentUpdates": null
+}

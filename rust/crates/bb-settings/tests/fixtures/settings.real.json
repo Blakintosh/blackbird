@@ -1,0 +1,1290 @@
+{
+  "WindowWidth": 1290,
+  "WindowHeight": 751,
+  "WindowX": 0,
+  "WindowY": 0,
+  "WindowMaximized": false,
+  "GamePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III",
+  "ToolsPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III",
+  "LastActiveProject": "zm_repl",
+  "LastActiveProjectType": "map",
+  "RecentProjects": [
+    "map:zm_repl",
+    "map:zm_karelia",
+    "map:zm_wz_hud",
+    "map:zm_tfc_hud",
+    "map:zm_sandbox",
+    "map:zm_lui_library",
+    "map:zm_reactorfour"
+  ],
+  "RecentCommandActions": [],
+  "CollapsedProjectGroups": [],
+  "CachedProjects": [
+    {
+      "Name": "mp_ape_lighting",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_ape_lighting",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_ape_lighting\\zone_source\\mp_ape_lighting.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 17516,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_backlot_t7",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_backlot_t7",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_backlot_t7\\zone_source\\mp_backlot_t7.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 17480,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_combine",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_combine",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_combine\\zone_source\\mp_combine.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 1315769305,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_dome",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_dome",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_dome\\zone_source\\mp_dome.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 17372,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_mw2_underpass",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_mw2_underpass",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\mp_mw2_underpass\\zone_source\\mp_mw2_underpass.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 17534,
+      "IsPublished": false
+    },
+    {
+      "Name": "tess_probe",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\tess_probe",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\tess_probe\\zone_source\\tess_probe.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 37475243,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_aldwych",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_aldwych",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_aldwych\\zone_source\\zm_aldwych.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 3343574551,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_bank",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_bank",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_bank\\zone_source\\zm_bank.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19717,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_fallout",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_fallout",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_fallout\\zone_source\\zm_fallout.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 166715077,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_forest",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_forest",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_forest\\zone_source\\zm_forest.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 431627276,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_sandbox",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_sandbox",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_sandbox\\zone_source\\zm_sandbox.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 219072753,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_giant",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_giant",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_giant\\zone_source\\zm_giant.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 1398972740,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_gunrange",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_gunrange",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_gunrange\\zone_source\\zm_gunrange.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19741,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_guns",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_guns",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_guns\\zone_source\\zm_guns.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 64989,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_hud\\zone_source\\zm_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 5563734707,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_hz_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_hz_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_hz_hud\\zone_source\\zm_hz_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 375109444,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_karelia",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_karelia",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_karelia\\zone_source\\zm_karelia.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 16599602463,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_karelia_load",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_karelia_load",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_karelia_load\\zone_source\\zm_karelia_load.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 7332439,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_lucid",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_lucid",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_lucid\\zone_source\\zm_lucid.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 33813,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_lui_library",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_lui_library",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_lui_library\\zone_source\\zm_lui_library.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 216406246,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_matey_boy",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_matey_boy",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_matey_boy\\zone_source\\zm_matey_boy.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 144892111,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_mw2r_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_mw2r_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_mw2r_hud\\zone_source\\zm_mw2r_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 954273466,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_mwr_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_mwr_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_mwr_hud\\zone_source\\zm_mwr_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 669578,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_office_challenge",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_office_challenge",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_office_challenge\\zone_source\\zm_office_challenge.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19789,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_pentagon",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_pentagon",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_pentagon\\zone_source\\zm_pentagon.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 372798829,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_playground",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_playground",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_playground\\zone_source\\zm_playground.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 69300,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_quarantine",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_quarantine",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_quarantine\\zone_source\\zm_quarantine.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 327131494,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_reactorfour",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_reactorfour",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_reactorfour\\zone_source\\zm_reactorfour.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 5790694989,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_reichstag",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_reichstag",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_reichstag\\zone_source\\zm_reichstag.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19747,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_repl",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_repl",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_repl\\zone_source\\zm_repl.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 760867266,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_revenant",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_revenant",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_revenant\\zone_source\\zm_revenant.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19741,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_s4_weapons",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_s4_weapons",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_s4_weapons\\zone_source\\zm_s4_weapons.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 358855908,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_spacestation",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_spacestation",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_spacestation\\zone_source\\zm_spacestation.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 19765,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_supertank_test",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_supertank_test",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_supertank_test\\zone_source\\zm_supertank_test.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 412502287,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_test",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_test",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_test\\zone_source\\zm_test.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 1179272285,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_testbed",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_testbed",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_testbed\\zone_source\\zm_testbed.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 594326196,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_testrange",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_testrange",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_testrange\\zone_source\\zm_testrange.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 393182004,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_tfc_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_tfc_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_tfc_hud\\zone_source\\zm_tfc_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 1864350217,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_vodka",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_vodka",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_vodka\\zone_source\\zm_vodka.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 11687919621,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_weapons",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_weapons",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_weapons\\zone_source\\zm_weapons.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 2202842501,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_wz_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_wz_hud",
+      "ZoneFilePath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\usermaps\\zm_wz_hud\\zone_source\\zm_wz_hud.zone",
+      "Type": "map",
+      "ZoneFiles": [],
+      "SizeBytes": 7239960495,
+      "IsPublished": false
+    },
+    {
+      "Name": "cct_test",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\cct_test",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 834270714,
+      "IsPublished": false
+    },
+    {
+      "Name": "karelia_sc",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\karelia_sc",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "zm_mod"
+      ],
+      "SizeBytes": 3218702,
+      "IsPublished": false
+    },
+    {
+      "Name": "lets_have_a_look",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\lets_have_a_look",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 1899510,
+      "IsPublished": true
+    },
+    {
+      "Name": "mp_bears",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\mp_bears",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 52121597,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_bears_hud",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\mp_bears_hud",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 52211740,
+      "IsPublished": false
+    },
+    {
+      "Name": "mp_worldatwar",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\mp_worldatwar",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 619299172,
+      "IsPublished": false
+    },
+    {
+      "Name": "usermaplauncher",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\usermaplauncher",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 296392,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_betterm1911",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_betterm1911",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 1118164428,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_clover",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_clover",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 108537946,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_cw",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_cw",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 624485,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_goblins",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_goblins",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 3144879,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_hellhole",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_hellhole",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 13861054,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_insanepoints",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_insanepoints",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 258817896,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_iw_guns",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_iw_guns",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 343363137,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_lawn_chair",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_lawn_chair",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 10669970,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_meleeonly",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_meleeonly",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 162877,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_moreguns",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_moreguns",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 212478385,
+      "IsPublished": true
+    },
+    {
+      "Name": "zm_testing",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_testing",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 195323679,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_unlocked",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_unlocked",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 366880504,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_vodka_mod",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_vodka_mod",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 12330755,
+      "IsPublished": false
+    },
+    {
+      "Name": "zm_worldatwar",
+      "FolderPath": "D:\\Steam\\steamapps\\common\\Call of Duty Black Ops III\\mods\\zm_worldatwar",
+      "ZoneFilePath": "",
+      "Type": "mod",
+      "ZoneFiles": [
+        "core_mod",
+        "mp_mod",
+        "cp_mod",
+        "zm_mod"
+      ],
+      "SizeBytes": 16715402676,
+      "IsPublished": true
+    }
+  ],
+  "Projects": {
+    "map:zm_reactorfour": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        },
+        "Ship": {
+          "developer": "0",
+          "scr_mod_enable_devblock": "false",
+          "com_clientfieldsDebug": "false"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "failed",
+      "LastBuildErrorCount": 2,
+      "LastBuildWarningCount": 2,
+      "LastBuildTimestamp": "2026-06-02T22:46:18.9961828+01:00",
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "mod:zm_worldatwar": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": [
+        "core_mod",
+        "zm_mod"
+      ],
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "failed",
+      "LastBuildErrorCount": 28,
+      "LastBuildWarningCount": 3,
+      "LastBuildTimestamp": "2026-04-12T23:56:51.4553174+01:00",
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_hz_hud": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_wz_hud": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 2,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "completed with errors",
+      "LastBuildErrorCount": 58,
+      "LastBuildWarningCount": 20,
+      "LastBuildTimestamp": "2026-09-26T01:03:49.4368928+01:00",
+      "LastBuildDurationMs": 18130,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:mp_combine": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:mp_ape_lighting": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_vodka": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_lucid": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_pentagon": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "mod:mp_bears": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "mod:zm_unlocked": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "mod:zm_cw": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:mp_mw2_underpass": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {},
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": false,
+      "BuildPresets": [],
+      "BuildModeIndex": 1,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": null,
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": null,
+      "LastBuildDurationMs": 0,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_lui_library": {
+      "DisplayName": "LUI Library",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 0,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 0,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "succeeded",
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": "2026-09-13T21:49:02.7907021+01:00",
+      "LastBuildDurationMs": 7495,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_tfc_hud": {
+      "DisplayName": "TFC Redux HUD",
+      "Category": "",
+      "IsFavorite": true,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "com_clientfieldsDebug": "true",
+          "scr_mod_enable_devblock": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 0,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 2,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "completed with errors",
+      "LastBuildErrorCount": 3,
+      "LastBuildWarningCount": 1,
+      "LastBuildTimestamp": "2026-09-25T23:28:02.9690879+01:00",
+      "LastBuildDurationMs": 9289,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_sandbox": {
+      "DisplayName": "Sandbox",
+      "Category": "",
+      "IsFavorite": true,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": true,
+      "CompileModeIndex": 1,
+      "IsLightChecked": true,
+      "LightQualityIndex": 0,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 0,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "succeeded",
+      "LastBuildErrorCount": 0,
+      "LastBuildWarningCount": 0,
+      "LastBuildTimestamp": "2026-09-25T23:18:32.0923316+01:00",
+      "LastBuildDurationMs": 27935,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_karelia": {
+      "DisplayName": "Karelia",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "com_clientfieldsDebug": "true",
+          "developer": "2",
+          "scr_mod_enable_devblock": "true"
+        },
+        "Ship": {
+          "developer": "0",
+          "scr_mod_enable_devblock": "false",
+          "com_clientfieldsDebug": "false"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 2,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "completed with errors",
+      "LastBuildErrorCount": 38,
+      "LastBuildWarningCount": 5,
+      "LastBuildTimestamp": "2026-10-11T00:32:11.7494191+01:00",
+      "LastBuildDurationMs": 2343,
+      "LastPublishPrepTimestamp": null
+    },
+    "map:zm_repl": {
+      "DisplayName": "",
+      "Category": "",
+      "IsFavorite": false,
+      "Notes": "",
+      "LaunchConfigIndex": 0,
+      "EnvironmentDvars": {
+        "Dev": {
+          "developer": "2",
+          "scr_mod_enable_devblock": "true",
+          "com_clientfieldsDebug": "true"
+        }
+      },
+      "EnvironmentBuildLanguages": {
+        "Dev": "Default"
+      },
+      "IsCompileChecked": false,
+      "CompileModeIndex": 1,
+      "IsLightChecked": false,
+      "LightQualityIndex": 1,
+      "IsLinkChecked": true,
+      "BuildPresets": [],
+      "BuildModeIndex": 2,
+      "CheckedZones": null,
+      "RunOptions": "",
+      "QuickLaunchMap": "",
+      "LaunchOnline": false,
+      "LastBuildStatus": "completed with errors",
+      "LastBuildErrorCount": 1,
+      "LastBuildWarningCount": 1,
+      "LastBuildTimestamp": "2026-10-11T10:15:12.3481647+01:00",
+      "LastBuildDurationMs": 6968,
+      "LastPublishPrepTimestamp": null
+    }
+  },
+  "ToolShortcuts": [],
+  "Theme": "System",
+  "UseBbLinker": true,
+  "LastUpdateCheckUtc": "2026-10-10T19:15:35.5663906Z"
+}

@@ -1,0 +1,16 @@
+{
+  "Theme": "Neon",
+  "FutureTopLevel": { "Nested": [1, 2, 3] },
+  "SelectedProjects": ["map:zm_a", "mod:zm_b"],
+  "CachedProjects": [{ "Name": "zm_a", "Type": "workshop", "FutureCached": true }],
+  "ToolShortcuts": [{ "Name": "Tool", "ExePath": "C:\t.exe", "FutureShortcut": 1 }],
+  "Projects": {
+    "map:zm_a": {
+      "BuildModeIndex": 7,
+      "LaunchConfigIndex": 1,
+      "LastBuildStatus": "linked with Dragon",
+      "FutureProject": "kept",
+      "BuildPresets": [{ "Name": "Quick", "LightQualityIndex": 2, "FuturePreset": null }]
+    }
+  }
+}

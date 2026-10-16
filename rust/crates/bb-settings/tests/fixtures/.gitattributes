@@ -1,0 +1,2 @@
+# Byte-exact copies of files C# wrote (CRLF, no trailing newline): never normalise line endings.
+*.json -text
