@@ -9,6 +9,8 @@
 //! chase type zm_castle
 //! chase set theme light
 //! chase wait
+//! chase scroll ['#id'] [--by 600]
+//! chase perf ['#id'] [--steps 240] [--delta 120]
 //! ```
 
 use std::io::{BufRead, BufReader, Write};
@@ -72,7 +74,16 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             _ => bail!("usage: chase set <theme|story> <value>"),
         },
         "wait" => send(Request::Wait),
-        _ => Ok("usage: chase launch|tree|shot|click|key|type|set|wait (see docs/rust/chase.md)".into()),
+        "scroll" => {
+            let delta = flag("--by").map(|s| s.parse()).transpose().context("--by")?.unwrap_or(600.0);
+            send(Request::Scroll { selector: first(), delta })
+        }
+        "perf" => {
+            let steps = flag("--steps").map(|s| s.parse()).transpose().context("--steps")?.unwrap_or(240);
+            let delta = flag("--delta").map(|s| s.parse()).transpose().context("--delta")?.unwrap_or(120.0);
+            send(Request::Perf { selector: first(), steps, delta })
+        }
+        _ => Ok("usage: chase launch|tree|shot|click|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
     }
 }
 
@@ -92,8 +103,10 @@ fn launch(target: &str, theme: Option<String>) -> anyhow::Result<String> {
         let mut c = std::process::Command::new(exe_dir.join(exe("titanium-story")));
         c.args(["--story", story]);
         c
+    } else if target == "app" {
+        std::process::Command::new(exe_dir.join(exe("modlauncher")))
     } else {
-        bail!("unknown target {target}; try story:<name>");
+        bail!("unknown target {target}; try app or story:<name>");
     };
     if let Some(theme) = &theme {
         command.args(["--theme", theme]);

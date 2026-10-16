@@ -10,9 +10,10 @@ name = "chase"
 path = "src/main.rs"
 
 [features]
-# The in-app probe. Debug builds only: it enables GPUI's test-support for render_to_image and
-# GPUI Kit's observation registry.
-probe = ["dep:gpui-kit", "gpui-kit/test-support", "dep:smol", "dep:image"]
+# The in-app probe without test-support: input, set, wait, perf. Measures the app as it ships.
+probe = ["dep:gpui-kit", "dep:smol"]
+# Adds tree, shot and selector clicks: GPUI's test-support (render_to_image) and GPUI Kit's observation registry.
+inspect = ["probe", "gpui-kit/test-support", "dep:image"]
 
 [dependencies]
 anyhow.workspace = true

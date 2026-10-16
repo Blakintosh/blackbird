@@ -35,6 +35,7 @@ impl Render for Gallery {
             .child(
                 panel(Surface::Card)
                     .id("story")
+                    .grow()
                     .border(Border::Default)
                     .radius(Radius::Xl)
                     .pad(Space::S6)

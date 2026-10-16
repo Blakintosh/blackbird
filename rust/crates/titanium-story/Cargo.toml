@@ -11,5 +11,10 @@ gpui-kit.workspace = true
 chase = { workspace = true, features = ["probe"] }
 anyhow.workspace = true
 
+[features]
+default = ["inspect"]
+# Tree, shots and selector clicks. Build with --no-default-features to measure without the registry.
+inspect = ["chase/inspect"]
+
 [lints]
 workspace = true

@@ -30,6 +30,11 @@ pub enum Request {
     },
     /// Returns after the next frame has been drawn.
     Wait,
+    /// Scrolls `steps` times by `delta` px over `selector` (or the window centre) and times each frame on the UI
+    /// thread: input dispatch, then layout and paint (`Window::draw`), then present.
+    Perf { selector: Option<String>, steps: u32, delta: f32 },
+    /// One wheel scroll of `delta` px (positive scrolls down) over `selector` or the window centre.
+    Scroll { selector: Option<String>, delta: f32 },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
