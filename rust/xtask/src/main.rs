@@ -1,6 +1,9 @@
 //! Workspace tasks. `cargo xtask <task>`; see docs/rust/rules.md.
 //!
 //! - `lint-selftest`: proves the app-tier clippy rules fire on `lint-fixtures/app-tier`.
+//! - `kit-index`: a grep-able index of GPUI Kit's public API in `target/kit-index/` (see `kit_index.rs`).
+
+mod kit_index;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -22,7 +25,8 @@ fn main() -> ExitCode {
     let task = std::env::args().nth(1).unwrap_or_default();
     let result = match task.as_str() {
         "lint-selftest" => lint_selftest(),
-        _ => Err(anyhow::anyhow!("usage: cargo xtask lint-selftest")),
+        "kit-index" => kit_index::run(&workspace_root()),
+        _ => Err(anyhow::anyhow!("usage: cargo xtask lint-selftest|kit-index")),
     };
     match result {
         Ok(report) => {
