@@ -24,6 +24,31 @@ pub fn read_saved_log(data_dir: &Path, project_key: &str) -> std::io::Result<Str
     }
 }
 
+/// Deletes a project's saved log (Clear log, BB-LOG-07). A missing file is fine. Call from a background task.
+pub fn delete_saved_log(data_dir: &Path, project_key: &str) -> std::io::Result<()> {
+    match std::fs::remove_file(saved_log_path(data_dir, project_key)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Writes exported log text (Export log…). Call from a background task.
+pub fn write_export(path: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text)
+}
+
+/// Replaces characters Windows doesn't allow in a file name with `_`.
+pub fn safe_file_name(name: &str) -> String {
+    name.chars().map(|c| if c < ' ' || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+}
+
+/// The suggested export name: `<project>_<label>_<yyyyMMdd_HHmmss>.log`, in local time (C#
+/// `GetSuggestedLogExportFileName`). `label` is `build`, `errors` or `warnings`.
+pub fn export_file_name(project_name: Option<&str>, label: &str) -> String {
+    let name = project_name.map_or_else(|| "build".to_string(), safe_file_name);
+    format!("{name}_{label}_{}.log", chrono::Local::now().format("%Y%m%d_%H%M%S"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -34,5 +59,24 @@ mod tests {
             saved_log_path(Path::new("C:/data"), "map:zm_castle"),
             Path::new("C:/data").join("logs").join("map_zm_castle_last.log")
         );
+    }
+
+    #[test]
+    fn bb_log_07_export_names_are_safe() {
+        assert_eq!(safe_file_name("a:b/c?"), "a_b_c_");
+        let name = export_file_name(Some("Castle"), "errors");
+        assert!(name.starts_with("Castle_errors_") && name.ends_with(".log"), "{name}");
+        assert!(export_file_name(None, "build").starts_with("build_build_"));
+    }
+
+    #[test]
+    fn bb_log_07_clear_deletes_the_saved_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = saved_log_path(dir.path(), "map:zm_a");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "x").unwrap();
+        delete_saved_log(dir.path(), "map:zm_a").unwrap();
+        assert!(!path.exists());
+        delete_saved_log(dir.path(), "map:zm_a").unwrap();
     }
 }

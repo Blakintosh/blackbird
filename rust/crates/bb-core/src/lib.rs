@@ -2,6 +2,7 @@
 
 pub mod build;
 pub mod dvars;
+pub mod export2rust;
 pub mod launch;
 pub mod log;
 pub mod names;
