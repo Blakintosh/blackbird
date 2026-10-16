@@ -42,6 +42,24 @@ pub enum Output {
     Failed(String),
 }
 
+/// Where output goes: a std channel (tests, threads) or an async channel (the app's tasks).
+pub trait OutputSink: Send + 'static {
+    /// False when the receiver is gone.
+    fn deliver(&self, output: Output) -> bool;
+}
+
+impl OutputSink for Sender<Output> {
+    fn deliver(&self, output: Output) -> bool {
+        self.send(output).is_ok()
+    }
+}
+
+impl OutputSink for smol::channel::Sender<Output> {
+    fn deliver(&self, output: Output) -> bool {
+        self.send_blocking(output).is_ok()
+    }
+}
+
 /// A running process tree. Dropping it kills the tree.
 pub struct Running {
     job: JobObject,
@@ -61,7 +79,7 @@ impl Running {
 
 /// Starts `spec` and streams its output to `sink`, batched. Returns the handle that owns the process tree.
 /// The reader threads end on their own once the pipes close; `sink` then receives `Exited`.
-pub fn spawn(spec: &Spec, sink: Sender<Output>) -> Result<Running, String> {
+pub fn spawn(spec: &Spec, sink: impl OutputSink) -> Result<Running, String> {
     let job = JobObject::new(OnClose::Kill).map_err(|e| e.to_string())?;
     let mut command = Command::new(&spec.program);
     command.args(&spec.args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -93,7 +111,7 @@ pub fn spawn(spec: &Spec, sink: Sender<Output>) -> Result<Running, String> {
                 Some(code) => code,
                 None => child.wait().ok().and_then(|s| s.code()),
             };
-            sink.send(Output::Exited { code }).ok();
+            sink.deliver(Output::Exited { code });
         })
         .map_err(|e| e.to_string())?;
     Ok(Running { job, pid })
@@ -151,7 +169,7 @@ fn decode(bytes: &[u8]) -> String {
 fn batch_until_closed(
     raw: Receiver<Option<String>>,
     mut open_readers: usize,
-    sink: &Sender<Output>,
+    sink: &impl OutputSink,
     mut exited: impl FnMut() -> Option<Option<i32>>,
 ) -> Option<Option<i32>> {
     let mut pending = String::new();
@@ -164,13 +182,13 @@ fn batch_until_closed(
                 pending.push_str(&text);
                 if first && pending.len() < 256 {
                     // Low latency for the first chunk after a quiet spell.
-                    sink.send(Output::Text(std::mem::take(&mut pending))).ok();
+                    sink.deliver(Output::Text(std::mem::take(&mut pending)));
                 }
             }
             Ok(None) => open_readers -= 1,
             Err(RecvTimeoutError::Timeout) => {
                 if !pending.is_empty() {
-                    sink.send(Output::Text(std::mem::take(&mut pending))).ok();
+                    sink.deliver(Output::Text(std::mem::take(&mut pending)));
                 }
                 if exit_seen.is_none()
                     && let Some(code) = exited()
@@ -187,7 +205,7 @@ fn batch_until_closed(
         }
     }
     if !pending.is_empty() {
-        sink.send(Output::Text(pending)).ok();
+        sink.deliver(Output::Text(pending));
     }
     exit_seen.map(|(_, code)| code)
 }
