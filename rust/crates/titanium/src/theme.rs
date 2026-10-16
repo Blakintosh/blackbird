@@ -194,6 +194,17 @@ impl Theme {
     }
 }
 
+/// Whether Windows is set to dark mode (for "Match Windows" before a window exists).
+pub fn system_is_dark(cx: &App) -> bool {
+    matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark)
+}
+
+/// Whether this window is drawn in dark mode; follows the Windows setting live (observe it with
+/// `Window::observe_window_appearance`).
+pub fn window_is_dark(window: &gpui_kit::Window) -> bool {
+    matches!(window.appearance(), gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark)
+}
+
 /// GPUI Kit components (DataTable, menus, inputs) draw from their own theme. Point it at Titanium's palette so
 /// wrapped Kit components follow the active theme.
 fn sync_kit(id: ThemeId, p: &Palette, cx: &mut App) {

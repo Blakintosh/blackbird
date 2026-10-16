@@ -27,7 +27,8 @@ impl Workbench {
             RunInMap => is_mod,
             CloseGame => self.session.read(cx).game.is_running(),
             Apex | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
-            NewMap | SetupDoctor | Components | AssetEditor | Radiant | GscodeLibrary | Bo3SourceExplorer | AddTool
+            SetupDoctor => true,
+            NewMap | Components | AssetEditor | Radiant | GscodeLibrary | Bo3SourceExplorer | AddTool
             | OpenLogs | OpenGameRoot | OpenToolsRoot | CheckUpdates => ready,
             _ => has_project,
         }
@@ -122,6 +123,17 @@ impl Workbench {
             Run => self.run_game(cx),
             CloseGame => self.close_game(cx),
             OpenLogs => cx.open_with_system(&bb_services::logs::data_dir().join("logs")),
+            SetupDoctor => {
+                let (settings, projects) = (self.settings.clone(), self.projects.clone());
+                window.defer(cx, move |window, cx| crate::setup_doctor::open(settings, projects, window, cx));
+            }
+            SelectAllBuildSteps => self.select_all_build_steps(cx),
+            SaveBuildPreset => self.prompt_save_build_preset(window, cx),
+            SetLaunchDev => self.set_launch_config(bb_core::dvars::LaunchConfig::Dev, cx),
+            SetLaunchShip => self.set_launch_config(bb_core::dvars::LaunchConfig::Ship, cx),
+            SetLaunchOffline => self.set_launch_online(false, cx),
+            SetLaunchOnline => self.set_launch_online(true, cx),
+            LaunchSettings => self.edit_launch_config(window, cx),
             _ => self.pending(command, cx),
         }
     }

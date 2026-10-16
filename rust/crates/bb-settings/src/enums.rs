@@ -171,13 +171,15 @@ impl<'de> Deserialize<'de> for BuildStatus {
 }
 
 string_enum! {
-    /// `Theme` (`ThemeChoice` in C#). Missing or `null` reads as `System`.
+    /// `Theme` (`ThemeChoice` in C#). Missing or `null` reads as `System`. `Midnight` is new in the Rust port; the C#
+    /// app reads it as an unknown value and shows Match Windows (BB-THEME-01).
     #[derive(Default)]
     Theme {
         #[default]
         System = "System",
         Graphite = "Graphite",
         Slate = "Slate",
+        Midnight = "Midnight",
         Light = "Light",
     }
 }
@@ -187,7 +189,7 @@ impl Theme {
     #[must_use]
     pub fn effective(&self) -> Self {
         match self {
-            Self::Other(text) => [Self::System, Self::Graphite, Self::Slate, Self::Light]
+            Self::Other(text) => [Self::System, Self::Graphite, Self::Slate, Self::Midnight, Self::Light]
                 .into_iter()
                 .find(|known| known.as_str().eq_ignore_ascii_case(text.trim()))
                 .unwrap_or(Self::System),
@@ -216,5 +218,19 @@ string_enum! {
 impl<'de> Deserialize<'de> for ProjectTypeTag {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(Option::<String>::deserialize(deserializer)?.map_or_else(Self::default, |text| Self::from_text(&text)))
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::Theme;
+
+    #[test]
+    fn bb_theme_01_midnight_round_trips_and_unknown_is_system() {
+        assert_eq!(Theme::from_text("Midnight"), Theme::Midnight);
+        assert_eq!(Theme::Midnight.as_str(), "Midnight");
+        assert_eq!(Theme::from_text("midnight").effective(), Theme::Midnight);
+        assert_eq!(Theme::from_text("Graphite").effective(), Theme::Graphite);
+        assert_eq!(Theme::from_text("Neon").effective(), Theme::System);
     }
 }

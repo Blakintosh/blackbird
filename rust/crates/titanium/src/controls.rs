@@ -28,12 +28,19 @@ pub struct Checkbox {
     checked: bool,
     disabled: Option<SharedString>,
     mono: bool,
+    label_hidden: bool,
     on_toggle: Option<ToggleHandler>,
 }
 
 impl Checkbox {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Self {
-        Checkbox { id: id.into(), label: label.into(), checked, disabled: None, mono: false, on_toggle: None }
+        Checkbox { id: id.into(), label: label.into(), checked, disabled: None, mono: false, label_hidden: false, on_toggle: None }
+    }
+    /// The box alone, in a row that already shows what it's for (a dvar's value cell). The label stays its
+    /// accessible name.
+    pub fn label_hidden(mut self) -> Self {
+        self.label_hidden = true;
+        self
     }
     /// Show the label in the data face (zone names, file names).
     pub fn mono(mut self) -> Self {
@@ -77,7 +84,7 @@ impl RenderOnce for Checkbox {
             .font_family(face.family())
             .text_color(p.fg.hsla())
             .child(boxed)
-            .child(self.label);
+            .children((!self.label_hidden).then_some(self.label));
         if let Some(reason) = self.disabled {
             el = el.opacity(0.45).tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(reason.clone()).build(window, cx)

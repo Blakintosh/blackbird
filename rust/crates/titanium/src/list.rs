@@ -1,0 +1,170 @@
+//! L3 `VirtualList`: a list that renders only its visible rows, for collections over 100 items.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::{
+    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, UniformListScrollHandle,
+    Window, div, px, uniform_list,
+};
+
+use crate::theme::Theme;
+use crate::tokens::Text;
+
+type RowBuilder = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement>>;
+
+/// How tall a list inside a dialog is. Lists in panels fill their parent instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListHeight {
+    /// Fill the parent.
+    Fill,
+    /// 240 px: a short list in a dialog (Setup Doctor's checks).
+    Short,
+    /// 320 px: the main list of a dialog (the launch config's dvars).
+    Medium,
+}
+
+impl ListHeight {
+    fn px(self) -> Option<f32> {
+        match self {
+            ListHeight::Fill => None,
+            ListHeight::Short => Some(240.),
+            ListHeight::Medium => Some(320.),
+        }
+    }
+}
+
+/// A virtualised list of rows of one height (the first row's). Rows come from a builder called with the visible
+/// range, so a list of 10,000 rows costs what its visible rows cost.
+///
+/// # Use when
+/// A collection can pass 100 items: search results, a dvar catalogue, asset lists.
+/// # Don't use when
+/// The list is short and fixed (use a `vstack`), it needs columns (use `DataTable`), or it's a tree (use `TreeTable`).
+/// # Example
+/// ```ignore
+/// VirtualList::new("dvars", rows.len(), &scroll, move |range, _, cx| range.map(|i| row(i, cx)).collect())
+///     .empty("No dvars set. Search above to add one.")
+/// ```
+#[derive(IntoElement)]
+pub struct VirtualList {
+    id: ElementId,
+    count: usize,
+    scroll: UniformListScrollHandle,
+    rows: RowBuilder,
+    height: ListHeight,
+    empty: Option<SharedString>,
+}
+
+impl VirtualList {
+    pub fn new(
+        id: impl Into<ElementId>,
+        count: usize,
+        scroll: &UniformListScrollHandle,
+        rows: impl Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
+    ) -> Self {
+        VirtualList {
+            id: id.into(),
+            count,
+            scroll: scroll.clone(),
+            rows: Rc::new(rows),
+            height: ListHeight::Fill,
+            empty: None,
+        }
+    }
+
+    pub fn height(mut self, height: ListHeight) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// What the list says when it has no rows: one plain sentence, centred.
+    pub fn empty(mut self, message: impl Into<SharedString>) -> Self {
+        self.empty = Some(message.into());
+        self
+    }
+}
+
+impl RenderOnce for VirtualList {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = &Theme::get(cx).palette;
+        let mut frame = div().w_full().flex().flex_col().overflow_hidden();
+        frame = match self.height.px() {
+            Some(h) => frame.h(px(h)),
+            None => frame.size_full(),
+        };
+        if self.count == 0 {
+            let (size, line, _, face) = Text::Body.metrics();
+            return frame
+                .items_center()
+                .justify_center()
+                .text_size(size)
+                .line_height(line)
+                .font_family(face.family())
+                .text_color(p.subtle.hsla())
+                .children(self.empty)
+                .into_any_element();
+        }
+        let rows = self.rows.clone();
+        frame
+            .child(
+                uniform_list(self.id, self.count, move |range, window, cx| {
+                    // Every row spans the list, so columns inside rows line up.
+                    rows(range, window, cx)
+                        .into_iter()
+                        .map(|row| div().w_full().child(row).into_any_element())
+                        .collect::<Vec<_>>()
+                })
+                .size_full()
+                .track_scroll(&self.scroll),
+            )
+            .into_any_element()
+    }
+}
+
+pub fn stories() -> crate::story::Stories {
+    use crate::primitives::{panel, text, vstack};
+    use crate::story::Story;
+    use crate::theme::{Fg, Surface};
+    use crate::tokens::Space;
+
+    vec![
+        Story {
+            name: "list/virtual-10k",
+            render: |window, cx| {
+                let scroll =
+                    window.use_keyed_state("virtual-10k", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+                panel(Surface::Card)
+                    .fill()
+                    .child(VirtualList::new("rows", 10_000, &scroll, |range, _, _| {
+                        range
+                            .map(|i| {
+                                vstack()
+                                    .pad_x(Space::S3)
+                                    .pad_y(Space::S1_5)
+                                    .child(text(Text::Mono, format!("dvar_{i:05}")))
+                                    .child(text(Text::Caption, "A description in the subtle face").fg(Fg::Subtle))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }))
+                    .into_any_element()
+            },
+        },
+        Story {
+            name: "list/empty",
+            render: |window, cx| {
+                let scroll =
+                    window.use_keyed_state("virtual-empty", cx, |_, _| UniformListScrollHandle::new()).read(cx).clone();
+                panel(Surface::Card)
+                    .fill()
+                    .child(
+                        VirtualList::new("rows", 0, &scroll, |_, _, _| Vec::new())
+                            .height(ListHeight::Medium)
+                            .empty("No dvars set. Search above to add one."),
+                    )
+                    .into_any_element()
+            },
+        },
+    ]
+}

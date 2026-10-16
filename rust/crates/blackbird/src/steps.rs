@@ -43,7 +43,24 @@ fn core(mode: BuildMode) -> bb_core::build::BuildMode {
     }
 }
 
-pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: Steps, mode: BuildMode, build: BuildFace, run: RunFace) -> impl IntoElement {
+/// The two menus the column shows: their faces and entries ("Custom", "Dev · Offline").
+pub struct ColumnMenus {
+    pub preset: (String, Vec<MenuEntry>),
+    pub launch: (String, Vec<MenuEntry>),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn column(
+    bench: Entity<Workbench>,
+    key: String,
+    kind: ProjectKind,
+    steps: Steps,
+    mode: BuildMode,
+    menus: ColumnMenus,
+    build: BuildFace,
+    run: RunFace,
+) -> impl IntoElement {
+    let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
         let bench = bench.clone();
         let key = key.to_string();
@@ -59,7 +76,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
             .justify(Justify::Between)
             .align(Align::Center)
             .child(text(Text::Body, "Build preset").fg(Fg::Muted))
-            .child(MenuButton::new("preset", "Full build", Vec::new())),
+            .child(MenuButton::new("preset", preset_label, preset_entries)),
     );
     if kind == ProjectKind::Map {
         body = body
@@ -101,7 +118,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
                 .align(Align::Center)
                 .child(run_button(&bench, run, ControlSize::Default))
                 .child(spacer())
-                .child(MenuButton::new("launch-config", "Dev · Offline", Vec::new())),
+                .child(MenuButton::new("launch-config", launch_label, launch_entries)),
         )
         .child(SplitButton::new(
             build_button(&bench, build, mode),

@@ -5,13 +5,15 @@ use titanium::prelude::*;
 use crate::build_session::{BuildSession, GameState};
 use crate::log_model::LogModel;
 
-pub fn title_bar() -> impl IntoElement {
-    let menu = |id: &'static str, label: &'static str| MenuButton::new(id, label, Vec::new()).plain().size(ControlSize::Compact);
+pub fn title_bar(file: Vec<MenuEntry>, tools: Vec<MenuEntry>) -> impl IntoElement {
+    let menu = |id: &'static str, label: &'static str, entries: Vec<MenuEntry>| {
+        MenuButton::new(id, label, entries).plain().size(ControlSize::Compact)
+    };
     TitleBar::new()
-        .left(menu("menu-file", "File"))
-        .left(menu("menu-edit", "Edit"))
-        .left(menu("menu-tools", "Tools"))
-        .left(menu("menu-help", "Help"))
+        .left(menu("menu-file", "File", file))
+        .left(menu("menu-edit", "Edit", Vec::new()))
+        .left(menu("menu-tools", "Tools", tools))
+        .left(menu("menu-help", "Help", Vec::new()))
 }
 
 pub fn toolbar() -> impl IntoElement {
