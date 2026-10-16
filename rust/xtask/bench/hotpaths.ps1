@@ -8,8 +8,9 @@
 # Metrics per run:
 #   window_ms        process start -> first visible top-level window
 #   projects_ms      process start -> an element named like the expected project is in the UIA tree
+#   startup_cpu_ms   CPU time the app used to get there (user + kernel)
 #   private_mb / ws_mb  process-tree private bytes and working set, 3 s after the project list appeared
-#   switch_ms        select another project -> the log/status region changes (best effort; see notes)
+#   idle_cpu_ms      CPU time used over the next 10 s with nothing happening (no UIA queries either)
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Label,
@@ -68,6 +69,7 @@ for ($run = 1; $run -le $Runs; $run++) {
     while ($hwnd -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt $TimeoutMs) { $hwnd = [W]::Find([uint32]$proc.Id); if ($hwnd -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 2 } }
     $windowMs = $sw.ElapsedMilliseconds
     $projectsMs = $null
+    $startupCpu = $null
     $root = $null
     while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
         try {
@@ -76,12 +78,15 @@ for ($run = 1; $run -le $Runs; $run++) {
             # Avalonia names list items by their text; GPUI/AccessKit by aria_label (the project key "map:<name>").
             $hit = Find-Named $root $Project
             if (-not $hit) { $hit = Find-Named $root ("map:" + $Project) }
-            if ($hit) { $projectsMs = $sw.ElapsedMilliseconds; break }
+            if ($hit) { $projectsMs = $sw.ElapsedMilliseconds; $proc.Refresh(); $startupCpu = [int]$proc.TotalProcessorTime.TotalMilliseconds; break }
         } catch { $root = $null }
         Start-Sleep -Milliseconds 5
     }
     Start-Sleep -Seconds 3
     $mem = Get-TreeMemory $proc.Id
-    [pscustomobject]@{ label = $Label; run = $run; window_ms = $windowMs; projects_ms = $projectsMs; private_mb = $mem[0]; ws_mb = $mem[1] } | ConvertTo-Json -Compress
+    $proc.Refresh(); $before = $proc.TotalProcessorTime.TotalMilliseconds
+    Start-Sleep -Seconds 10
+    $proc.Refresh(); $idleCpu = [int]($proc.TotalProcessorTime.TotalMilliseconds - $before)
+    [pscustomobject]@{ label = $Label; run = $run; window_ms = $windowMs; projects_ms = $projectsMs; startup_cpu_ms = $startupCpu; private_mb = $mem[0]; ws_mb = $mem[1]; idle_cpu_ms = $idleCpu } | ConvertTo-Json -Compress
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
 }
