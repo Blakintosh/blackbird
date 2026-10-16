@@ -170,6 +170,9 @@ pub fn palettes() -> &'static BTreeMap<ThemeId, Palette> {
 pub struct Theme {
     pub id: ThemeId,
     pub palette: Palette,
+    /// The window draws over Mica: the base surface is painted at 90% so Mica grains it without changing its
+    /// colour (BB-BOOT-06).
+    pub backdrop: bool,
 }
 
 impl Global for Theme {}
@@ -184,9 +187,25 @@ impl Theme {
     /// in a tested build; if it somehow does, the current theme stays.
     pub fn set(id: ThemeId, cx: &mut App) {
         let Some(palette) = palettes().get(&id).copied() else { return };
-        cx.set_global(Theme { id, palette });
+        let backdrop = cx.try_global::<Theme>().is_some_and(|t| t.backdrop);
+        cx.set_global(Theme { id, palette, backdrop });
         sync_kit(id, &palette, cx);
         cx.refresh_windows();
+    }
+
+    /// Whether windows draw over Mica (set once at start, before the first window opens).
+    pub fn set_backdrop(backdrop: bool, cx: &mut App) {
+        if let Some(theme) = cx.try_global::<Theme>().copied_theme() {
+            cx.set_global(Theme { backdrop, ..theme });
+            sync_kit(theme.id, &theme.palette, cx);
+            cx.refresh_windows();
+        }
+    }
+
+    /// A surface's colour: the base is see-through over Mica.
+    pub fn surface_color(&self, surface: Surface) -> Oklch {
+        let c = self.palette.surface(surface);
+        if self.backdrop && surface == Surface::Base { c.with_alpha(0.9) } else { c }
     }
 
     pub(crate) fn hsla(c: Oklch) -> Hsla {
@@ -257,4 +276,14 @@ fn sync_kit(id: ThemeId, p: &Palette, cx: &mut App) {
     c.scrollbar_thumb = h(p.border_strong);
     // Kit draws buttons from a token layer derived from the colours; rebuild it so both agree.
     theme.tokens = gpui_kit::component::ThemeTokens::from(&theme.colors);
+}
+
+trait CopiedTheme {
+    fn copied_theme(self) -> Option<Theme>;
+}
+
+impl CopiedTheme for Option<&Theme> {
+    fn copied_theme(self) -> Option<Theme> {
+        self.map(|t| Theme { id: t.id, palette: t.palette, backdrop: t.backdrop })
+    }
 }

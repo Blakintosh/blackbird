@@ -173,7 +173,7 @@ impl Stack {
             d = d.size_full();
         }
         if let Some(surface) = self.surface {
-            d = d.bg(Theme::hsla(palette.surface(surface)));
+            d = d.bg(Theme::hsla(Theme::get(cx).surface_color(surface)));
         }
         if let Some(border) = self.border {
             d = d.border_1().border_color(Theme::hsla(palette.border(border)));

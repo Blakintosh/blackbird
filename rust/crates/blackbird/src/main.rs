@@ -48,7 +48,11 @@ fn main() {
         let theme = appearance::theme_id(&settings.snapshot.theme, titanium::theme::system_is_dark(cx));
         titanium::init(theme, cx);
         keys::bind(cx);
-        let opened = titanium::app::open_window(window_options(), cx, |window, cx| {
+        // Mica only where Windows grants it; otherwise the solid theme colour (BB-BOOT-06).
+        // `BLACKBIRD_MICA=0` keeps the solid colour (comparisons, screenshots).
+        let mica = std::env::var("BLACKBIRD_MICA").map_or(true, |v| v != "0") && bb_services::display::mica_available();
+        Theme::set_backdrop(mica, cx);
+        let opened = titanium::app::open_window(window_options(mica), cx, |window, cx| {
             cx.new(|cx| workbench::Workbench::new(settings, window, cx))
         });
         // Closing the window ends the app, which runs the quit hooks (settings flushed, update installed on close).

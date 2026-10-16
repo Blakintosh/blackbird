@@ -13,8 +13,14 @@ use crate::theme::Theme;
 use crate::tokens::{Radius, Space};
 
 /// Window options for a Titanium window: our own title bar, Mica-friendly background.
-pub fn window_options() -> WindowOptions {
-    KitTitleBar::window_options()
+/// The main window's options. With `mica` the window asks Windows for the Mica backdrop (only pass it when
+/// Windows will grant it, so the window never shows as black glass; see `Theme::set_backdrop`).
+pub fn window_options(mica: bool) -> WindowOptions {
+    let mut options = KitTitleBar::window_options();
+    if mica {
+        options.window_background = gpui_kit::WindowBackgroundAppearance::MicaBackdrop;
+    }
+    options
 }
 
 /// The 32 px title bar: app mark, menus, then right-aligned slots, with caption buttons drawn by the platform
