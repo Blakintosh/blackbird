@@ -18,7 +18,8 @@
 //! Actions: `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
 //! `set <key> <value>`, `wait [ms]`, `mark <sel>` (remembers bounds for `moved`), `timeout <ms>`, and
 //! `shot <name>` (the window, into `--shots <dir>`, for `chase diff`).
-//! Checks: `expect <sel>` (a visible match), `expect no <sel>`, and `expect <sel> | <clause>` where the clause is
+//! Checks: `expect <sel>` (a visible match), `expect no <sel>`, `expect named <sel>` (every visible match has an
+//! accessible name), and `expect <sel> | <clause>` where the clause is
 //! a state (`focused`, `selected`, `checked`, `expanded`, `disabled`), `value ~ <text>` (contains),
 //! `value ^= <text>` (starts with), `value = <text>`, or `moved <dx> <dy>` since its `mark` (within 1.5 px).
 //! `not` before any clause inverts it: `expect #log/scrollbar | not value = fits`. Checks retry until they
@@ -153,6 +154,17 @@ fn expect(
 }
 
 fn check(rest: &str, marks: &HashMap<String, [f32; 4]>, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<()> {
+    if let Some(selector) = rest.strip_prefix("named ") {
+        let found = visible(selector, send)?;
+        let unnamed: Vec<String> = found.iter().filter(|n| n.label.as_deref().is_none_or(str::is_empty)).map(Node::line).collect();
+        return if unnamed.is_empty() {
+            Ok(())
+        } else {
+            Err(anyhow!("{} without an accessible name:
+      {}", unnamed.len(), unnamed.join("
+      ")))
+        };
+    }
     if let Some(selector) = rest.strip_prefix("no ") {
         let found = visible(selector, send)?;
         return match found.first() {
@@ -192,6 +204,9 @@ fn clause_holds(node: &Node, clause: &str, mark: Option<&[f32; 4]>, selector: &s
     }
     if let Some(text) = clause.strip_prefix("value = ") {
         return Ok((value == text, seen_value));
+    }
+    if clause == "value =" {
+        return Ok((value.is_empty(), seen_value));
     }
     if let Some(by) = clause.strip_prefix("moved ") {
         let mut parts = by.split_whitespace().map(str::parse::<f32>);
