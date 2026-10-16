@@ -43,8 +43,8 @@ T3 story, T5 manual smoke.
 | BB-INST-02 | Steam libraries from HKCU `Software\Valve\Steam` plus `libraryfolders.vdf`, `appmanifest_311210`/`455130` `installdir`. **One** registry lookup (the C# code has two that disagree). | same, `MWVM` | T1 golden | ☐ |
 | BB-INST-03 | Valid game folder = `BlackOps3.exe`. Valid tools = `bin\linker_modtools.exe` + `radiant_modtools.exe`. | same | T1 | ☐ |
 | BB-INST-04 | Game language from appmanifest `UserConfig.language`, Steam → BO3 map (latam→spanish, tchinese→traditionalchinese, …) | same | T1 golden | ☐ |
-| BB-INST-05 | Setup Doctor's 12 checks (usermaps, mods and Export2Rust optional) | `ViewModels/SetupDoctorViewModel.cs` | T1 + T3 | ☐ |
-| BB-INST-06 | First Run states Searching (indicator after 150 ms), Ready, ToolsMissing, NotFound. Stale results dropped. | `ViewModels/FirstRunViewModel.cs` | T2 + T3 | ☐ |
+| BB-INST-05 | Setup Doctor's 12 checks (usermaps, mods and Export2Rust optional) | `ViewModels/SetupDoctorViewModel.cs` | T1 + T3 | ◐ |
+| BB-INST-06 | First Run states Searching (indicator after 150 ms), Ready, ToolsMissing, NotFound. Stale results dropped. | `ViewModels/FirstRunViewModel.cs` | T2 + T3 | ◐ |
 
 ## Projects
 
@@ -211,7 +211,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-TOOL-02 | Custom tools: "+" picker or drop an `.exe` on the title bar; right-click Rename, Arguments, Remove | `MainWindow.axaml.cs` | T2 + T3 | ☐ |
 | BB-TOOL-03 | GSCode Library and BO3 Source Explorer links; VS Code found via PATH + PATHEXT | `MWVM` | T1 | ☐ |
 | BB-TOOL-04 | The Setup Doctor chip shows only for tool problems; the empty state owns broken paths | `MWVM` | T3 | ☐ |
-| BB-THEME-01 | Themes: Match Windows (Graphite when dark, Light when light), Graphite, Slate, Midnight, Light, from File > Theme. Midnight is new in the port. The C# value `Graphite` maps to the softer Graphite; nobody is migrated to Midnight. | `Services/AppTheme.cs` | T1 + T3 | ☐ |
+| BB-THEME-01 | Themes: Match Windows (Graphite when dark, Light when light), Graphite, Slate, Midnight, Light, from File > Theme. Midnight is new in the port. The C# value `Graphite` maps to the softer Graphite; nobody is migrated to Midnight. | `Services/AppTheme.cs` | T1 + T3 | ◐ |
 | BB-KEY-01 | F5 run or build & run (per mode), Ctrl+B build, Ctrl+N new, Ctrl+P focus the project tree's search, Ctrl+K / Ctrl+Shift+P palette, Ctrl+F find, Ctrl+Shift+A Asset Editor, Ctrl+Shift+R Radiant, Ctrl+Shift+U Publish | `MainWindow.OnWindowKeyDown` | T2 | ☐ |
 | BB-PAL-01 | About 60 actions plus every project. Scoring: exact, prefix, word start, substring, in order. Detail and keywords match at word starts. | `CommandPaletteDialogViewModel.cs` | T1 golden | ☐ |
 | BB-PAL-02 | Only runnable actions listed; only actions that ran are recorded as recents | same | T1 + T2 | ☐ |

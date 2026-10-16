@@ -3,13 +3,16 @@
 //! App code imports `titanium::prelude::*` and nothing from GPUI or GPUI Kit directly.
 
 pub mod button;
+pub mod checklist;
 pub mod color;
 pub mod controls;
 pub mod dialog;
 pub mod field;
 pub mod icon;
+pub mod list;
 pub mod logview;
 pub mod menu;
+pub mod message;
 pub mod palette;
 pub mod primitives;
 pub mod shell;
@@ -52,10 +55,12 @@ pub mod overlay {
 
 pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
+    pub use crate::checklist::{CheckStatus, ChecklistRow, StatusGlyph};
     pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
+    pub use crate::list::{ListHeight, VirtualList};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
@@ -66,7 +71,7 @@ pub mod prelude {
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
     pub use crate::tree::{Cell, Columns, TreeEvent, TreeRow, TreeSource, TreeTable};
     pub use gpui_kit::{
-        App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
+        AnyElement, App, AppContext, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, SharedString,
         ScrollStrategy, Subscription, Task,
         UniformListScrollHandle, WeakEntity, Window, WindowOptions,
     };
@@ -75,6 +80,27 @@ pub mod prelude {
 /// Re-exports the app shell needs to start GPUI. Kept separate from the prelude on purpose.
 pub mod app {
     pub use gpui_kit::open_window;
+
+    /// Asks Windows for one folder (the native picker). Resolves to `None` when the user cancels; an error when
+    /// the picker couldn't open, with the reason.
+    pub fn pick_folder(
+        prompt: gpui_kit::SharedString,
+        cx: &gpui_kit::App,
+    ) -> impl std::future::Future<Output = Result<Option<std::path::PathBuf>, String>> + use<> {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt),
+        });
+        async move {
+            match rx.await {
+                Ok(Ok(paths)) => Ok(paths.and_then(|p| p.into_iter().next())),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Ok(None),
+            }
+        }
+    }
 
     /// The GPUI application with Titanium's assets (icons now; Sora and IBM Plex Mono once bundled).
     pub fn application() -> gpui_kit::Application {

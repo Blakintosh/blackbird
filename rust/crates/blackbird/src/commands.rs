@@ -66,10 +66,6 @@ pub enum Command {
     CleanXpaks,
     ProjectPicker,
     Palette,
-    ThemeSystem,
-    ThemeGraphite,
-    ThemeSlate,
-    ThemeLight,
 }
 
 /// Static facts about a command.
@@ -97,7 +93,7 @@ macro_rules! spec {
 }
 
 impl Command {
-    pub const ALL: [Command; 66] = [
+    pub const ALL: [Command; 62] = [
         Command::NewMap, Command::SetupDoctor, Command::Components, Command::AssetEditor, Command::Radiant, Command::Apex,
         Command::Export2Rust, Command::GscodeLibrary, Command::Bo3SourceExplorer, Command::AddTool, Command::OpenLogs,
         Command::OpenGameRoot, Command::OpenToolsRoot, Command::CheckUpdates, Command::CloseGame, Command::CopyLog,
@@ -111,8 +107,7 @@ impl Command {
         Command::OpenZone, Command::OpenZoneSourceFolder, Command::OpenMapSource, Command::OpenMapSourceFolder,
         Command::OpenSzc, Command::OpenWorkshopContentFolder, Command::OpenWorkshopJson, Command::OpenWorkshopPage,
         Command::CopyWorkshopUrl, Command::CopyRunCommand, Command::CopyBuildCommands, Command::OpenScripts,
-        Command::OpenLui, Command::CleanXpaks, Command::ProjectPicker, Command::Palette, Command::ThemeSystem,
-        Command::ThemeGraphite, Command::ThemeSlate, Command::ThemeLight,
+        Command::OpenLui, Command::CleanXpaks, Command::ProjectPicker, Command::Palette,
     ];
 
     pub fn spec(self) -> Spec {
@@ -180,11 +175,6 @@ impl Command {
             CleanXpaks => spec!("clean-xpaks", "Clean XPaks", "Move generated .xpak files to the Recycle Bin", "clean xpaks delete recycle", 68),
             ProjectPicker => Spec { in_palette: false, ..spec!("project-picker", "Find project", "Focus the project filter", "", 0, "Ctrl+P") },
             Palette => Spec { in_palette: false, ..spec!("palette", "Command palette…", "Run a command or switch project", "", 0, "Ctrl+K") },
-            // File > Theme and the palette's theme entries (the palette hides the current one).
-            ThemeSystem => spec!("theme-System", "Match Windows theme", "Graphite when Windows is dark, Light when it's light", "theme appearance colour color dark light mode system windows auto", 41),
-            ThemeGraphite => spec!("theme-Graphite", "Graphite theme", "Neutral dark greys", "theme appearance colour color dark light mode grey gray neutral", 41),
-            ThemeSlate => spec!("theme-Slate", "Slate theme", "Blue-black dark", "theme appearance colour color dark light mode blue navy", 41),
-            ThemeLight => spec!("theme-Light", "Light theme", "White cards on a pale window", "theme appearance colour color dark light mode white day", 41),
         }
     }
 

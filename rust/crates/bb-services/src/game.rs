@@ -1,0 +1,107 @@
+//! Starting and tracking Black Ops III (BB-GAME-01..03). Ported from `MainWindowViewModel.LaunchGameCommand`,
+//! `LaunchAndTrackGame`, `TrackSteamLaunchAsync`, `WaitForGameProcess` and `StopGameAsync`.
+//!
+//! - Offline: `BlackOps3.exe` starts in a job that closing Blackbird leaves running; Close game kills its tree.
+//! - Steam: `steam.exe -applaunch` hands off; the game is the first `BlackOps3` that starts after the request,
+//!   looked for every second for 90 s, then put in its own job the same way.
+//!
+//! Everything here blocks: call it from background tasks.
+
+use std::process::Command as Process;
+use std::time::{Duration, Instant, SystemTime};
+
+use bb_core::build::command::{Command, MANAGED_UPDATES_HOST, MANAGED_UPDATES_VARIABLE};
+use bb_core::launch::STEAM_LAUNCH_WAIT_SECONDS;
+use winx::jobs::{JobObject, OnClose};
+
+/// The game's process name, as `Process.GetProcessesByName` takes it.
+pub const GAME_PROCESS: &str = "BlackOps3";
+
+/// A tracked game: its process tree, which outlives Blackbird.
+#[derive(Debug)]
+pub struct Game {
+    job: JobObject,
+    pid: u32,
+}
+
+impl Game {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Blocks until the game and everything it started have exited.
+    pub fn wait(&self) {
+        self.job.wait_until_empty(None).ok();
+    }
+
+    /// Kills the game's whole tree (Close game).
+    pub fn close(&self) -> Result<(), String> {
+        self.job.terminate(1).map_err(|e| e.to_string())
+    }
+}
+
+/// Starts `command` (the offline game, or anything else that should outlive Blackbird) and tracks it.
+pub fn launch_tracked(command: &Command) -> Result<Game, String> {
+    let job = JobObject::new(OnClose::Leave).map_err(|e| e.to_string())?;
+    let mut process = process(command);
+    let child = job.spawn(&mut process, 0).map_err(|e| e.to_string())?;
+    Ok(Game { pid: child.id(), job })
+}
+
+/// Hands `command` (`steam.exe -applaunch …`) to Steam; the game itself is found with [`wait_for_steam_game`].
+pub fn hand_to_steam(command: &Command) -> Result<(), String> {
+    process(command).spawn().map(drop).map_err(|e| e.to_string())
+}
+
+/// The first `BlackOps3` started at or after `requested`, looked for every second until `timeout` (90 s for a
+/// Steam launch). `cancelled` is checked between looks.
+pub fn wait_for_steam_game(requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline && !cancelled() {
+        if let Some(found) = winx::processes::started_after(GAME_PROCESS, requested).ok().and_then(|m| m.into_iter().next())
+            && let Ok(job) = JobObject::new(OnClose::Leave)
+            && job.assign_pid(found.pid).is_ok()
+        {
+            return Some(Game { job, pid: found.pid });
+        }
+        std::thread::park_timeout(Duration::from_secs(1));
+    }
+    None
+}
+
+/// How long a Steam launch is waited on.
+pub fn steam_wait() -> Duration {
+    Duration::from_secs(STEAM_LAUNCH_WAIT_SECONDS)
+}
+
+fn process(command: &Command) -> Process {
+    let mut process = Process::new(&command.exe);
+    process.args(&command.args).env(MANAGED_UPDATES_VARIABLE, MANAGED_UPDATES_HOST);
+    let dir = command.working_dir();
+    if !dir.is_empty() {
+        process.current_dir(dir);
+    }
+    process
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bb_game_03_a_tracked_launch_can_be_closed_and_waited_on() {
+        let command = Command::bare("cmd", vec!["/c".into(), "ping -n 30 127.0.0.1 >nul".into()]);
+        let game = launch_tracked(&command).unwrap();
+        assert!(game.pid() > 0);
+        game.close().unwrap();
+        let started = Instant::now();
+        game.wait();
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_steam_wait_with_no_game_gives_up() {
+        let found = wait_for_steam_game(SystemTime::now() + Duration::from_secs(3600), Duration::from_millis(50), || false);
+        assert!(found.is_none());
+    }
+}

@@ -4,6 +4,7 @@
 
 use titanium::prelude::*;
 
+use crate::build_session::BuildSession;
 use crate::projects::{InstallState, Projects};
 use crate::settings_model::SettingsModel;
 use crate::tools::{Tools, ToolsEvent};
@@ -17,6 +18,7 @@ pub const BO3_SOURCE_EXPLORER_URL: &str = "https://bo3explorer.zeroy.com/";
 pub(crate) fn create(
     settings: &Entity<SettingsModel>,
     projects: &Entity<Projects>,
+    session: &Entity<BuildSession>,
     window: &mut Window,
     cx: &mut Context<Workbench>,
 ) -> (Entity<Tools>, Entity<Updates>, Vec<Subscription>) {
@@ -42,6 +44,11 @@ pub(crate) fn create(
             UpdatesEvent::ComponentsInstalled => this.tools.update(cx, |t, cx| t.recheck(false, cx)),
         }),
         cx.observe(projects, |this, _, cx| this.sync_install(cx)),
+        // Component installs wait while a build runs (BB-COMP-10); the publish flow adds its upload here.
+        cx.observe(session, |this, session, cx| {
+            let running = session.read(cx).is_running();
+            this.updates.read(cx).busy.set(running, false, false, false);
+        }),
         cx.on_app_quit(|this, cx| {
             this.settings.read(cx).flush();
             this.updates.update(cx, |u, _| u.exit());
@@ -89,10 +96,7 @@ impl Workbench {
         let message: SharedString = format!("Version {APP_VERSION}\n\nA launcher for the Black Ops III Mod Tools.").into();
         window.defer(cx, move |window, cx| {
             titanium::overlay::open_dialog(window, cx, move |_, _| {
-                DialogSpec::new("Blackbird", text(Text::Body, message.clone()), Verb::new("Close"), |window, cx| {
-                    titanium::overlay::close_dialog(window, cx);
-                })
-                .informational()
+                DialogSpec::message("Blackbird", text(Text::Body, message.clone()), "Close")
             });
         });
     }

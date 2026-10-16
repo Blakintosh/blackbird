@@ -100,11 +100,10 @@ fn show(report: Rc<ComponentsReport>, updates: Entity<Updates>, window: &mut Win
             .child(Banner::new(title, report.use_directly_reason.clone()).intent(intent))
             .child(Card::new().child(rows));
         let check = updates.clone();
-        DialogSpec::new("Components", body, Verb::new("Close"), |window, cx| titanium::overlay::close_dialog(window, cx))
+        DialogSpec::message("Components", body, "Close")
             .subtitle(format!("Installed for {}", report.install_path))
             .width(Width::Dialog560)
-            .status(Some(status.into()))
+            .status(text(Text::Caption, status))
             .secondary("Check for updates", move |_, cx| check.update(cx, |u, cx| u.check_components(cx)))
-            .informational()
     });
 }

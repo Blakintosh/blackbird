@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use bb_services::process::{Launch, LaunchError, launch_detached};
-use bb_services::tools::{ToolsProbe, VsCodeError, apex_exe, asset_editor_exe, radiant_exe};
+use bb_services::launchers::{ToolsProbe, VsCodeError, apex_exe, asset_editor_exe, radiant_exe};
 use bb_settings::ToolShortcut;
 use titanium::prelude::*;
 
@@ -88,9 +88,9 @@ impl Tools {
     pub fn recheck(&mut self, icons: bool, cx: &mut Context<Self>) {
         let Some((game, tools)) = self.install.clone() else { return };
         let task = cx.background_spawn(async move {
-            let probe = bb_services::tools::probe(&game, &tools);
+            let probe = bb_services::launchers::probe(&game, &tools);
             let dir = icons_dir();
-            let icon = |p: &Option<PathBuf>| if icons { p.as_deref().and_then(|e| bb_services::tools::icon_png(&dir, e)) } else { None };
+            let icon = |p: &Option<PathBuf>| if icons { p.as_deref().and_then(|e| bb_services::launchers::icon_png(&dir, e)) } else { None };
             let found = ToolIcons { asset_editor: icon(&probe.asset_editor), radiant: icon(&probe.radiant), apex: icon(&probe.apex) };
             (probe, found)
         });
@@ -125,7 +125,7 @@ impl Tools {
         }
         let task = cx.background_spawn(async move {
             let dir = icons_dir();
-            exes.into_iter().map(|exe| (bb_services::tools::icon_png(&dir, &exe), exe)).collect::<Vec<_>>()
+            exes.into_iter().map(|exe| (bb_services::launchers::icon_png(&dir, &exe), exe)).collect::<Vec<_>>()
         });
         self.pinned_icons = Some(cx.spawn(async move |this, cx| {
             let icons = task.await;
@@ -200,7 +200,7 @@ impl Tools {
     /// Opens a project folder in VS Code (`scripts` or `ui`).
     pub fn open_in_vscode(&mut self, folder: PathBuf, label: &'static str, cx: &mut Context<Self>) {
         let code = self.probe.as_ref().and_then(|p| p.vscode.clone());
-        let task = cx.background_spawn(async move { bb_services::tools::open_in_vscode(code.as_deref(), &folder) });
+        let task = cx.background_spawn(async move { bb_services::launchers::open_in_vscode(code.as_deref(), &folder) });
         // detach: a launch answers in milliseconds, and reports back through a weak handle.
         cx.spawn(async move |this, cx| {
             let text = match task.await {
@@ -256,7 +256,7 @@ impl Tools {
         self.pinned.retain(|p| p.exe != exe);
         let exe = exe.to_path_buf();
         // detach: deletes one cached PNG; nothing waits for it.
-        cx.background_spawn(async move { bb_services::tools::delete_icon(&icons_dir(), &exe) }).detach();
+        cx.background_spawn(async move { bb_services::launchers::delete_icon(&icons_dir(), &exe) }).detach();
         self.save(cx);
         cx.notify();
     }

@@ -173,6 +173,8 @@ pub enum Width {
     /// The only wide dialog (Publish); listed in xtask/lint/exceptions.toml.
     Wide,
     StepsColumn,
+    /// A row's trailing icon button (24 px hit area plus its gap), reserved even when the button is hidden.
+    IconSlot,
 }
 
 impl Width {
@@ -186,6 +188,7 @@ impl Width {
             Width::Dialog560 => 560.,
             Width::Wide => 960.,
             Width::StepsColumn => 300.,
+            Width::IconSlot => 28.,
         }
     }
 }

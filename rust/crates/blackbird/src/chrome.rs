@@ -2,6 +2,7 @@
 
 use titanium::prelude::*;
 
+use crate::build_session::{BuildSession, GameState};
 use crate::commands::Command;
 use crate::log_model::LogModel;
 use crate::workbench::Workbench;
@@ -15,27 +16,6 @@ fn run(bench: &Entity<Workbench>, command: Command) -> impl Fn(&mut Window, &mut
 /// A menu line from the command catalogue: the palette's label, so the two never disagree.
 fn item(bench: &Entity<Workbench>, command: Command) -> MenuEntry {
     MenuEntry::item(command.spec().label, run(bench, command))
-}
-
-fn file_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
-    let theme = |label: &'static str, command: Command| MenuEntry::item(label, run(bench, command));
-    vec![
-        item(bench, Command::NewMap),
-        item(bench, Command::Palette),
-        MenuEntry::Separator,
-        MenuEntry::submenu(
-            "Theme",
-            vec![
-                theme("Match Windows", Command::ThemeSystem),
-                MenuEntry::Separator,
-                theme("Graphite", Command::ThemeGraphite),
-                theme("Slate", Command::ThemeSlate),
-                theme("Light", Command::ThemeLight),
-            ],
-        ),
-        MenuEntry::Separator,
-        MenuEntry::item("Exit", |_, cx| cx.quit()),
-    ]
 }
 
 fn edit_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
@@ -52,35 +32,6 @@ fn edit_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
     ]
 }
 
-fn tools_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
-    let probe = bench.tools.read(cx).probe.clone();
-    let export2rust = item(this, Command::Export2Rust).disabled(
-        probe.as_ref().filter(|p| !p.export2rust).map(|_| "export2rust.exe isn't in the Mod Tools' bin folder."),
-    );
-    // On only when Dragon is there and the setting is on, so a missing linker never reads as on.
-    let missing = probe.as_ref().and_then(|p| p.dragon_missing.clone());
-    let use_dragon = bench.settings.read(cx).snapshot.use_dragon;
-    let dragon = {
-        let this = this.clone();
-        MenuEntry::item("Link with Dragon", move |_, cx| this.update(cx, |b, cx| b.toggle_dragon(cx)))
-            .checked(missing.is_none() && use_dragon)
-            .disabled(missing)
-    };
-    vec![
-        export2rust,
-        item(this, Command::GscodeLibrary),
-        item(this, Command::Bo3SourceExplorer),
-        dragon,
-        MenuEntry::Separator,
-        item(this, Command::SetupDoctor),
-        item(this, Command::Components),
-        MenuEntry::Separator,
-        item(this, Command::OpenGameRoot),
-        item(this, Command::OpenToolsRoot),
-        item(this, Command::OpenLogs),
-    ]
-}
-
 fn help_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
     let about = {
         let this = this.clone();
@@ -89,7 +40,8 @@ fn help_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuE
     vec![crate::updates_view::updates_menu(&bench.updates, &bench.settings, cx), MenuEntry::Separator, about]
 }
 
-pub fn title_bar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoElement {
+/// The title bar: File and Tools come from `menus`, Edit and Help are built here.
+pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>, cx: &mut Context<Workbench>) -> impl IntoElement {
     let this = cx.entity();
     let menu = |id: &'static str, label: &'static str, entries: Vec<MenuEntry>| {
         MenuButton::new(id, label, entries).plain().size(ControlSize::Compact)
@@ -101,18 +53,18 @@ pub fn title_bar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEle
             .on_click(run(&this, Command::SetupDoctor))
     });
     let bar = TitleBar::new()
-        .left(menu("menu-file", "File", file_menu(&this)))
+        .left(menu("menu-file", "File", file))
         .left(menu("menu-edit", "Edit", edit_menu(&this)))
-        .left(menu("menu-tools", "Tools", tools_menu(bench, &this, cx)))
+        .left(menu("menu-tools", "Tools", tools))
         .left(menu("menu-help", "Help", help_menu(bench, &this, cx)))
         .right(hstack().gap(Space::S1).children(crate::updates_view::app_chip(&bench.updates, cx)).children(
             crate::updates_view::component_chip(&bench.updates, cx),
         ).children(doctor));
-    let tools = bench.tools.clone();
+    let pinned = bench.tools.clone();
     DropZone::new("pin-drop", "Drop to pin this program to the title bar", bar)
         .accept(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
         .on_drop(move |paths, _, cx| {
-            tools.update(cx, |t, cx| {
+            pinned.update(cx, |t, cx| {
                 for path in paths {
                     t.pin(path, cx);
                 }
@@ -185,12 +137,33 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
         .group(tools)
 }
 
-pub fn status_bar(log: &Entity<LogModel>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
+pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
     let store = &log.read(cx).store;
-    let status = match message {
-        Some(m) => m.to_string(),
-        None if store.is_empty() => "Ready".to_string(),
-        None => format!("{} lines", bb_core::log::group(store.total())),
+    let build = session.read(cx);
+    let activity = build.activity();
+    let status = match (&activity, message) {
+        (Some(a), _) => a.clone(),
+        (None, Some(m)) => m.to_string(),
+        (None, None) if store.is_empty() => "Ready".to_string(),
+        (None, None) => format!("{} lines", bb_core::log::group(store.total())),
     };
-    StatusBar::new().left(text(Text::Body, status))
+    let progress = activity.is_some().then(|| build.percent().map(|p| p / 100.));
+    let mut bar = StatusBar::new().progress(progress);
+    let pill = match &build.game {
+        GameState::Idle => None,
+        GameState::Starting => Some(("Starting Black Ops III…".to_string(), "Close")),
+        GameState::Running { .. } => Some(("Game running".to_string(), "Close")),
+        GameState::Stopping => Some(("Game running".to_string(), "Closing…")),
+    };
+    if let Some((label, action)) = pill {
+        let session = session.clone();
+        let mut close = Button::new("close-game", action).kind(ButtonKind::Ghost).size(ControlSize::Compact);
+        if build.game == GameState::Stopping {
+            close = close.busy(true);
+        } else {
+            close = close.on_click(move |_, _, cx| session.update(cx, |s, cx| s.close_game(cx)));
+        }
+        bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
+    }
+    bar.left(text(Text::Body, status))
 }

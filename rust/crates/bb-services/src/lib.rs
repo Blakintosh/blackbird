@@ -1,7 +1,11 @@
 //! Blackbird effects behind traits. See docs/rust/architecture.md.
 
+pub mod game;
+pub mod gate;
+pub mod linker_progress;
 pub mod logs;
 pub mod process;
 pub mod settings;
 pub mod tools;
+pub mod launchers;
 pub mod crash;

@@ -1,12 +1,66 @@
 //! The steps column: build preset, Compile / Light / Link, launch config, Run and the Build split button.
 
+use bb_core::launch::RunTarget;
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
 use crate::projects::Projects;
 use crate::workbench::{BuildMode, Steps, Workbench};
 
-pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: Steps, mode: BuildMode) -> impl IntoElement {
+/// The Build button's face and why it can't start (empty when it can).
+pub type BuildFace = (String, String);
+/// Whether Run can start, and its tooltip.
+pub type RunFace = (bool, String);
+
+fn build_button(bench: &Entity<Workbench>, (label, blocked): BuildFace, mode: BuildMode) -> Button {
+    let cancel = label == "Cancel";
+    let bench = bench.clone();
+    let mut button = Button::new("build", label)
+        .kind(if cancel { ButtonKind::Secondary } else { ButtonKind::Primary })
+        .icon(if cancel { Icon::Close } else { Icon::Build })
+        .size(ControlSize::Large)
+        .full_width()
+        .on_click(move |_, window, cx| {
+            bench.update(cx, |b, cx| b.build(bb_core::build::mode::Trigger::Button(core(mode)), window, cx))
+        });
+    if !blocked.is_empty() && !cancel {
+        button = button.disabled(blocked);
+    }
+    button
+}
+
+fn run_button(bench: &Entity<Workbench>, (can_run, tooltip): RunFace, size: ControlSize) -> Button {
+    let bench = bench.clone();
+    let button = Button::new("run", "Run").icon(Icon::Play).size(size).on_click(move |_, _, cx| bench.update(cx, |b, cx| b.run_game(cx)));
+    if can_run { button } else { button.disabled(tooltip) }
+}
+
+fn core(mode: BuildMode) -> bb_core::build::BuildMode {
+    match mode {
+        BuildMode::Build => bb_core::build::BuildMode::Build,
+        BuildMode::BuildAndRun => bb_core::build::BuildMode::BuildAndRun,
+        BuildMode::BuildAndRunIgnoringErrors => bb_core::build::BuildMode::BuildAndRunIgnoringErrors,
+    }
+}
+
+/// The two menus the column shows: their faces and entries ("Custom", "Dev · Offline").
+pub struct ColumnMenus {
+    pub preset: (String, Vec<MenuEntry>),
+    pub launch: (String, Vec<MenuEntry>),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn column(
+    bench: Entity<Workbench>,
+    key: String,
+    kind: ProjectKind,
+    steps: Steps,
+    mode: BuildMode,
+    menus: ColumnMenus,
+    build: BuildFace,
+    run: RunFace,
+) -> impl IntoElement {
+    let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
         let bench = bench.clone();
         let key = key.to_string();
@@ -22,7 +76,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
             .justify(Justify::Between)
             .align(Align::Center)
             .child(text(Text::Body, "Build preset").fg(Fg::Muted))
-            .child(MenuButton::new("preset", "Full build", Vec::new())),
+            .child(MenuButton::new("preset", preset_label, preset_entries)),
     );
     if kind == ProjectKind::Map {
         body = body
@@ -62,16 +116,12 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
             hstack()
                 .gap(Space::S2)
                 .align(Align::Center)
-                .child(Button::new("run", "Run").icon(Icon::Play))
+                .child(run_button(&bench, run, ControlSize::Default))
                 .child(spacer())
-                .child(MenuButton::new("launch-config", "Dev · Offline", Vec::new())),
+                .child(MenuButton::new("launch-config", launch_label, launch_entries)),
         )
         .child(SplitButton::new(
-            Button::new("build", Workbench::mode_label(mode))
-                .kind(ButtonKind::Primary)
-                .icon(Icon::Build)
-                .size(ControlSize::Large)
-                .full_width(),
+            build_button(&bench, build, mode),
             "build-mode",
             "Build mode",
             modes,
@@ -80,7 +130,35 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
 }
 
 /// More than one project selected: a read-only summary of what each will build (BB-BATCH-02).
-pub fn batch_column(projects: &Entity<Projects>, count: usize, cx: &App) -> impl IntoElement {
+/// Run with its target menu, for a selection that offers more than one way to run (BB-GAME-08).
+fn run_split(bench: &Entity<Workbench>, run: RunFace, groups: Vec<(&'static str, Vec<RunTarget>)>, current: Option<RunTarget>) -> SplitButton {
+    let mut entries = Vec::new();
+    for (i, (heading, targets)) in groups.into_iter().enumerate() {
+        if i > 0 {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::Header(heading.into()));
+        for target in targets {
+            let bench = bench.clone();
+            let checked = current.as_ref() == Some(&target);
+            let label = target.label();
+            entries.push(MenuEntry::item(label, move |_, cx| bench.update(cx, |b, cx| b.pick_run_target(target.clone(), cx))).checked(checked));
+        }
+    }
+    SplitButton::new(run_button(bench, run, ControlSize::Large), "run-target", "Run target", entries)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn batch_column(
+    bench: Entity<Workbench>,
+    projects: &Entity<Projects>,
+    count: usize,
+    build: BuildFace,
+    run: RunFace,
+    targets: Vec<(&'static str, Vec<RunTarget>)>,
+    current: Option<RunTarget>,
+    cx: &App,
+) -> impl IntoElement {
     let names: Vec<String> = projects.read(cx).selected_projects().iter().map(|p| p.name.clone()).collect();
     vstack()
         .gap(Space::S2_5)
@@ -100,8 +178,8 @@ pub fn batch_column(projects: &Entity<Projects>, count: usize, cx: &App) -> impl
         .child(
             hstack()
                 .gap(Space::S2)
-                .child(Button::new("run", "Run").icon(Icon::Play).size(ControlSize::Large))
-                .child(Button::new("build", format!("Build {count} projects")).kind(ButtonKind::Primary).icon(Icon::Build).size(ControlSize::Large)),
+                .child(run_split(&bench, run, targets, current))
+                .child(build_button(&bench, build, BuildMode::Build)),
         )
         .into_column()
 }

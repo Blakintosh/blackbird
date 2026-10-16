@@ -16,5 +16,7 @@ pub fn all() -> Stories {
     all.extend(crate::table::stories());
     all.extend(crate::stories_controls::stories());
     all.extend(crate::titlebar_parts::stories());
+    all.extend(crate::list::stories());
+    all.extend(crate::checklist::stories());
     all
 }

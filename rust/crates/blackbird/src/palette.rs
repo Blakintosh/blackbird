@@ -9,6 +9,8 @@ use crate::workbench::Workbench;
 enum Entry {
     Command(Command),
     Project(String),
+    /// A theme or build preset (`menus::Extra`), by id.
+    Extra(String),
     /// A program pinned to the title bar (`tool:<exe>`), BB-TOOL-02.
     Tool(std::path::PathBuf),
 }
@@ -46,12 +48,16 @@ impl PaletteSource for PaletteModel {
         let bench = bench.read(cx);
         let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.can_run(*c, cx)).collect();
         let projects: Vec<(String, String, &'static str)> = bench.palette_projects(cx);
+        let extras = bench.palette_extras(cx);
         let tools = pinned_tools(bench, cx);
         let query = query.trim();
         let mut ranked: Vec<(usize, u8, String, Entry)> = Vec::new();
         if query.is_empty() {
+            let mut cmds = commands;
+            cmds.sort_by_key(|c| (c.spec().priority + 100, c.spec().label.to_lowercase()));
             let mut browse: Vec<(u16, String, Entry)> =
-                commands.into_iter().map(|c| (c.spec().priority, c.spec().label.to_lowercase(), Entry::Command(c))).collect();
+                cmds.into_iter().map(|c| (c.spec().priority, c.spec().label.to_lowercase(), Entry::Command(c))).collect();
+            browse.extend(extras.iter().map(|e| (e.priority, e.title.to_lowercase(), Entry::Extra(e.id.clone()))));
             browse.extend(tools.iter().map(|(exe, name, _, _)| (35, name.to_lowercase(), Entry::Tool(exe.clone()))));
             browse.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
             for (_, _, entry) in browse {
@@ -65,6 +71,11 @@ impl PaletteSource for PaletteModel {
                 let s = c.spec();
                 if let Some(score) = best([name_score(s.label, query), text_score(s.detail, query), text_score(s.keywords, query)]) {
                     ranked.push((score, 1, s.label.to_lowercase(), Entry::Command(c)));
+                }
+            }
+            for e in &extras {
+                if let Some(score) = best([name_score(&e.title, query), text_score(&e.detail, query), text_score(&e.keywords, query)]) {
+                    ranked.push((score, 1, e.title.to_lowercase(), Entry::Extra(e.id.clone())));
                 }
             }
             for (exe, name, detail, keywords) in &tools {
@@ -90,6 +101,15 @@ impl PaletteSource for PaletteModel {
                         detail: s.detail.into(),
                         badge: None,
                         shortcut: (!s.shortcut.is_empty()).then(|| s.shortcut.replace('+', " ").into()),
+                    }
+                }
+                Entry::Extra(id) => {
+                    let e = extras.iter().find(|e| &e.id == id);
+                    PaletteItem {
+                        title: e.map(|e| e.title.clone()).unwrap_or_default().into(),
+                        detail: e.map(|e| e.detail.clone()).unwrap_or_default().into(),
+                        badge: None,
+                        shortcut: None,
                     }
                 }
                 Entry::Project(key) => {
@@ -121,6 +141,10 @@ impl PaletteSource for PaletteModel {
             Some(Entry::Tool(exe)) => {
                 let (exe, tools) = (exe.clone(), bench.read(cx).tools.clone());
                 tools.update(cx, |t, cx| t.launch_pinned(&exe, cx));
+            }
+            Some(Entry::Extra(id)) => {
+                let id = id.clone();
+                bench.update(cx, |b, cx| b.run_extra(&id, window, cx));
             }
             None => {}
         }

@@ -474,6 +474,10 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     batch.current.progress = None;
     batch.current.last_ms = at_ms;
     if batch.cancelling {
+        // A cancelled gdtdb leaves the database unknown: the next build runs it (`GdtDbGate.Forget`).
+        if batch.current.queue.get(batch.current.step).is_some_and(|s| s.kind == StepKind::GdtDb) {
+            fx.push(BuildEffect::RecordGate { clean: false });
+        }
         end_project(state, fx, End::Cancelled, at_ms);
         return;
     }

@@ -3,6 +3,8 @@
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
+use bb_core::build::mode::Trigger;
+
 use crate::commands::Command;
 use crate::projects::InstallState;
 use crate::workbench::{BuildMode, Workbench};
@@ -19,7 +21,7 @@ impl Workbench {
         let ready = matches!(projects.install, InstallState::Ready { .. });
         let tools = self.tools.read(cx).probe.as_ref();
         // Until the first check, a tool counts as there; a launch that finds it gone says so.
-        let has_tool = |found: fn(&bb_services::tools::ToolsProbe) -> bool| ready && tools.is_none_or(found);
+        let has_tool = |found: fn(&bb_services::launchers::ToolsProbe) -> bool| ready && tools.is_none_or(found);
         use Command::*;
         match command {
             ProjectPicker | Palette => false,
@@ -27,13 +29,13 @@ impl Workbench {
             Radiant => has_tool(|p| p.radiant.is_some()),
             Apex => ready && tools.is_some_and(|p| p.apex.is_some()),
             OpenScripts | OpenLui => has_project && tools.is_some_and(|p| p.vscode.is_some()),
-            ThemeSystem | ThemeGraphite | ThemeSlate | ThemeLight => true,
             CopyLog | CopyLogErrors | CopyLogWarnings | ExportLog | ClearLog => has_log,
             OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
             RunInMap => is_mod,
-            CloseGame | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl => false,
-            GscodeLibrary | Bo3SourceExplorer | AddTool | CheckUpdates => true,
-            NewMap | SetupDoctor | Components | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
+            CloseGame => self.session.read(cx).game.is_running(),
+            Export2Rust | OpenWorkshopPage | CopyWorkshopUrl => false,
+            SetupDoctor | GscodeLibrary | Bo3SourceExplorer | AddTool | CheckUpdates => true,
+            NewMap | Components | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
             _ => has_project,
         }
     }
@@ -121,6 +123,11 @@ impl Workbench {
                     cx.open_with_system(std::path::Path::new(&tools));
                 }
             }
+            Build => self.build(Trigger::BuildOnly, window, cx),
+            BuildRunOnce => self.build(Trigger::BuildAndRun, window, cx),
+            BuildRunIgnoreErrorsOnce => self.build(Trigger::BuildAndRunIgnoringErrors, window, cx),
+            Run => self.run_game(cx),
+            CloseGame => self.close_game(cx),
             OpenLogs => cx.open_with_system(&bb_services::logs::data_dir().join("logs")),
             AssetEditor => self.tools.update(cx, |t, cx| t.open_asset_editor(cx)),
             Radiant => {
@@ -142,6 +149,17 @@ impl Workbench {
                     self.tools.update(cx, |t, cx| t.open_in_vscode(p.path.join(folder), label, cx));
                 }
             }
+            SetupDoctor => {
+                let (settings, projects) = (self.settings.clone(), self.projects.clone());
+                window.defer(cx, move |window, cx| crate::setup_doctor::open(settings, projects, window, cx));
+            }
+            SelectAllBuildSteps => self.select_all_build_steps(cx),
+            SaveBuildPreset => self.prompt_save_build_preset(window, cx),
+            SetLaunchDev => self.set_launch_config(bb_core::dvars::LaunchConfig::Dev, cx),
+            SetLaunchShip => self.set_launch_config(bb_core::dvars::LaunchConfig::Ship, cx),
+            SetLaunchOffline => self.set_launch_online(false, cx),
+            SetLaunchOnline => self.set_launch_online(true, cx),
+            LaunchSettings => self.edit_launch_config(window, cx),
             _ => self.pending(command, cx),
         }
     }

@@ -25,8 +25,6 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct ToolsBusy(Arc<AtomicU8>);
 
 impl ToolsBusy {
-    // allow: the build and publish slices call this; until they land, only the tests do.
-    #[allow(dead_code)]
     pub fn set(&self, building: bool, cancelling: bool, preparing_publish: bool, uploading: bool) {
         let value = match tools_busy_reason(building, cancelling, preparing_publish, uploading) {
             Some("a build is running") => 1,
@@ -342,5 +340,22 @@ impl Updates {
         } else {
             self.comps.status_text().to_string()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ToolsBusy;
+
+    #[test]
+    fn bb_comp_10_component_installs_wait_for_a_build_or_upload() {
+        let busy = ToolsBusy::default();
+        assert_eq!(busy.reason(), None);
+        busy.set(true, false, false, false);
+        assert_eq!(busy.reason().as_deref(), Some("a build is running"));
+        busy.set(false, false, false, true);
+        assert_eq!(busy.reason().as_deref(), Some("a Workshop upload is running"));
+        busy.set(false, false, false, false);
+        assert_eq!(busy.reason(), None);
     }
 }

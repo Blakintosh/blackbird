@@ -45,10 +45,12 @@ pub struct DialogSpec {
     /// The last failure, inline in the footer. The dialog stays open with the input intact.
     pub error: Option<SharedString>,
     pub cancel: SharedString,
-    /// A muted line in the footer while there is no error ("Checking for updates…").
-    pub status: Option<SharedString>,
-    /// A second, quiet button before Cancel ("Check for updates").
+    /// Shown on the left of the footer when there's no error: a status line or one link-style action.
+    pub status: Option<AnyElement>,
+    /// A second, non-accent action beside the primary ("Choose" dialogs).
     pub secondary: Option<(SharedString, DialogAction)>,
+    /// A message with nothing to confirm: no primary, and the close button takes the accent and Enter.
+    pub informational: bool,
 }
 
 impl DialogSpec {
@@ -67,7 +69,17 @@ impl DialogSpec {
             cancel: "Cancel".into(),
             status: None,
             secondary: None,
+            informational: false,
         }
+    }
+
+    /// A message with one button that closes it (`close`, usually "Close"), drawn as the accent and run by Enter.
+    pub fn message(title: impl Into<SharedString>, body: impl IntoElement, close: impl Into<SharedString>) -> Self {
+        let close = close.into();
+        let mut spec = DialogSpec::new(title, body, Verb(close.clone()), |window, cx| window.close_dialog(cx));
+        spec.informational = true;
+        spec.cancel = close;
+        spec
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
@@ -97,17 +109,14 @@ impl DialogSpec {
         self.cancel = label.into();
         self
     }
-    pub fn status(mut self, status: Option<SharedString>) -> Self {
-        self.status = status;
+    /// The footer's left side when there's no error.
+    pub fn status(mut self, status: impl IntoElement) -> Self {
+        self.status = Some(status.into_any_element());
         self
     }
+    /// A second action, drawn as a secondary button between Cancel and the primary.
     pub fn secondary(mut self, label: impl Into<SharedString>, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.secondary = Some((label.into(), Rc::new(action)));
-        self
-    }
-    /// A message with nothing to cancel: the primary ("Close") is the only button.
-    pub fn informational(mut self) -> Self {
-        self.cancel = SharedString::default();
         self
     }
 }
@@ -123,7 +132,10 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             .gap(px(2.))
             .child(text(Text::Title, spec.title.clone()))
             .children(spec.subtitle.clone().map(|s| text(Text::Body, s).fg(Fg::Muted)));
-        let primary = {
+        let cancel_kind = if spec.informational { ButtonKind::Primary } else { ButtonKind::Secondary };
+        let cancel =
+            Button::new("dialog-cancel", spec.cancel.clone()).kind(cancel_kind).on_click(|_, window, cx| window.close_dialog(cx));
+        let primary = (!spec.informational).then(|| {
             let action = spec.on_primary.clone();
             let mut b = Button::new("dialog-primary", spec.primary.0.clone())
                 .kind(if spec.destructive { ButtonKind::Danger } else { ButtonKind::Primary })
@@ -133,26 +145,39 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
                 b = b.disabled(reason);
             }
             b
+        });
+        let secondary = spec.secondary.clone().map(|(label, action)| {
+            let mut b = Button::new("dialog-secondary", label).on_click(move |_, window, cx| action(window, cx));
+            if spec.busy {
+                b = b.disabled("Wait for the current step to finish");
+            }
+            b
+        });
+        let left = match (spec.error.clone(), spec.status) {
+            (Some(error), _) => div().text_color(p.danger.hsla()).child(error).into_any_element(),
+            // A row, so a link-style button keeps its own width instead of stretching across the footer.
+            (None, Some(status)) => div().flex().items_center().text_color(p.muted.hsla()).child(status).into_any_element(),
+            (None, None) => div().into_any_element(),
         };
-        let cancel = (!spec.cancel.is_empty())
-            .then(|| Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx)));
         let footer = div()
             .flex()
             .items_center()
             .gap(Space::S2.px())
             .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_color(if spec.error.is_some() { p.danger.hsla() } else { p.muted.hsla() })
-                    .children(spec.error.clone().or(spec.status.clone())),
-            )
-            .children(spec.secondary.clone().map(|(label, action)| {
-                Button::new("dialog-secondary", label).kind(ButtonKind::Ghost).on_click(move |_, window, cx| action(window, cx))
-            }))
-            .children(cancel)
-            .child(primary);
+            .child(div().flex_1().min_w_0().child(left))
+            .child(cancel)
+            .children(secondary)
+            .children(primary);
+        // Enter runs the primary, except a destructive one (a deliberate click) or one that can't run yet;
+        // in a message it closes. The dialog closes itself on success, so this never closes it.
+        let enter = spec.on_primary.clone();
+        let runs_on_enter = spec.informational || (!spec.destructive && spec.blocked.is_none() && !spec.busy);
+        let dialog = dialog.on_ok(move |_, window, cx| {
+            if runs_on_enter {
+                enter(window, cx);
+            }
+            false
+        });
         dialog
             .w(px(spec.width.px()))
             .close_button(false)
