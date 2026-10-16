@@ -68,6 +68,9 @@ pub struct Workbench {
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
     pub(crate) status: Option<SharedString>,
+    pub(crate) launch: crate::launch_config::LaunchState,
+    /// First Run opens by itself once, when the first scan finds no install.
+    pub(crate) first_run_offered: bool,
     _subscriptions: Vec<Subscription>,
     debounce: Option<Task<()>>,
 }
@@ -80,6 +83,8 @@ impl Workbench {
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
         let subscriptions = vec![
+            crate::appearance::follow_windows(window, cx),
+            cx.observe_in(&projects, window, |this, projects, window, cx| this.install_changed(&projects, window, cx)),
             cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
@@ -111,6 +116,8 @@ impl Workbench {
             find_input,
             mode: BuildMode::default(),
             status: None,
+            launch: Default::default(),
+            first_run_offered: false,
             _subscriptions: subscriptions,
             debounce: None,
         }
@@ -208,23 +215,29 @@ impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let install = self.projects.read(cx).install.clone();
         let body = match install {
-            InstallState::Searching => panel(Surface::Base).fill().into_any_element(),
-            InstallState::NotFound => Card::new()
-                .grow()
-                .child(
-                    EmptyState::new("no-install", "Blackbird needs your Black Ops III folder")
-                        .message("It wasn't in your Steam libraries. Point Blackbird at the folder with BlackOps3.exe and the Mod Tools installed.")
-                        .action(Button::new("find-install", "Find Black Ops III…").kind(ButtonKind::Primary).icon(Icon::Folder)),
-                )
-                .into_any_element(),
+            InstallState::Searching | InstallState::NotFound => {
+                Card::new().grow().child(crate::empty_states::install(&install, cx.entity())).into_any_element()
+            }
             InstallState::Ready { .. } => {
                 let top = hstack().gap(Space::S2).fill().child(self.render_tree(cx)).child(self.render_steps(cx));
-                VerticalSplit::new("main-split", top, self.render_log(cx), 330.).into_any_element()
+                let bench = cx.entity();
+                let empty = crate::empty_states::projects(self.projects.read(cx), bench)
+                    .map(|empty| Card::new().grow().child(empty).into_any_element());
+                let bottom = match empty {
+                    Some(empty) => empty,
+                    None => self.render_log(cx).into_any_element(),
+                };
+                VerticalSplit::new("main-split", top, bottom, 330.).into_any_element()
             }
+        };
+        let (file_menu, tools_menu) = {
+            let bench = cx.entity();
+            let theme = self.settings.read(cx).snapshot.theme.clone();
+            (crate::menus::file(&bench, &theme), crate::menus::tools(&bench))
         };
         let content = panel(Surface::Base)
             .fill()
-            .child(crate::chrome::title_bar())
+            .child(crate::chrome::title_bar(file_menu, tools_menu))
             .child(crate::chrome::toolbar())
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
             .child(crate::chrome::status_bar(&self.log, self.status.clone(), cx));
@@ -297,7 +310,8 @@ impl Workbench {
             return Card::new().width(Width::StepsColumn).into_any_element();
         };
         let mode = self.mode;
-        crate::steps::column(cx.entity(), key, kind, steps, mode).into_any_element()
+        let menus = self.column_menus(cx);
+        crate::steps::column(cx.entity(), key, kind, steps, mode, menus).into_any_element()
     }
 
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

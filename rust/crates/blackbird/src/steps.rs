@@ -6,7 +6,21 @@ use titanium::prelude::*;
 use crate::projects::Projects;
 use crate::workbench::{BuildMode, Steps, Workbench};
 
-pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: Steps, mode: BuildMode) -> impl IntoElement {
+/// The two menus the column shows: their faces and entries ("Custom", "Dev · Offline").
+pub struct ColumnMenus {
+    pub preset: (String, Vec<MenuEntry>),
+    pub launch: (String, Vec<MenuEntry>),
+}
+
+pub fn column(
+    bench: Entity<Workbench>,
+    key: String,
+    kind: ProjectKind,
+    steps: Steps,
+    mode: BuildMode,
+    menus: ColumnMenus,
+) -> impl IntoElement {
+    let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
         let bench = bench.clone();
         let key = key.to_string();
@@ -22,7 +36,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
             .justify(Justify::Between)
             .align(Align::Center)
             .child(text(Text::Body, "Build preset").fg(Fg::Muted))
-            .child(MenuButton::new("preset", "Full build", Vec::new())),
+            .child(MenuButton::new("preset", preset_label, preset_entries)),
     );
     if kind == ProjectKind::Map {
         body = body
@@ -64,7 +78,7 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
                 .align(Align::Center)
                 .child(Button::new("run", "Run").icon(Icon::Play))
                 .child(spacer())
-                .child(MenuButton::new("launch-config", "Dev · Offline", Vec::new())),
+                .child(MenuButton::new("launch-config", launch_label, launch_entries)),
         )
         .child(SplitButton::new(
             Button::new("build", Workbench::mode_label(mode))
