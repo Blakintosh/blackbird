@@ -105,7 +105,7 @@ impl<S: LogSource> RenderOnce for LogView<S> {
         let gutter = digits(count).max(3) as f32 * 8.0 + 22.0;
         container
             .py(px(6.))
-            .child(
+            .child(crate::list::with_scrollbar(
                 uniform_list(SharedString::from(format!("{}-rows", self.id)), count, move |range, _, cx| {
                     let palette = Theme::get(cx).palette;
                     let source = entity.read(cx);
@@ -116,7 +116,8 @@ impl<S: LogSource> RenderOnce for LogView<S> {
                 })
                 .size_full()
                 .track_scroll(&self.scroll),
-            )
+                &self.scroll,
+            ))
             .into_any_element()
     }
 }

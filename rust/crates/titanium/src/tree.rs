@@ -135,7 +135,7 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
             .font_family(face.family())
             .text_color(p.fg.hsla())
             .child(header)
-            .child(
+            .child(crate::list::with_scrollbar(
                 uniform_list(list_id, count, move |range, _, cx| {
                     let rows: Vec<(usize, TreeRow, Vec<MenuEntry>)> = {
                         let source = entity.read(cx);
@@ -149,9 +149,10 @@ impl<S: TreeSource> RenderOnce for TreeTable<S> {
                     };
                     rows.into_iter().map(|(i, row, menu)| render_row(i, row, menu, &widths, handler.clone(), cx)).collect::<Vec<AnyElement>>()
                 })
-                .flex_1()
+                .size_full()
                 .track_scroll(&self.scroll),
-            )
+                &self.scroll,
+            ))
     }
 }
 

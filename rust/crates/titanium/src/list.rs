@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, StatefulInteractiveElement, ParentElement, RenderOnce, Role, SharedString, Styled,
     TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
@@ -10,6 +11,18 @@ use gpui_kit::{
 
 use crate::theme::Theme;
 use crate::tokens::Text;
+
+/// Frames a virtualised list with the vertical scrollbar every scrolling list in Titanium shows. It stays visible
+/// while the rows overflow (Windows lists don't hide theirs), and drags or pages like any scrollbar.
+pub(crate) fn with_scrollbar(list: impl IntoElement, scroll: &UniformListScrollHandle) -> gpui_kit::Div {
+    div()
+        .relative()
+        .size_full()
+        .flex_1()
+        .min_h(px(0.))
+        .child(list)
+        .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
+}
 
 type RowBuilder = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement>>;
 
@@ -135,7 +148,7 @@ impl RenderOnce for VirtualList {
             RowHeight::Double => px(44.),
         });
         let list = frame
-            .child(
+            .child(with_scrollbar(
                 uniform_list(self.id, self.count, move |range, window, cx| {
                     // Every row spans the list, so columns inside rows line up.
                     rows(range, window, cx)
@@ -151,7 +164,8 @@ impl RenderOnce for VirtualList {
                 })
                 .size_full()
                 .track_scroll(&self.scroll),
-            )
+                &self.scroll,
+            ))
             .into_any_element();
         // A label makes the list a named list for accessibility and Chase ("Export queue").
         match self.label {
