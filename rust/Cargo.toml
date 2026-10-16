@@ -54,9 +54,16 @@ too_many_lines = "warn"
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.dev.package.blackbird]
+opt-level = 0
+
+[profile.dev.package.titanium]
+opt-level = 0
 
 [profile.release]
 debug = "line-tables-only"
