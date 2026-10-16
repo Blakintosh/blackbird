@@ -155,6 +155,11 @@ fn is_all_upper(value: &str) -> bool {
     value.chars().any(char::is_alphabetic) && !value.chars().any(char::is_lowercase)
 }
 
+/// Replaces characters Windows doesn't allow in a file name with `_` (BB-OPS-09: the one copy).
+pub fn safe_file_name(name: &str) -> String {
+    name.chars().map(|c| if c < ' ' || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -274,7 +274,7 @@ fn url_path(url: &str) -> Option<&str> {
 /// Replaces characters Windows doesn't allow in a file name with `_`.
 #[must_use]
 pub fn make_safe_file_name(name: &str) -> String {
-    name.chars().map(|c| if c < ' ' || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect()
+    bb_core::names::safe_file_name(name)
 }
 
 /// The footer after a pull: a status, or an error with one line per failed image as its detail.

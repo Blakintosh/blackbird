@@ -60,6 +60,9 @@ impl PublishModel {
         for effect in effects {
             self.run_effect(effect, cx);
         }
+        // Component installs wait while an upload runs (BB-COMP-10).
+        let uploading = self.flow.is_uploading();
+        self.bench.update(cx, |b, cx| b.set_uploading(uploading, cx)).ok();
         if let flow::PublishState::Failed { error, detail, .. } = self.flow.state() {
             self.error = Some((error.clone(), detail.clone()));
         }

@@ -51,7 +51,7 @@ pub fn write_export(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// Replaces characters Windows doesn't allow in a file name with `_`.
 pub fn safe_file_name(name: &str) -> String {
-    name.chars().map(|c| if c < ' ' || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect()
+    bb_core::names::safe_file_name(name)
 }
 
 /// The suggested export name: `<project>_<label>_<yyyyMMdd_HHmmss>.log`, in local time (C#

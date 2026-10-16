@@ -44,11 +44,8 @@ pub(crate) fn create(
             UpdatesEvent::ComponentsInstalled => this.tools.update(cx, |t, cx| t.recheck(false, cx)),
         }),
         cx.observe(projects, |this, _, cx| this.sync_install(cx)),
-        // Component installs wait while a build runs (BB-COMP-10); the publish flow adds its upload here.
-        cx.observe(session, |this, session, cx| {
-            let running = session.read(cx).is_running();
-            this.updates.read(cx).busy.set(running, false, false, false);
-        }),
+        // Component installs wait while a build, a Prepare for publish or an upload runs (BB-COMP-10).
+        cx.observe(session, |this, _, cx| this.sync_tools_busy(cx)),
         cx.on_app_quit(|this, cx| {
             this.settings.read(cx).flush();
             this.updates.update(cx, |u, _| u.exit());
@@ -99,5 +96,24 @@ impl Workbench {
                 DialogSpec::message("Blackbird", text(Text::Body, message.clone()), "Close")
             });
         });
+    }
+}
+
+impl Workbench {
+    /// Tells the component installer what's running (BB-COMP-10).
+    pub(crate) fn sync_tools_busy(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.read(cx);
+        let preparing = session.state.batch.as_ref().is_some_and(|b| matches!(b.kind, bb_core::build::run::BuildKind::PreparePublish { .. }));
+        let building = session.is_running() && !preparing;
+        let cancelling = session.state.is_cancelling();
+        self.updates.read(cx).busy.set(building, cancelling, preparing, self.uploading);
+    }
+
+    /// The publish flow's upload started or ended.
+    pub(crate) fn set_uploading(&mut self, uploading: bool, cx: &mut Context<Self>) {
+        if self.uploading != uploading {
+            self.uploading = uploading;
+            self.sync_tools_busy(cx);
+        }
     }
 }

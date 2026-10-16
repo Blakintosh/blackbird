@@ -80,6 +80,8 @@ pub struct Workbench {
     pub(crate) launch_env: Option<bb_services::build_inputs::LaunchEnv>,
     pub(crate) env_task: Option<Task<()>>,
     pub(crate) plan_task: Option<Task<()>>,
+    /// A Workshop upload is running (BB-COMP-10).
+    pub(crate) uploading: bool,
     pub(crate) launch: crate::launch_config::LaunchState,
     /// First Run opens by itself once, when the first scan finds no install.
     pub(crate) first_run_offered: bool,
@@ -171,6 +173,7 @@ impl Workbench {
             launch_env: None,
             env_task: None,
             plan_task: None,
+            uploading: false,
             launch: Default::default(),
             first_run_offered: false,
             _subscriptions: subscriptions,
