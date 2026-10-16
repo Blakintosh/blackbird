@@ -18,7 +18,7 @@ T3 story, T5 manual smoke.
 | BB-BOOT-04 | Crash handling: unhandled → `crash.log` plus one native message box. A UI-thread error shows "That didn't work" and keeps running. | `App.axaml.cs` | T1 | ◐ |
 | BB-BOOT-05 | Migrate `%APPDATA%\Typhoon` → `%APPDATA%\Blackbird` without overwriting. Skipped when `BLACKBIRD_DATA_DIR` is set. | `App.axaml.cs` | T1 | ☑ |
 | BB-BOOT-06 | Mica only once Windows grants it; otherwise a solid tint | `App.axaml.cs` | T5 | ☑ |
-| BB-BOOT-07 | `--software-render` fallback (GPUI equivalent: WARP adapter) | `Program.cs` | T5 | ☐ |
+| BB-BOOT-07 | `--software-render` fallback (GPUI equivalent: WARP adapter) | `Program.cs` | T5 | ☑ |
 | BB-BOOT-08 | Once a day, after the first frame, Blackbird's updater and the components check run together. Both are gated by `LastUpdateCheckUtc`; components are also gated by `CheckComponentUpdates`. | `App.axaml.cs:92-103` | T1 | ☑ |
 | BB-BOOT-09 | Exit: synchronous settings flush, drain the log-write queue for up to 2 s, Steam shutdown, then install on close or relaunch | `App.axaml.cs` | T1 | ☑ |
 
