@@ -64,7 +64,7 @@ impl Drop for Listener {
 /// 32 hex digits, unique per call in this process (a GUID's "N" format in shape).
 /// `BLACKBIRD_STABLE_PIPE=<tag>` (screenshot comparisons): the name is the tag and a per-process counter instead
 /// of the pid and the clock, so the logged Dragon command line is the same on every run. The tag keeps it unique
-/// across worktrees (xtask/golden.sh derives it from the path); pipes are machine-wide.
+/// across worktrees (Chase derives it from the checkout path; chase.toml [stable]); pipes are machine-wide.
 fn stable_tag() -> Option<String> {
     std::env::var("BLACKBIRD_STABLE_PIPE").ok().filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric()))
 }

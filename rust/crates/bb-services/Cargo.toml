@@ -10,7 +10,7 @@ license.workspace = true
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-settings = { path = "../bb-settings" }
-winx = { path = "../winx" }
+winx.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

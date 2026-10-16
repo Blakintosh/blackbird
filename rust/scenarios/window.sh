@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # BB-SET-09, BB-WIN-12: the window reopens where it was. A script scenario, because it restarts the app and moves
-# the real window. xtask/check.sh runs it with the app stopped, $C (chase), $DATA (a fresh data folder) and
+# the real window (`chase window`). `chase check` runs it with the app stopped, $C (chase), $DATA (a fresh data folder) and
 # $APP_EXE set; it launches and quits the app itself. Positions are logical pixels. Win32's visible frame differs
 # from GPUI's window rect by the 1 px border and the custom title bar's top inset, so ±6 px; a place that wasn't
 # restored is hundreds of pixels out.
 set -u
 fail() { echo "    $*"; exit 1; }
 near() { local d=$(( $1 - $2 )); [ "${d#-}" -le 6 ]; }
-rect() { powershell -NoProfile -ExecutionPolicy Bypass -File xtask/winrect.ps1 -ProcessId "$(pid)" "$@" | tr -d '\r'; }
+rect() { "$C" window "$@" | tr -d '\r'; }
 pid() { powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \"Name='modlauncher.exe'\" | ? { \$_.ExecutablePath -eq '$APP_EXE' }).ProcessId" | tr -d '\r'; }
 setting() { python -c "import json,sys;print(int(json.load(open(sys.argv[1],encoding='utf-8-sig'))[sys.argv[2]]))" "$DATA/settings.json" "$1"; }
 seed() { python -c "
@@ -24,7 +24,7 @@ near "$x" 240 && near "$y" 160 && near "$w" 1100 && near "$h" 700 || fail "opene
 echo "    opened at the saved place: $x,$y ${w}×$h"
 
 # 2. Moving it, as a drag would, is saved.
-read -r x y _ <<<"$(rect -MoveTo 400,220)"
+read -r x y _ <<<"$(rect --move 400,220)"
 sleep 1.2   # the settings model writes 400 ms after the last change
 near "$(setting WindowX)" 400 && near "$(setting WindowY)" 220 || fail "moved to $x,$y but settings say $(setting WindowX),$(setting WindowY)"
 echo "    moving it saved $(setting WindowX),$(setting WindowY)"

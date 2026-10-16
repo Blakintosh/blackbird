@@ -220,7 +220,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 ## Windows conventions
 
 What any Windows app does, whether or not the C# app spelled it out. Missed by the feature-derived rows above until
-16 Oct 2026. A row is done when the scenario named in **Evidence** passes in `rust/xtask/check.sh` (or, for a row
+16 Oct 2026. A row is done when the scenario named in **Evidence** passes in `chase check` (run from `rust/`; see `rust/chase.toml`) (or, for a row
 marked manual, when it's been tried by hand on a real desktop).
 
 | ID | Convention | Evidence | Status |
@@ -236,7 +236,7 @@ marked manual, when it's been tried by hand on a real desktop).
 | BB-WIN-09 | Scrolling lists show a vertical scrollbar while their rows overflow, and the wheel scrolls the list under the pointer | `scrollbars.chase` | ☑ |
 | BB-WIN-10 | Splitters can be caught a few pixels either side of their line | `split.chase` | ☑ |
 | BB-WIN-11 | The exe, taskbar button, Alt+Tab and title bar show the app's icon | manual (the exe's icon is checked by extracting it) | ☑ |
-| BB-WIN-12 | The window reopens where it was (BB-SET-09) | `window.sh` (moves the real window through Win32), `bb_set_09_*` | ☑ |
+| BB-WIN-12 | The window reopens where it was (BB-SET-09) | `window.sh` (moves the real window with `chase window`), `bb_set_09_*` | ☑ |
 | BB-WIN-13 | Double-clicking the title bar maximizes and restores; dragging it to an edge snaps; hovering Maximize offers Snap layouts (Windows 11) | manual | ☐ |
 | BB-WIN-14 | Text fields: Ctrl+A, Ctrl+C/X/V, Ctrl+Z, Home/End and Shift+arrows behave as in any Windows field; Escape clears a search box, then goes on to close what's open | `fields.chase` (copy and paste by hand: scripting them would overwrite the clipboard) | ☑ |
 | BB-WIN-15 | Display scaling at 150% and 200% stays sharp and laid out | manual | ☐ |

@@ -1,8 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/titanium", "crates/titanium-story", "crates/chase", "crates/blackbird",
-  "crates/bo3", "crates/bb-core", "crates/bb-settings", "crates/winx", "crates/bb-services",
+  "crates/blackbird", "crates/bo3", "crates/bb-core", "crates/bb-settings", "crates/bb-services",
   "crates/bb-fsops", "crates/bb-updates", "crates/bb-workshop", "xtask",
 ]
 default-members = ["crates/blackbird"]
@@ -21,8 +20,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smol = "2"
 tracing = "0.1"
-titanium = { path = "crates/titanium" }
-chase = { path = "crates/chase" }
+# The design system, the harness and the Win32 helpers Blackbird shares with Apex live in titanium-kit. To work on
+# them alongside Blackbird, patch these to a local checkout from a .cargo/config.toml outside the repo (see
+# titanium-kit's README); bump `rev` when the kit's change is committed.
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "66689f646b0ee3fddcd4a5f354fde30ee6c07a22" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "66689f646b0ee3fddcd4a5f354fde30ee6c07a22" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "66689f646b0ee3fddcd4a5f354fde30ee6c07a22" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

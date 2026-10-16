@@ -1,4 +1,4 @@
-# Every main screen and dialog, one shot each, for xtask/golden.sh to compare with the accepted frames. Each shot
+# Every main screen and dialog, one shot each, for `chase golden` to compare with the accepted frames. Each shot
 # follows an expect that proves the state was reached, and the pointer rests on the status bar so no hover or
 # tooltip depends on timing.
 

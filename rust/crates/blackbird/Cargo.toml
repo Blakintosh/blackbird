@@ -17,7 +17,7 @@ bb-services = { path = "../bb-services" }
 bb-fsops = { path = "../bb-fsops" }
 bb-settings = { path = "../bb-settings" }
 bb-updates = { path = "../bb-updates" }
-winx = { path = "../winx" }
+winx.workspace = true
 smol.workspace = true
 serde_json.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

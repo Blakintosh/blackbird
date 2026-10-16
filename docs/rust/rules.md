@@ -74,7 +74,7 @@ Gotchas that shape the setup:
 | UI app (strictest) | `rust/clippy.toml` | `blackbird` | Every GPUI element constructor, colour and length function, and `Styled`/`StyledExt` method. `std::fs`, `std::process`, `std::net`, `std::thread::sleep`. `Instant::now` (use the `Clock` service). |
 | Core (pure) | `crates/bb-core/clippy.toml` | `bb-core` | `std::fs`, `std::process`, `std::net`, `std::thread`, `std::env`, `SystemTime::now`, `Instant::now` |
 | Platform | `crates/{bb-services,winx,bo3,updater}/clippy.toml` | effects crates | `std::thread::sleep` (use timers/waits), blocking HTTP outside `spawn_blocking` |
-| Design system | `crates/titanium/clippy.toml` | `titanium`, `titanium-story`, `chase` | Base only. GPUI styling is allowed here; this is where it belongs. |
+| Design system | titanium-kit's crates | `titanium`, `titanium-story`, `chase`, `winx` | Linted in titanium-kit, which Blackbird depends on. |
 
 The base set, everywhere:
 - `unwrap_used`, `expect_used` (allowed in tests)

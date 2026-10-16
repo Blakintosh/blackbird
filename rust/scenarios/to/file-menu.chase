@@ -1,4 +1,4 @@
-# To the File menu, open. For xtask/hot.sh: `hot.sh scenarios/to/file-menu.chase`.
+# To the File menu, open. For `chase hot scenarios/to/file-menu.chase`.
 click role:button "File"
 expect "New map or mod…"
 wait 300

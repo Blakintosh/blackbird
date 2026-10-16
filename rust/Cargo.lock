@@ -978,6 +978,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66689f646b0ee3fddcd4a5f354fde30ee6c07a22#66689f646b0ee3fddcd4a5f354fde30ee6c07a22"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -985,6 +986,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smol",
+ "toml 0.8.23",
  "winx",
 ]
 
@@ -6974,21 +6976,12 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66689f646b0ee3fddcd4a5f354fde30ee6c07a22#66689f646b0ee3fddcd4a5f354fde30ee6c07a22"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "titanium-story"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chase",
- "gpui-kit",
- "titanium",
 ]
 
 [[package]]
@@ -8586,6 +8579,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=66689f646b0ee3fddcd4a5f354fde30ee6c07a22#66689f646b0ee3fddcd4a5f354fde30ee6c07a22"
 dependencies = [
  "windows 0.62.2",
 ]
@@ -8723,7 +8717,6 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "serde_json",
 ]
 
 [[package]]

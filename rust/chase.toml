@@ -1,0 +1,31 @@
+# How Chase (from titanium-kit) builds, starts and resets Blackbird. Then, from rust/:
+#   cargo build -p blackbird -p chase --features blackbird/chase
+#   target/debug/chase check        every scenario in scenarios/, each in a fresh app on fresh fake data
+#   target/debug/chase golden       scenarios/golden/screens.chase in four themes against rust/.golden/
+#   target/debug/chase hot scenarios/to/file-menu.chase [--watch]
+
+[app]
+exe = "modlauncher"
+build = ["cargo", "build", "-q", "-p", "blackbird", "-p", "chase", "--features", "blackbird/chase"]
+
+# A fake Black Ops III install and a data folder pointing at it; a fresh copy for every run.
+[data]
+env = "BLACKBIRD_DATA_DIR"
+fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "xtask/fake-bo3/make.ps1", "-Data", "{dir}"]
+
+[env]
+BLACKBIRD_MICA = "0"
+BLACKBIRD_FAKE_STEAM = "1"
+
+# The Dragon progress pipe's name is in the log; a per-checkout tag keeps it the same run to run.
+[stable]
+env = "BLACKBIRD_STABLE_PIPE"
+
+# Screenshots and `hot` open the window at one size, whatever the defaults.
+[window]
+file = "settings.json"
+values = { WindowX = 40.0, WindowY = 40.0, WindowWidth = 1536.0, WindowHeight = 1095.0, WindowMaximized = false }
+
+[golden]
+scenario = "scenarios/golden/screens.chase"
+themes = ["graphite", "slate", "midnight", "light"]

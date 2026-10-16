@@ -7,8 +7,8 @@ gates, and the workspace layout. The companion documents go deeper:
 | Doc | Covers |
 |---|---|
 | [architecture.md](architecture.md) | Runtime architecture: entities, reducers and effects, concurrency, flows as state machines, fault tolerance |
-| [titanium.md](titanium.md) | Design system: identity, tokens, component model and catalogue |
-| [chase.md](chase.md) | Agent harness for developing and testing: probe, CLI, stories, tiers |
+| titanium-kit `docs/titanium.md` | Design system: identity, tokens, component model and catalogue (moved to [titanium-kit](https://github.com/Blakintosh/titanium-kit), shared with Apex) |
+| titanium-kit `docs/chase.md` | Agent harness for developing and testing: probe, CLI, scenarios, runner (moved to titanium-kit); Blackbird keeps `rust/chase.toml` and `rust/scenarios/` |
 | [rules.md](rules.md) | Static rules and lints: types, clippy, cargo-deny, `xtask lint`, tests as rules |
 | [parity.md](parity.md) | The parity checklist with IDs. The port is done when every row is green. |
 | [config/](config/) | Drop-in `clippy.toml`, `deny.toml`, workspace lints, `budgets.toml`, token sample |
@@ -124,7 +124,7 @@ Each phase has an exit gate. Nothing starts until the gate before it is met.
 
 ### Phase 2: Shell and the main loop (about 2–3 weeks)
 
-The main window in the familiar layout, as [titanium.md](titanium.md) and the mockups show it: title bar, toolbar,
+The main window in the familiar layout, as titanium-kit's `docs/titanium.md` and the mockups show it: title bar, toolbar,
 project tree, steps column with Run and the Build split, log view, status bar, empty states, First Run, command
 palette. **Gate:** you dogfood the Rust build for
 a week of real map work, and every budget in `budgets.toml` passes `chase perf` on a real install.
