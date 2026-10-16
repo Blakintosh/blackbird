@@ -155,7 +155,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-LOG-04 | Error and warning chips toggle filters | `Views/ColoredLogView` | T2 | ☐ |
 | BB-LOG-05 | Find: 150 ms debounce, "N of M lines". Esc resets find and filters. Ctrl+F only focuses. | same | T2 | ☐ |
 | BB-LOG-06 | Follows the tail only while scrolled to the bottom | same | T2 | ☐ |
-| BB-LOG-07 | Copy log, errors or warnings; Export (save picker); Clear (confirm, deletes the file and the stored result) | same | T2 | ☐ |
+| BB-LOG-07 | Copy log, errors or warnings; Export (save picker); Clear (confirm, deletes the file and the stored result) | same | T2 | ◐ |
 | BB-LOG-08 | Per-project saved log loads off the UI thread; switching shows it within 50 ms | `MWVM` | perf | ☐ |
 
 ## Game
@@ -181,23 +181,23 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-OPS-04 | Rename: token replacement in text-like files and names (case-only via a temp name), moves `map_source\<pfx>\<n>.map` after a conflict check, keeps Workshop identity, updates profiles, reports partial renames | `MWVM` ~2152–2660 | T1 golden | ◐ |
 | BB-OPS-05 | Duplicate: skips `.xpak`, `.log`, the profiles file and `workshop_media`; resets Workshop identity | same | T1 golden | ◐ |
 | BB-OPS-06 | Delete and Clean XPaks → Recycle Bin, no confirmation. A declined permanent-delete warning = nothing deleted. | `RecycleBin` | T5 | ◐ |
-| BB-OPS-07 | Analyze: zone includes, script/asset refs, `#using`, map source, generated XPaks, duplicate GDT assets (legacy and JSON); clean identical later duplicates via the Recycle Bin, keeping line endings; open in VS Code `--goto` | `Services/ProjectAnalysisService.cs` | T1 golden + T3 | ☐ |
-| BB-OPS-08 | Export2Rust: modeless, single instance, job queue, drag-drop, stop | `Views/Export2Rust*` | T2 + T3 | ☐ |
+| BB-OPS-07 | Analyze: zone includes, script/asset refs, `#using`, map source, generated XPaks, duplicate GDT assets (legacy and JSON); clean identical later duplicates via the Recycle Bin, keeping line endings; open in VS Code `--goto` | `Services/ProjectAnalysisService.cs` | T1 golden + T3 | ◐ |
+| BB-OPS-08 | Export2Rust: modeless, single instance, job queue, drag-drop, stop | `Views/Export2Rust*` | T2 + T3 | ◐ |
 | BB-OPS-09 | One text-extension list and one safe-filename function (the C# code has two of each) | `TemplateService`, `MWVM` | T1 | ☐ |
 
 ## Workshop
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-WS-01 | Steam starts lazily as app 455130 from `bin\steam\steam_api64.dll` | `Services/SteamWorkshopService.cs` | T5 | ☐ |
-| BB-WS-02 | Create item keyed by `projectKey\|profileId`, survives a timeout, and a retry reuses the item | same | T1 (FakeSteam) | ☐ |
-| BB-WS-03 | Update sets all fields, replaces only image previews (keeps videos), 30-minute timeout, progress by stage | same | T1 + T5 | ☐ |
-| BB-WS-04 | Pull from Workshop: images over HTTP, no overwrite, identical files reused. Sync diff when the dialog opens. | `MainWindow.axaml.cs` 1839–2730 | T1 + T3 | ☐ |
-| BB-WS-05 | Profiles ("Workshop versions") in `workshop.profiles.json` + `workshop_media` beside `zone`; legacy copies in `zone` migrated | `Services/WorkshopFiles.cs` | T1 golden | ☐ |
-| BB-WS-06 | `PrepareZoneForUpload` moves Blackbird's files out of `zone`. Corrupt JSON blocks every write. | same | T1 | ☐ |
-| BB-WS-07 | Preflight: Setup, Steam, Workshop files, Publish folder, Published output, Prepare for publish, Ship language, XPak cleanup, Thumbnail, Title, Description, Changelog (UTF-8 byte limits), Gallery, Map zone source, Map source, SZC, Mod zones, Selected zones | `Services/PublishPreflightBuilder.cs` | T1 golden + T3 | ☐ |
-| BB-WS-08 | BBCode toolbar (Ctrl+B/I/U) with live preview | `Views/Publish*` | T2 + T3 | ☐ |
-| BB-WS-09 | Closing during an upload asks first | `MainWindow.axaml.cs` | T2 | ☐ |
+| BB-WS-01 | Steam starts lazily as app 455130 from `bin\steam\steam_api64.dll` | `Services/SteamWorkshopService.cs` | T5 | ◐ |
+| BB-WS-02 | Create item keyed by `projectKey\|profileId`, survives a timeout, and a retry reuses the item | same | T1 (FakeSteam) | ◐ |
+| BB-WS-03 | Update sets all fields, replaces only image previews (keeps videos), 30-minute timeout, progress by stage | same | T1 + T5 | ◐ |
+| BB-WS-04 | Pull from Workshop: images over HTTP, no overwrite, identical files reused. Sync diff when the dialog opens. | `MainWindow.axaml.cs` 1839–2730 | T1 + T3 | ◐ |
+| BB-WS-05 | Profiles ("Workshop versions") in `workshop.profiles.json` + `workshop_media` beside `zone`; legacy copies in `zone` migrated | `Services/WorkshopFiles.cs` | T1 golden | ◐ |
+| BB-WS-06 | `PrepareZoneForUpload` moves Blackbird's files out of `zone`. Corrupt JSON blocks every write. | same | T1 | ◐ |
+| BB-WS-07 | Preflight: Setup, Steam, Workshop files, Publish folder, Published output, Prepare for publish, Ship language, XPak cleanup, Thumbnail, Title, Description, Changelog (UTF-8 byte limits), Gallery, Map zone source, Map source, SZC, Mod zones, Selected zones | `Services/PublishPreflightBuilder.cs` | T1 golden + T3 | ◐ |
+| BB-WS-08 | BBCode toolbar (Ctrl+B/I/U) with live preview | `Views/Publish*` | T2 + T3 | ◐ |
+| BB-WS-09 | Closing during an upload asks first | `MainWindow.axaml.cs` | T2 | ◐ |
 
 ## Updater, tools, shortcuts, palette
 

@@ -10,16 +10,20 @@ pub mod dialog;
 pub mod field;
 pub mod icon;
 pub mod list;
+pub mod lists;
 pub mod logview;
+pub mod media;
 pub mod menu;
 pub mod message;
 pub mod palette;
 pub mod primitives;
 pub mod shell;
 pub mod stories_controls;
+pub mod stories_lists;
 pub mod story;
 pub mod table;
 pub mod theme;
+pub mod tool_window;
 pub mod tokens;
 pub mod tree;
 
@@ -48,8 +52,9 @@ pub mod actions {
 
 /// Opening dialogs and the palette over a window.
 pub mod overlay {
-    pub use crate::dialog::{close as close_dialog, open as open_dialog};
+    pub use crate::dialog::{close as close_dialog, confirm, message, open as open_dialog};
     pub use crate::palette::open as open_palette;
+    pub use crate::tool_window::open_tool_window;
 }
 
 pub mod prelude {
@@ -57,13 +62,16 @@ pub mod prelude {
     pub use crate::checklist::{CheckStatus, ChecklistRow, StatusGlyph};
     pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
-    pub use crate::field::{SearchField, TextArea, TextAreaInput, TextField, TextInput, TextInputEvent, text_area, text_input};
+    pub use crate::lists::{Banner, CheckRow, Glyph, ListRow, RowHeight, VirtualRows};
+    pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_save_path, text_area};
+    pub use crate::tool_window::ToolShell;
+    pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
     pub use crate::list::{ListHeight, VirtualList};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
-    pub use crate::primitives::{Align, Justify, KeyScope, divider, hstack, key_scope, panel, spacer, text, vstack};
+    pub use crate::primitives::{Align, Justify, KeyScope, Stack, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, window_options};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};

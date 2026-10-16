@@ -2,7 +2,7 @@
 //! Apps hold the state as `Entity<TextInput>` and subscribe to `TextInputEvent`.
 
 use gpui_kit::component::input::{Input, Textarea};
-pub use gpui_kit::component::input::{InputEvent as TextInputEvent, InputState as TextInput, TextareaState as TextAreaInput};
+pub use gpui_kit::component::input::{InputEvent as TextInputEvent, InputState as TextInput};
 use gpui_kit::{App, Entity, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px};
 
 use crate::controls::Kbd;
@@ -49,47 +49,6 @@ impl RenderOnce for TextField {
             input = input.font_family(crate::tokens::Text::Mono.family());
         }
         input
-    }
-}
-
-/// Creates a multi-line text state `rows` lines tall.
-pub fn text_area(
-    placeholder: impl Into<SharedString>,
-    rows: usize,
-    window: &mut Window,
-    cx: &mut gpui_kit::Context<TextAreaInput>,
-) -> TextAreaInput {
-    TextAreaInput::new(window, cx).rows(rows).placeholder(placeholder)
-}
-
-/// A multi-line text field: Enter adds a line, so it never submits its dialog.
-///
-/// # Use when
-/// Free prose in a form (notes, descriptions).
-/// # Don't use when
-/// A single value: use [`TextField`].
-/// # Example
-/// `TextArea::new(&notes)` over `cx.new(|cx| text_area("Notes", 4, window, cx))`.
-#[derive(IntoElement)]
-pub struct TextArea {
-    state: Entity<TextAreaInput>,
-    locked: bool,
-}
-
-impl TextArea {
-    pub fn new(state: &Entity<TextAreaInput>) -> Self {
-        TextArea { state: state.clone(), locked: false }
-    }
-    /// Locks while the dialog's work runs.
-    pub fn locked(mut self, locked: bool) -> Self {
-        self.locked = locked;
-        self
-    }
-}
-
-impl RenderOnce for TextArea {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        Textarea::new(&self.state).disabled(self.locked)
     }
 }
 

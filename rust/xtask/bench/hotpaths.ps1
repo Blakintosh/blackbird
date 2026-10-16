@@ -71,7 +71,8 @@ for ($run = 1; $run -le $Runs; $run++) {
     $root = $null
     while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
         try {
-            if (-not $root) { $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) }
+            # A fresh root each poll: a cached one can keep the tree from before the list arrived.
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
             # Avalonia names list items by their text; GPUI/AccessKit by aria_label (the project key "map:<name>").
             $hit = Find-Named $root $Project
             if (-not $hit) { $hit = Find-Named $root ("map:" + $Project) }

@@ -197,7 +197,7 @@ impl BuildSession {
             }
             BuildEffect::Log { project, text } => self.append(&project, &text, cx),
             BuildEffect::ProbeDragon { key, exe, env } => {
-                let probe = cx.background_spawn(async move { bb_services::tools::probe_dragon(&exe, &env) });
+                let probe = cx.background_spawn(async move { bb_services::dragon_probe::probe_dragon(&exe, &env) });
                 self.tasks.push(cx.spawn(async move |this, cx| {
                     let probe = probe.await;
                     this.update(cx, |this, cx| this.dispatch(BuildEvent::DragonProbed { key, probe }, cx)).ok();

@@ -175,6 +175,8 @@ pub enum Width {
     StepsColumn,
     /// A row's trailing icon button (24 px hit area plus its gap), reserved even when the button is hidden.
     IconSlot,
+    /// 320: a side column in a tool window or the Publish dialog (Export2Rust output, Workshop images).
+    Aside,
 }
 
 impl Width {
@@ -189,6 +191,7 @@ impl Width {
             Width::Wide => 960.,
             Width::StepsColumn => 300.,
             Width::IconSlot => 28.,
+            Width::Aside => 320.,
         }
     }
 }

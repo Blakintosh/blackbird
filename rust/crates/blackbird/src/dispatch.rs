@@ -7,6 +7,7 @@ use bb_core::build::mode::Trigger;
 
 use crate::commands::Command;
 use crate::project_ops::ProjectOps;
+use crate::log_actions::LogExport;
 use crate::projects::InstallState;
 use crate::workbench::{BuildMode, Workbench};
 
@@ -26,14 +27,15 @@ impl Workbench {
         match command {
             RenameProject | DuplicateProject | DeleteProject | CleanXpaks => can_modify,
             ProjectPicker | Palette => false,
-            CopyLog | CopyLogErrors | CopyLogWarnings | ExportLog | ClearLog => has_log,
+            CopyLog | CopyLogErrors | CopyLogWarnings => has_log,
+            ExportLog | ClearLog => has_project,
             OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
             RunInMap => is_mod,
             CloseGame => self.session.read(cx).game.is_running(),
-            Apex | Export2Rust | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
+            Apex | OpenWorkshopPage | CopyWorkshopUrl | OpenScripts | OpenLui => false,
             SetupDoctor => true,
             NewMap | Components | AssetEditor | Radiant | GscodeLibrary | Bo3SourceExplorer | AddTool
-            | OpenLogs | OpenGameRoot | OpenToolsRoot | CheckUpdates => ready,
+            | OpenLogs | OpenGameRoot | OpenToolsRoot | CheckUpdates | Export2Rust => ready,
             _ => has_project,
         }
     }
@@ -92,15 +94,14 @@ impl Workbench {
                     cx.write_to_clipboard(ClipboardItem::new_string(p.path.to_string_lossy().into_owned()));
                 }
             }
-            CopyLog => cx.write_to_clipboard(ClipboardItem::new_string(self.log.read(cx).store.plain_text())),
-            CopyLogErrors => {
-                let text = self.log.read(cx).store.lines_where(bb_core::log::Severity::Errors);
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-            }
-            CopyLogWarnings => {
-                let text = self.log.read(cx).store.lines_where(bb_core::log::Severity::Warnings);
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-            }
+            CopyLog => self.copy_log(LogExport::Full, cx),
+            CopyLogErrors => self.copy_log(LogExport::Errors, cx),
+            CopyLogWarnings => self.copy_log(LogExport::Warnings, cx),
+            ExportLog => self.export_log(LogExport::Full, window, cx),
+            ClearLog => self.confirm_clear_log(window, cx),
+            AnalyzeProject => self.open_analysis(cx),
+            Export2Rust => self.open_export2rust(cx),
+            Publish => self.open_publish(window, cx),
             OpenFolder => {
                 if let Some(p) = active {
                     cx.open_with_system(&p.path);

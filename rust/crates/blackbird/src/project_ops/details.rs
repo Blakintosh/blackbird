@@ -66,7 +66,7 @@ pub(crate) struct InfoForm {
     header: String,
     display: Entity<TextInput>,
     category: Entity<TextInput>,
-    notes: Entity<TextAreaInput>,
+    notes: Entity<TextAreaState>,
     summary: String,
     versions: Vec<Version>,
     suggestions: Vec<String>,
@@ -92,7 +92,7 @@ fn open(
         let category = form::input_with(settings_edits::default_category(target.kind), &category, window, cx);
         let notes_text = SharedString::from(ps.notes.trim().to_string());
         let notes = cx.new(|cx| {
-            text_area("Reminders, publish to-dos, where you left off", 4, window, cx).default_value(notes_text)
+            text_area("Reminders, publish to-dos, where you left off", window, cx).default_value(notes_text)
         });
         InfoForm {
             ops,
@@ -187,7 +187,7 @@ impl InfoForm {
             .child(names)
             .child(Field::new("Folder", folder))
             .child(Field::new("Workshop", self.workshop()))
-            .child(Field::new("Notes", TextArea::new(&self.notes).locked(busy)));
+            .child(Field::new("Notes", TextArea::new(&self.notes, AreaHeight::Short).locked(busy)));
 
         let (save, restore) = (this.clone(), this.clone());
         let kind = if self.target.kind == ProjectKind::Map { "Map" } else { "Mod" };

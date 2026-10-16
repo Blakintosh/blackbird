@@ -83,6 +83,8 @@ pub struct Workbench {
     pub(crate) first_run_offered: bool,
     _subscriptions: Vec<Subscription>,
     debounce: Option<Task<()>>,
+    /// Export log…'s picker and write (BB-LOG-07).
+    pub(crate) log_task: Option<Task<()>>,
 }
 
 impl Workbench {
@@ -152,6 +154,7 @@ impl Workbench {
             first_run_offered: false,
             _subscriptions: subscriptions,
             debounce: None,
+            log_task: None,
         }
     }
 
@@ -272,12 +275,7 @@ impl Render for Workbench {
         let content = panel(Surface::Base)
             .fill()
             .child(crate::chrome::title_bar(file_menu, tools_menu))
-            .child(crate::chrome::toolbar({
-                let this = cx.entity().downgrade();
-                move |command, window, cx| {
-                    this.update(cx, |b, cx| b.run_command(command, window, cx)).ok();
-                }
-            }))
+            .child(crate::chrome::toolbar(&cx.entity()))
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
             .child(crate::chrome::status_bar(&self.log, &self.session, self.status.clone(), cx));
         let this = cx.entity();
@@ -400,7 +398,14 @@ impl Workbench {
                     .children(summary.matches.map(|m| text(Text::Caption, m).fg(Fg::Subtle)))
                     .child(spacer())
                     .child(SearchField::new(&self.find_input).shortcut("Ctrl F").width(Width::FieldMedium))
-                    .child(Button::new("save-log", "Save log…").kind(ButtonKind::Ghost).size(ControlSize::Compact)),
+                    .child({
+                        let this = cx.entity();
+                        Button::new("save-log", "Save log…")
+                            .kind(ButtonKind::Ghost)
+                            .size(ControlSize::Compact)
+                            .on_click(move |_, window, cx| this.update(cx, |b, cx| b.run_command(Command::ExportLog, window, cx)))
+                    })
+                    .child(self.log_menu(cx.entity(), cx)),
             )
             .child(LogView::new("log", &self.log, &self.log.read(cx).scroll))
     }

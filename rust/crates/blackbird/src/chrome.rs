@@ -3,7 +3,9 @@
 use titanium::prelude::*;
 
 use crate::build_session::{BuildSession, GameState};
+use crate::commands::Command;
 use crate::log_model::LogModel;
+use crate::workbench::Workbench;
 
 pub fn title_bar(file: Vec<MenuEntry>, tools: Vec<MenuEntry>) -> impl IntoElement {
     let menu = |id: &'static str, label: &'static str, entries: Vec<MenuEntry>| {
@@ -16,22 +18,24 @@ pub fn title_bar(file: Vec<MenuEntry>, tools: Vec<MenuEntry>) -> impl IntoElemen
         .left(menu("menu-help", "Help", Vec::new()))
 }
 
-/// `run` runs a toolbar button's command.
-pub fn toolbar(run: impl Fn(crate::commands::Command, &mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn toolbar(bench: &Entity<Workbench>) -> impl IntoElement {
     let tool = |id: &'static str, label: &'static str, icon: Icon| {
         Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).into_any_element()
     };
-    let new_item = Button::new("new", "New…")
-        .kind(ButtonKind::Ghost)
-        .icon(Icon::Plus)
-        .on_click(move |_, window, cx| run(crate::commands::Command::NewMap, window, cx))
-        .into_any_element();
+    let command = |id: &'static str, label: &'static str, icon: Icon, command: Command| {
+        let bench = bench.clone();
+        Button::new(id, label)
+            .kind(ButtonKind::Ghost)
+            .icon(icon)
+            .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.run_command(command, window, cx)))
+            .into_any_element()
+    };
     Toolbar::new()
-        .group(vec![new_item, tool("publish", "Publish…", Icon::Upload)])
+        .group(vec![command("new", "New…", Icon::Plus, Command::NewMap), command("publish", "Publish…", Icon::Upload, Command::Publish)])
         .group(vec![
             tool("asset-editor", "Asset Editor", Icon::Folder),
             tool("radiant", "Radiant", Icon::Sun),
-            tool("export2rust", "Export2Rust", Icon::Link),
+            command("export2rust", "Export2Rust", Icon::Link, Command::Export2Rust),
             IconButton::new("pin-tool", Icon::Plus, "Pin a program").into_any_element(),
         ])
 }

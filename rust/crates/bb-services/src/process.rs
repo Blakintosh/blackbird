@@ -117,6 +117,26 @@ pub fn spawn(spec: &Spec, sink: impl OutputSink) -> Result<Running, String> {
     Ok(Running { job, pid })
 }
 
+/// Starts a program the user works in (VS Code), outside any job object: closing Blackbird leaves it open. Its
+/// output isn't read. Returns once it has started.
+pub fn start_detached(spec: &Spec) -> Result<(), String> {
+    let mut command = Command::new(&spec.program);
+    command.args(&spec.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(cwd) = &spec.cwd {
+        command.current_dir(cwd);
+    }
+    for (k, v) in &spec.env {
+        command.env(OsString::from(k), OsString::from(v));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.spawn().map(drop).map_err(|e| format!("couldn't start {}: {e}", spec.program.display()))
+}
+
 fn spawn_reader(mut pipe: impl Read + Send + 'static, tx: Sender<Option<String>>) {
     std::thread::Builder::new()
         .name("process-reader".into())

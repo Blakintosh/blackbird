@@ -1,92 +1,102 @@
-//! Short tool runs whose output is read whole: Dragon's `-capabilities` and its usage text (BB-DRAG-05,
-//! BB-BUILD-10). Ported from `DragonLinker.Run`/`Probe`/`SupportsAsync`. Blocking: call from a background task.
+//! Files and programs the tool windows need: VS Code for Analyze's Open (BB-OPS-07), and the existence and size
+//! checks Export2Rust makes when files are queued and run (BB-OPS-08). Blocking: call from background tasks.
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::path::{Path, PathBuf};
 
-use bb_core::build::dragon::{self, OVERRIDE_VARIABLE};
-use bb_core::build::run::DragonProbe;
-use bb_core::build::text::Stamp;
-use chrono::{DateTime, Datelike, Local, Timelike};
+use crate::process::{Spec, start_detached};
 
-use crate::process::{self, Output, Spec};
+/// `code.cmd`: on PATH, else the per-user and machine-wide installs.
+pub fn find_vscode() -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).map(|dir| dir.join("code.cmd")).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join("Programs").join("Microsoft VS Code").join("bin").join("code.cmd"));
+    let machine =
+        std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join("Microsoft VS Code").join("bin").join("code.cmd"));
+    on_path.into_iter().chain(local).chain(machine).find(|p| p.is_file())
+}
 
-/// How long a capture may run before its tree is killed and it counts as no output.
-pub const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Opens `file` in VS Code, at `line` when it's above 0 (`--goto file:line`). `Err` when the file is missing, or
+/// VS Code isn't installed or wouldn't start; the caller then opens it with the system.
+pub fn open_in_vscode(file: &Path, line: usize) -> Result<(), String> {
+    if !file.is_file() {
+        return Err(format!("{} doesn't exist", file.display()));
+    }
+    let code = find_vscode().ok_or_else(|| "VS Code wasn't found".to_string())?;
+    // code.cmd is a batch file: cmd /c runs it, as the shell would.
+    let mut args = vec!["/c".to_string(), code.display().to_string()];
+    if line > 0 {
+        args.extend(["--goto".to_string(), format!("{}:{line}", file.display())]);
+    } else {
+        args.push(file.display().to_string());
+    }
+    start_detached(&Spec { program: PathBuf::from("cmd.exe"), args, ..Spec::default() })
+}
 
-/// Runs `exe args` with `env` on top of Blackbird's, and returns its output, or "" when it couldn't start or ran
-/// past `timeout`.
-pub fn capture(exe: &str, args: &[&str], env: &[(String, String)], timeout: Duration) -> String {
-    let spec = Spec {
-        program: exe.into(),
-        args: args.iter().map(|a| (*a).to_string()).collect(),
-        cwd: None,
-        env: env.iter().cloned().collect(),
-    };
-    let (tx, rx) = mpsc::channel();
-    let Ok(running) = process::spawn(&spec, tx) else { return String::new() };
-    let deadline = Instant::now() + timeout;
-    let mut text = String::new();
-    loop {
-        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(Output::Text(t)) => text.push_str(&t),
-            Ok(Output::Exited { .. }) => return text,
-            Ok(Output::Failed(_)) | Err(_) => {
-                running.kill();
-                return String::new();
-            }
+/// What Analyze's Open falls back to: the file when it exists, else its folder when that does.
+pub fn open_target(file: &Path) -> Option<PathBuf> {
+    if file.exists() {
+        return Some(file.to_path_buf());
+    }
+    file.parent().filter(|p| p.is_dir()).map(Path::to_path_buf)
+}
+
+/// The paths that are files, made absolute and without duplicates (ignoring case), with their sizes.
+pub fn existing_files(paths: &[PathBuf]) -> Vec<(PathBuf, Option<u64>)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for path in paths {
+        if path.as_os_str().is_empty() {
+            continue;
         }
+        let full = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+        let Ok(meta) = std::fs::metadata(&full) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let key = full.to_string_lossy().to_lowercase();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push((full, Some(meta.len())));
     }
+    out
 }
 
-type Key = (String, u64, SystemTime);
-
-fn exe_key(exe: &str) -> Option<Key> {
-    let meta = std::fs::metadata(exe).ok()?;
-    Some((exe.to_lowercase(), meta.len(), meta.modified().ok()?))
+/// Whether each path is still a file.
+pub fn files_exist(paths: &[PathBuf]) -> Vec<bool> {
+    paths.iter().map(|p| p.is_file()).collect()
 }
 
-fn cache() -> &'static Mutex<HashMap<Key, DragonProbe>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, DragonProbe>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+/// Whether one path is a file.
+pub fn is_file(path: &Path) -> bool {
+    path.is_file()
 }
 
-/// What the reducer's `ProbeDragon` asks for: capabilities, the exe's local write time, whether it's the
-/// `BLACKBIRD_DRAGON` build and whether its usage lists `-progress`. Cached per exe build (size and write time).
-pub fn probe_dragon(exe: &str, env: &[(String, String)]) -> DragonProbe {
-    let override_var = std::env::var(OVERRIDE_VARIABLE).ok();
-    let dev_build = dragon::is_override(override_var.as_deref(), exe);
-    let key = exe_key(exe);
-    if let Some(key) = &key
-        && let Some(hit) = cache().lock().ok().and_then(|c| c.get(key).cloned())
-    {
-        return DragonProbe { dev_build, ..hit };
+/// Whether one path is a folder.
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
+/// The local time as a short clock ("3:41 PM"), for "Draft autosaved …".
+pub fn local_short_time() -> String {
+    chrono::Local::now().format("%-I:%M %p").to_string()
+}
+
+/// Measures how long a tool ran (Export2Rust's per-file durations). The UI crate has no clock of its own.
+#[derive(Clone, Copy, Debug)]
+pub struct Stopwatch(std::time::Instant);
+
+impl Stopwatch {
+    pub fn start() -> Self {
+        Stopwatch(std::time::Instant::now())
     }
-    let info = dragon::parse_capabilities(&capture(exe, &["-capabilities"], env, CAPTURE_TIMEOUT));
-    let usage = capture(exe, &[], env, CAPTURE_TIMEOUT);
-    let written = std::fs::metadata(exe).and_then(|m| m.modified()).ok().map(local_stamp);
-    let probe = DragonProbe { info, written, dev_build, supports_progress: dragon::supports_option(&usage, "-progress") };
-    if let Some(key) = key
-        && let Ok(mut c) = cache().lock()
-    {
-        c.insert(key, probe.clone());
+
+    pub fn elapsed(&self) -> std::time::Duration {
+        self.0.elapsed()
     }
-    probe
-}
-
-/// A time as the local clock reads it, to the minute.
-pub fn local_stamp(time: SystemTime) -> Stamp {
-    let t: DateTime<Local> = time.into();
-    #[allow(clippy::cast_possible_truncation)]
-    Stamp { year: t.year(), month: t.month() as u8, day: t.day() as u8, hour: t.hour() as u8, minute: t.minute() as u8 }
-}
-
-/// Whether `path` names an existing file.
-pub fn exists(path: &str) -> bool {
-    !path.is_empty() && Path::new(path).is_file()
 }
 
 #[cfg(test)]
@@ -94,21 +104,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capture_reads_output_and_a_missing_exe_is_empty() {
+    fn bb_ops_08_existing_files_dedupes_and_sizes() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("caps.json");
-        std::fs::write(&file, r#"Dragon {"version":"1.2","capabilities":["stock-carry",],}"#).unwrap();
-        let text = capture("cmd", &["/c", "type", &file.to_string_lossy()], &[], CAPTURE_TIMEOUT);
-        let info = dragon::parse_capabilities(&text).unwrap();
-        assert_eq!(info.version.as_deref(), Some("1.2"));
-        assert!(info.has_stock_carry());
-        assert_eq!(capture(r"J:\nope\dragon.exe", &[], &[], CAPTURE_TIMEOUT), "");
+        let a = dir.path().join("a.bin");
+        std::fs::write(&a, b"12345").unwrap();
+        let upper = PathBuf::from(a.to_string_lossy().to_uppercase());
+        let found = existing_files(&[a.clone(), upper, dir.path().join("missing"), dir.path().to_path_buf()]);
+        assert_eq!(found, vec![(a.clone(), Some(5))]);
+        assert_eq!(files_exist(&[a, dir.path().join("x")]), vec![true, false]);
     }
 
     #[test]
-    fn capture_gives_up_after_the_timeout() {
-        let started = Instant::now();
-        assert_eq!(capture("cmd", &["/c", "ping -n 30 127.0.0.1 >nul"], &[], Duration::from_millis(300)), "");
-        assert!(started.elapsed() < Duration::from_secs(5));
+    fn bb_ops_07_open_target_falls_back_to_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(open_target(&dir.path().join("gone.gdt")), Some(dir.path().to_path_buf()));
+        assert_eq!(open_target(Path::new("Z:\\nope\\gone.gdt")), None);
     }
 }

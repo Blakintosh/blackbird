@@ -6,6 +6,7 @@
 
 pub mod gdt;
 pub mod parse;
+pub mod report;
 
 mod cleanup;
 mod issue;

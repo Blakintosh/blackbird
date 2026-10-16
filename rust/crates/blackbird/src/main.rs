@@ -1,5 +1,6 @@
 //! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/plan.md and architecture.md.
 
+mod analysis;
 mod appearance;
 mod build_session;
 mod builds;
@@ -8,9 +9,11 @@ mod commands;
 mod dispatch;
 mod dvars_dialog;
 mod empty_states;
+mod export2rust;
 mod first_run;
 mod keys;
 mod launch_config;
+mod log_actions;
 mod log_model;
 mod menus;
 mod palette;
@@ -19,10 +22,13 @@ mod presets;
 mod project_filter;
 mod project_ops;
 mod projects;
+mod publish;
 mod settings_model;
 mod setup_doctor;
 mod steps;
+mod tool_windows;
 mod workbench;
+mod workshop;
 
 use titanium::prelude::*;
 

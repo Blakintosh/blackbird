@@ -13,6 +13,7 @@
 pub mod bbcode;
 pub mod files;
 pub mod flow;
+pub mod form;
 pub mod model;
 pub mod preflight;
 pub mod published;
