@@ -51,7 +51,8 @@ pub struct Projects {
 
 #[derive(Clone, Debug)]
 enum Row {
-    Header(ProjectKind),
+    /// A group: the category, "Maps" and "Mods" by default (BB-PROJ-06).
+    Header(String),
     Item(usize),
     Zone(usize, usize),
 }
@@ -347,8 +348,10 @@ impl Projects {
         }
         let q = self.filter.to_lowercase();
         let ps = settings.project(project.key().as_str());
-        // Name, display name, category and notes (BB-PROJ-07).
+        // Name, display name, category, published label and notes (BB-PROJ-07).
+        let published = if self.published.contains(&project.key()) { "published" } else { "unpublished" };
         project.name.to_lowercase().contains(&q)
+            || published.contains(&q)
             || ps.is_some_and(|p| {
                 p.display_name.to_lowercase().contains(&q)
                     || p.category.to_lowercase().contains(&q)
@@ -360,17 +363,41 @@ impl Projects {
         self.settings.read(cx).snapshot.collapsed_project_groups.iter().any(|g| g == group)
     }
 
-    /// Maps then Mods; favourites first, then display name; searching expands folded groups (BB-PROJ-06).
+    /// A project's group: its category, else Maps or Mods.
+    fn group_of(&self, project: &Project, settings: &bb_settings::Settings) -> String {
+        let category = settings.project(project.key().as_str()).map(|s| s.category.trim().to_string()).unwrap_or_default();
+        if !category.is_empty() {
+            category
+        } else if project.kind == ProjectKind::Map {
+            GROUP_MAPS.to_string()
+        } else {
+            GROUP_MODS.to_string()
+        }
+    }
+
+    /// Groups as C# `RebuildProjectList` orders them: Maps, Mods, then the rest A–Z; a search unfolds them.
     fn rebuild_rows(&mut self, cx: &App) {
         let searching = !self.filter.is_empty();
         let settings = self.settings.read(cx).snapshot.clone();
-        let mut rows = Vec::new();
-        for (kind, group) in [(ProjectKind::Map, GROUP_MAPS), (ProjectKind::Mod, GROUP_MODS)] {
-            let mut members: Vec<usize> =
-                (0..self.projects.len()).filter(|&i| self.projects[i].kind == kind && self.matches(&self.projects[i], cx)).collect();
-            if members.is_empty() {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for i in 0..self.projects.len() {
+            if !self.matches(&self.projects[i], cx) {
                 continue;
             }
+            let group = self.group_of(&self.projects[i], &settings);
+            match groups.iter_mut().find(|(g, _)| g.eq_ignore_ascii_case(&group)) {
+                Some((_, members)) => members.push(i),
+                None => groups.push((group, vec![i])),
+            }
+        }
+        let rank = |g: &str| match g {
+            GROUP_MAPS => 0,
+            GROUP_MODS => 1,
+            _ => 2,
+        };
+        groups.sort_by(|(a, _), (b, _)| rank(a).cmp(&rank(b)).then_with(|| a.to_lowercase().cmp(&b.to_lowercase())));
+        let mut rows = Vec::new();
+        for (group, mut members) in groups {
             members.sort_by_key(|&i| {
                 let p = &self.projects[i];
                 let ps = settings.project(p.key().as_str());
@@ -380,13 +407,14 @@ impl Projects {
                 let shown = ps.map(|s| s.display_name.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| p.name.clone());
                 (recent, !favourite, shown.to_lowercase())
             });
-            rows.push(Row::Header(kind));
-            if self.is_collapsed(group, cx) && !searching {
+            let collapsed = self.is_collapsed(&group, cx) && !searching;
+            rows.push(Row::Header(group));
+            if collapsed {
                 continue;
             }
             for i in members {
                 rows.push(Row::Item(i));
-                if kind == ProjectKind::Mod {
+                if self.projects[i].kind == ProjectKind::Mod {
                     for z in 0..self.projects[i].zones.len() {
                         rows.push(Row::Zone(i, z));
                     }
@@ -396,11 +424,42 @@ impl Projects {
         self.rows = rows;
     }
 
+    /// Enter in the filter (BB-PROJ-07): an exact name or display name, then one that starts with the query, then
+    /// the first shown.
+    pub fn best_match(&self, query: &str, cx: &App) -> Option<String> {
+        let settings = &self.settings.read(cx).snapshot;
+        let query = query.trim().to_lowercase();
+        let items: Vec<&Project> = self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(&self.projects[*i]) } else { None }).collect();
+        let names = |p: &Project| {
+            let display = settings.project(p.key().as_str()).map(|s| s.display_name.to_lowercase()).unwrap_or_default();
+            (p.name.to_lowercase(), display)
+        };
+        let hit = if query.is_empty() {
+            items.first().copied()
+        } else {
+            items
+                .iter()
+                .copied()
+                .find(|p| {
+                    let (n, d) = names(p);
+                    n == query || d == query
+                })
+                .or_else(|| {
+                    items.iter().copied().find(|p| {
+                        let (n, d) = names(p);
+                        n.starts_with(&query) || (!d.is_empty() && d.starts_with(&query))
+                    })
+                })
+                .or_else(|| items.first().copied())
+        };
+        hit.map(|p| p.key().as_str().to_string())
+    }
+
     pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) {
         match event {
             TreeEvent::ToggleGroup { index } => {
-                if let Some(Row::Header(kind)) = self.rows.get(index) {
-                    let group = if *kind == ProjectKind::Map { GROUP_MAPS } else { GROUP_MODS };
+                if let Some(Row::Header(group)) = self.rows.get(index).cloned() {
+                    let group = group.as_str();
                     self.settings.update(cx, |s, cx| {
                         s.update(cx, |s| {
                             if let Some(pos) = s.collapsed_project_groups.iter().position(|g| g == group) {
@@ -522,12 +581,12 @@ impl TreeSource for Projects {
     fn row(&self, index: usize, cx: &App) -> Option<TreeRow> {
         let settings = &self.settings.read(cx).snapshot;
         Some(match self.rows.get(index)? {
-            Row::Header(kind) => {
-                let label = if *kind == ProjectKind::Map { GROUP_MAPS } else { GROUP_MODS };
+            Row::Header(group) => {
+                let count = self.rows[index + 1..].iter().take_while(|r| !matches!(r, Row::Header(_))).filter(|r| matches!(r, Row::Item(_))).count();
                 TreeRow::Header {
-                    label: label.into(),
-                    count: self.rows.iter().filter(|r| matches!(r, Row::Item(i) if self.projects[*i].kind == *kind)).count(),
-                    collapsed: self.filter.is_empty() && settings.collapsed_project_groups.iter().any(|g| g == label),
+                    label: group.clone().into(),
+                    count,
+                    collapsed: self.filter.is_empty() && settings.collapsed_project_groups.iter().any(|g| g == group),
                 }
             }
             Row::Item(i) => {

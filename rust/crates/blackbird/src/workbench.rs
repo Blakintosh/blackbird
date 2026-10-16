@@ -124,6 +124,17 @@ impl Workbench {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
             cx.subscribe(&filter_input, |this, input, event: &TextInputEvent, cx| {
+                // Enter opens the best match (BB-PROJ-07), filtering for what's typed now, not the last pause.
+                if matches!(event, TextInputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value().to_string();
+                    this.debounce = None;
+                    this.projects.update(cx, |p, cx| {
+                        p.set_filter(value.clone(), cx);
+                        if let Some(key) = p.best_match(&value, cx) {
+                            p.select_key(&key, cx);
+                        }
+                    });
+                }
                 if matches!(event, TextInputEvent::Change) {
                     let value = input.read(cx).value().to_string();
                     this.debounced(cx, move |this, cx| this.projects.update(cx, |p, cx| p.set_filter(value, cx)));
