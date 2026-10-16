@@ -1,0 +1,140 @@
+# Every main screen and dialog, one shot each, for xtask/golden.sh to compare with the accepted frames. Each shot
+# follows an expect that proves the state was reached, and the pointer rests on the status bar so no hover or
+# tooltip depends on timing.
+
+# A built map, so the log has output.
+click role:treeitem "map:zm_fake"
+click role:checkbox "Link"
+key ctrl-b
+timeout 20000
+expect role:status | value ~ Build succeeded
+timeout 3000
+hover role:status
+shot 01-main-map
+
+click role:treeitem "mod:fake_mod"
+expect role:treeitem "mod:fake_mod" | selected
+hover role:status
+shot 02-main-mod
+
+key ctrl-a
+expect role:button "Build 2 projects"
+hover role:status
+shot 03-batch
+
+click #run-target
+expect "zm_fake with fake_mod"
+wait 300
+shot 04-run-target-menu
+key escape
+expect no "zm_fake with fake_mod"
+
+click role:treeitem "map:zm_fake"
+click #build-mode
+expect "Build & run (ignore errors)"
+wait 300
+shot 05-build-mode-menu
+key escape
+
+click #launch-config
+expect "Online through Steam"
+wait 300
+shot 06-launch-config-menu
+key escape
+
+click #preset
+expect "Save steps as build preset…"
+wait 300
+shot 07-preset-menu
+key escape
+
+click role:button "File"
+expect "New map or mod…"
+wait 300
+shot 08-file-menu
+key escape
+
+click role:button "Tools"
+expect "Open logs folder"
+wait 300
+shot 09-tools-menu
+key escape
+
+click role:button "Help"
+expect "About Blackbird"
+wait 300
+shot 10-help-menu
+key escape
+expect no "About Blackbird"
+
+hover role:status
+key ctrl-k
+expect role:dialog "Command palette"
+wait 400
+shot 11-palette
+key escape
+
+key ctrl-n
+expect role:dialog "New map or mod"
+wait 400
+shot 12-new
+key escape
+
+key ctrl-k
+type Project info
+key enter
+expect role:dialog "zm_fake"
+wait 400
+shot 13-project-info
+key escape
+
+key ctrl-k
+type Edit launch config
+key enter
+expect role:dialog "Launch config"
+wait 400
+shot 14-launch-config
+key escape
+
+click role:button "Setup Doctor"
+expect role:dialog "Setup Doctor"
+hover role:status
+wait 400
+shot 15-setup-doctor
+key escape
+
+key ctrl-k
+type Components
+key enter
+expect role:dialog "Components"
+wait 400
+shot 16-components
+key escape
+
+key ctrl-shift-u
+expect role:dialog "Publish to Workshop"
+wait 400
+shot 17-publish
+key escape
+
+set open first-run
+expect role:dialog "Find your Black Ops III install"
+wait 400
+shot 18-first-run
+key escape
+
+click role:treeitem "mod:fake_mod"
+click #run-map
+expect "Der Eisendrache"
+hover role:status
+wait 400
+shot 19-run-map-picker
+key escape
+
+click role:button "Help"
+click "About Blackbird"
+expect role:dialog "Blackbird"
+hover role:status
+wait 400
+shot 20-about
+key escape

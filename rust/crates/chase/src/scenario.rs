@@ -16,7 +16,8 @@
 //! ```
 //!
 //! Actions: `click`, `right`, `hover`, `key`, `type`, `scroll <px> [sel]`, `drag <dx> <dy> <sel|x,y>`,
-//! `set <key> <value>`, `wait [ms]`, `mark <sel>` (remembers bounds for `moved`), `timeout <ms>`.
+//! `set <key> <value>`, `wait [ms]`, `mark <sel>` (remembers bounds for `moved`), `timeout <ms>`, and
+//! `shot <name>` (the window, into `--shots <dir>`, for `chase diff`).
 //! Checks: `expect <sel>` (a visible match), `expect no <sel>`, and `expect <sel> | <clause>` where the clause is
 //! a state (`focused`, `selected`, `checked`, `expanded`, `disabled`), `value ~ <text>` (contains),
 //! `value ^= <text>` (starts with), `value = <text>`, or `moved <dx> <dy>` since its `mark` (within 1.5 px).
@@ -24,13 +25,14 @@
 //! hold or the timeout (3 s by default) runs out, so a scenario never sleeps for animations.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use chase::protocol::{Node, Request};
 
 /// Runs every file in order against the current session. Stops a file at its first failing step.
-pub fn run(files: &[String], send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<String> {
+pub fn run(files: &[String], shots: Option<&Path>, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<String> {
     if files.is_empty() {
         bail!("usage: chase run <scenario.chase>…");
     }
@@ -38,7 +40,7 @@ pub fn run(files: &[String], send: &dyn Fn(Request) -> anyhow::Result<String>) -
     let mut failed = 0;
     for file in files {
         let text = std::fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
-        match run_one(&text, send) {
+        match run_one(&text, shots, send) {
             Ok(steps) => report.push(format!("PASS {file} ({steps} steps)")),
             Err(error) => {
                 failed += 1;
@@ -54,7 +56,7 @@ pub fn run(files: &[String], send: &dyn Fn(Request) -> anyhow::Result<String>) -
     Ok(report.join("\n"))
 }
 
-fn run_one(text: &str, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<usize> {
+fn run_one(text: &str, shots: Option<&Path>, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyhow::Result<usize> {
     let mut marks: HashMap<String, [f32; 4]> = HashMap::new();
     let mut timeout = Duration::from_secs(3);
     let mut steps = 0;
@@ -64,7 +66,7 @@ fn run_one(text: &str, send: &dyn Fn(Request) -> anyhow::Result<String>) -> anyh
             continue;
         }
         steps += 1;
-        step(line, &mut marks, &mut timeout, send).map_err(|e| anyhow!("{}: {line}\n    {e:#}", n + 1))?;
+        step(line, &mut marks, &mut timeout, shots, send).map_err(|e| anyhow!("{}: {line}\n    {e:#}", n + 1))?;
     }
     Ok(steps)
 }
@@ -73,6 +75,7 @@ fn step(
     line: &str,
     marks: &mut HashMap<String, [f32; 4]>,
     timeout: &mut Duration,
+    shots: Option<&Path>,
     send: &dyn Fn(Request) -> anyhow::Result<String>,
 ) -> anyhow::Result<()> {
     let (verb, rest) = line.split_once(' ').map_or((line, ""), |(v, r)| (v, r.trim()));
@@ -118,6 +121,15 @@ fn step(
             Ok(())
         }
         "expect" => expect(rest, marks, *timeout, send),
+        "shot" => {
+            if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                bail!("shot <name>, letters, digits, - and _");
+            }
+            let dir = shots.map_or_else(|| PathBuf::from("target/chase/shots"), Path::to_path_buf);
+            let out = dir.join(format!("{rest}.png"));
+            send(Request::Shot { selector: None, out: out.to_string_lossy().into_owned() })?;
+            Ok(())
+        }
         _ => bail!("unknown step `{verb}`"),
     }
 }

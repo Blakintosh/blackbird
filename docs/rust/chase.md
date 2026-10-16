@@ -112,6 +112,33 @@ Titanium exposes what scenarios need, as real accessibility:
 - the status bar is a `Status` valued at its message;
 - dialogs are named by their title.
 
+### Screens: `xtask/golden.sh`
+
+`scenarios/golden/screens.chase` walks through the main screens and every dialog with a `shot <name>` after each,
+20 frames. `rust/xtask/golden.sh` runs it in Graphite, Slate, Midnight and Light (about a minute) and runs
+`chase diff` against the accepted frames:
+
+```
+CHANGED graphite-main-map.png: 1530 px in (12,1073 214×14) → target/chase/golden-diff\graphite-main-map.png
+SAME    graphite-run-target-menu.png is identical to graphite-batch.png: the steps between changed nothing
+80 frames: 0 match, 80 to look at
+```
+
+- **What counts as a change.** A pixel differs when a channel moves by more than 24, and a frame changed when more
+  than 80 pixels differ (a caret blink is about 30).
+- **Diff images.** Each changed frame gets one image in `target/chase/golden-diff/`: baseline, actual, and the
+  changed pixels in red. Only those need a look.
+- **No-op steps fail.** Two consecutive identical frames mean the steps between did nothing, as when the old sweep's
+  "update chip" frame silently matched the one before it.
+- **Accepting.** `golden.sh --accept` makes a run the accepted frames, and `--compare` re-checks the last run.
+- **Baselines are local.** They live in `rust/.golden/` (git-ignored), because fonts, scaling and ClearType make
+  frames machine-specific.
+- **Proven.** Two independent runs matched on all 80 frames. A deliberate 2 px padding change was caught in every
+  frame, at the status bar.
+- **Deterministic runs.** `BLACKBIRD_STABLE_PIPE=<tag>` gives the Dragon progress pipe (shown in the log) the same
+  name every run. The pointer rests on the status bar before shots, so no hover or tooltip timing leaks in. States
+  that move on their own (a build in progress) are checked by scenarios, not frames.
+
 Rules learned building it:
 - **Probes find each other beside the exe.** The probe and the CLI meet in `chase-sessions` next to their exe
   (`target/debug`, `target/perf/release`), so builds, worktrees and agents never pick up each other's session.

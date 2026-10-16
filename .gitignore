@@ -366,3 +366,6 @@ FodyWeavers.xsd
 # Headless screenshot harness output
 Blackbird.Shots/shots/
 /shots/
+
+# Accepted screenshots for rust/xtask/golden.sh: machine-specific (fonts, scaling), so local only.
+rust/.golden/

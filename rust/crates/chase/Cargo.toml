@@ -13,7 +13,7 @@ path = "src/main.rs"
 # The in-app probe without test-support: input, set, wait, perf. Measures the app as it ships.
 probe = ["dep:gpui-kit", "dep:smol"]
 # Adds tree, shot and selector clicks: GPUI's test-support (render_to_image) and GPUI Kit's observation registry.
-inspect = ["probe", "gpui-kit/test-support", "dep:image"]
+inspect = ["probe", "gpui-kit/test-support"]
 
 [dependencies]
 anyhow.workspace = true
@@ -21,7 +21,8 @@ serde.workspace = true
 serde_json.workspace = true
 gpui-kit = { workspace = true, optional = true }
 smol = { workspace = true, optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+# PNGs: the probe's shots, and `chase diff` in the CLI.
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [lints]
 workspace = true

@@ -19,6 +19,7 @@
 //! chase quit
 //! ```
 
+mod diff;
 mod scenario;
 
 use std::io::{BufRead, BufReader, Write};
@@ -100,8 +101,15 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         "pointer" => send(Request::Pointer),
         "query" => send(Request::Query { selector: first().ok_or_else(|| anyhow!("query what?"))? }),
         "quit" => send(Request::Quit),
-        "run" => scenario::run(&positional.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &send),
-        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|quit (see docs/rust/chase.md)".into()),
+        "run" => {
+            let shots = flag("--shots").map(|d| std::env::current_dir().map(|cwd| cwd.join(d))).transpose()?;
+            scenario::run(&positional.iter().map(|s| s.to_string()).collect::<Vec<_>>(), shots.as_deref(), &send)
+        }
+        "diff" => match positional.as_slice() {
+            [baseline, actual] => diff::run(baseline.as_ref(), actual.as_ref(), flag("--out").as_deref().map(std::path::Path::new)),
+            _ => bail!("usage: chase diff <baseline-dir> <actual-dir> [--out dir]"),
+        },
+        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf|pointer|query|run|diff|quit (see docs/rust/chase.md)".into()),
     }
 }
 
