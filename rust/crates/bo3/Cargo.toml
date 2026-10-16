@@ -1,0 +1,19 @@
+[package]
+name = "bo3"
+description = "Black Ops III install knowledge shared by Blackbird and Apex: detection, Steam libraries, languages, projects."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
