@@ -163,7 +163,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
 | BB-GAME-01 | Offline: `BlackOps3.exe [dvars] +set fs_game X [+devmap X] [run options]`, cwd = game folder | `MWVM.LaunchGameCommand` | T1 golden | ☑ |
-| BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s). C# polls; Rust waits on process creation. | `MWVM.TrackSteamLaunchAsync` | T1 | ◐ |
+| BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s), looking once a second as C# does. (Waiting on process creation instead would need WMI or ETW, a COM dependency or admin rights, to save under a second on a launch that takes 10–30 s.) | `MWVM.TrackSteamLaunchAsync` | T1 | ☑ |
 | BB-GAME-03 | Close kills the tree. Close pressed before Steam started the game kills it when it appears. | same | T1 | ☑ |
 | BB-GAME-04 | A mod's run map must exist: built-in, a `usermaps\<n>` folder, or `<game>\zone\<n>.ff` (see BB-RUNMAP-06). | `Models/RunMaps.cs` (f2f7e07) | T1 + T3 | ☑ |
 | BB-GAME-05 | Run options use quote-aware splitting | `MWVM` | T1 | ☑ |

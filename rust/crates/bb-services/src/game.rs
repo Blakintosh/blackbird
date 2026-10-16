@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn a_steam_wait_with_no_game_gives_up() {
+    fn bb_game_02_a_steam_wait_with_no_game_gives_up() {
         let found = wait_for_steam_game(SystemTime::now() + Duration::from_secs(3600), Duration::from_millis(50), || false);
         assert!(found.is_none());
     }
