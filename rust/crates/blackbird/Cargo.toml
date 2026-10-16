@@ -16,6 +16,8 @@ bb-core = { path = "../bb-core" }
 bb-services = { path = "../bb-services" }
 bb-fsops = { path = "../bb-fsops" }
 bb-settings = { path = "../bb-settings" }
+bb-updates = { path = "../bb-updates" }
+winx = { path = "../winx" }
 smol.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 bb-workshop = { path = "../bb-workshop" }

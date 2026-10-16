@@ -32,12 +32,26 @@ pub fn file(bench: &Entity<Workbench>, theme: &bb_settings::Theme) -> Vec<MenuEn
     ]
 }
 
-/// Tools: the converters and references, Setup Doctor and Components, and the folders.
-pub fn tools(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
+/// Tools: the converters and references, Link with Dragon, Setup Doctor and Components, and the folders.
+pub fn tools(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
+    let probe = this.tools.read(cx).probe.clone();
+    let export2rust = command(bench, Command::Export2Rust).disabled(
+        probe.as_ref().filter(|p| !p.export2rust).map(|_| "export2rust.exe isn't in the Mod Tools' bin folder."),
+    );
+    // On only when Dragon is there and the setting is on, so a missing linker never reads as on.
+    let missing = probe.as_ref().and_then(|p| p.dragon_missing.clone());
+    let use_dragon = this.settings.read(cx).snapshot.use_dragon;
+    let dragon = {
+        let bench = bench.clone();
+        MenuEntry::item("Link with Dragon", move |_, cx| bench.update(cx, |b, cx| b.toggle_dragon(cx)))
+            .checked(missing.is_none() && use_dragon)
+            .disabled(missing)
+    };
     vec![
-        command(bench, Command::Export2Rust),
+        export2rust,
         command(bench, Command::GscodeLibrary),
         command(bench, Command::Bo3SourceExplorer),
+        dragon,
         MenuEntry::Separator,
         command(bench, Command::SetupDoctor),
         command(bench, Command::Components),

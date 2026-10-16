@@ -11,6 +11,24 @@ enum Entry {
     Project(String),
     /// A theme or build preset (`menus::Extra`), by id.
     Extra(String),
+    /// A program pinned to the title bar (`tool:<exe>`), BB-TOOL-02.
+    Tool(std::path::PathBuf),
+}
+
+/// Pinned tools for the palette: (exe, name, detail, keywords), as the C# lists them at priority 35.
+fn pinned_tools(bench: &crate::workbench::Workbench, cx: &App) -> Vec<(std::path::PathBuf, String, String, String)> {
+    bench
+        .tools
+        .read(cx)
+        .pinned
+        .iter()
+        .map(|t| {
+            let exe = t.exe.to_string_lossy();
+            let detail = if t.arguments.trim().is_empty() { exe.to_string() } else { format!("{exe} {}", t.arguments) };
+            let keywords = format!("custom tool launch run open exe shortcut external {} {exe} {}", t.name, t.arguments);
+            (t.exe.clone(), t.name.clone(), detail, keywords)
+        })
+        .collect()
 }
 
 pub struct PaletteModel {
@@ -31,6 +49,7 @@ impl PaletteSource for PaletteModel {
         let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.can_run(*c, cx)).collect();
         let projects: Vec<(String, String, &'static str)> = bench.palette_projects(cx);
         let extras = bench.palette_extras(cx);
+        let tools = pinned_tools(bench, cx);
         let query = query.trim();
         let mut ranked: Vec<(usize, u8, String, Entry)> = Vec::new();
         if query.is_empty() {
@@ -39,6 +58,7 @@ impl PaletteSource for PaletteModel {
             let mut browse: Vec<(u16, String, Entry)> =
                 cmds.into_iter().map(|c| (c.spec().priority, c.spec().label.to_lowercase(), Entry::Command(c))).collect();
             browse.extend(extras.iter().map(|e| (e.priority, e.title.to_lowercase(), Entry::Extra(e.id.clone()))));
+            browse.extend(tools.iter().map(|(exe, name, _, _)| (35, name.to_lowercase(), Entry::Tool(exe.clone()))));
             browse.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
             for (_, _, entry) in browse {
                 ranked.push((0, 0, String::new(), entry));
@@ -56,6 +76,11 @@ impl PaletteSource for PaletteModel {
             for e in &extras {
                 if let Some(score) = best([name_score(&e.title, query), text_score(&e.detail, query), text_score(&e.keywords, query)]) {
                     ranked.push((score, 1, e.title.to_lowercase(), Entry::Extra(e.id.clone())));
+                }
+            }
+            for (exe, name, detail, keywords) in &tools {
+                if let Some(score) = best([name_score(name, query), text_score(detail, query), text_score(keywords, query)]) {
+                    ranked.push((score, 1, name.to_lowercase(), Entry::Tool(exe.clone())));
                 }
             }
             for (key, name, _) in &projects {
@@ -91,6 +116,10 @@ impl PaletteSource for PaletteModel {
                     let (_, name, kind) = projects.iter().find(|(k, _, _)| k == key).cloned().unwrap_or_default();
                     PaletteItem { title: name.into(), detail: key.clone().into(), badge: Some(kind.into()), shortcut: None }
                 }
+                Entry::Tool(exe) => {
+                    let (_, name, detail, _) = tools.iter().find(|(e, _, _, _)| e == exe).cloned().unwrap_or_default();
+                    PaletteItem { title: name.into(), detail: detail.into(), badge: Some("TOOL".into()), shortcut: None }
+                }
             };
             items.push(item);
             self.shown.push(entry);
@@ -108,6 +137,10 @@ impl PaletteSource for PaletteModel {
             Some(Entry::Project(key)) => {
                 let key = key.clone();
                 bench.update(cx, |b, cx| b.select_project(&key, cx));
+            }
+            Some(Entry::Tool(exe)) => {
+                let (exe, tools) = (exe.clone(), bench.read(cx).tools.clone());
+                tools.update(cx, |t, cx| t.launch_pinned(&exe, cx));
             }
             Some(Entry::Extra(id)) => {
                 let id = id.clone();

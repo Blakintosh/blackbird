@@ -72,6 +72,8 @@ pub struct Workbench {
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
     pub(crate) status: Option<SharedString>,
+    pub(crate) tools: Entity<crate::tools::Tools>,
+    pub(crate) updates: Entity<crate::updates::Updates>,
     /// The run target picked for a multi-selection (BB-GAME-08).
     pub(crate) run_target: Option<bb_core::launch::RunTarget>,
     /// What launching depends on, read off the UI thread (see `builds::refresh_launch_env`).
@@ -97,7 +99,8 @@ impl Workbench {
         let session = cx.new(|_| BuildSession::new(settings.clone(), log.clone()));
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
-        let subscriptions = vec![
+        let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, &session, window, cx);
+        let mut subscriptions = vec![
             crate::appearance::follow_windows(window, cx),
             cx.observe_in(&projects, window, |this, projects, window, cx| this.install_changed(&projects, window, cx)),
             cx.subscribe(&session, |this, _, event: &SessionEvent, cx| match event {
@@ -129,12 +132,15 @@ impl Workbench {
                 }
             }),
         ];
+        subscriptions.extend(chrome_subscriptions);
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        Workbench {
+        let mut this = Workbench {
             settings,
+            tools,
+            updates,
             focus,
             palette,
             projects,
@@ -155,7 +161,9 @@ impl Workbench {
             _subscriptions: subscriptions,
             debounce: None,
             log_task: None,
-        }
+        };
+        this.sync_install(cx);
+        this
     }
 
     /// Typing drives work through a 150 ms debounce (blackbird-craft); replacing the task cancels the last one.
@@ -279,12 +287,12 @@ impl Render for Workbench {
         let (file_menu, tools_menu) = {
             let bench = cx.entity();
             let theme = self.settings.read(cx).snapshot.theme.clone();
-            (crate::menus::file(&bench, &theme), crate::menus::tools(&bench))
+            (crate::menus::file(&bench, &theme), crate::menus::tools(self, &bench, cx))
         };
         let content = panel(Surface::Base)
             .fill()
-            .child(crate::chrome::title_bar(file_menu, tools_menu))
-            .child(crate::chrome::toolbar(&cx.entity()))
+            .child(crate::chrome::title_bar(self, file_menu, tools_menu, cx))
+            .child(crate::chrome::toolbar(self, cx))
             .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
             .child(crate::chrome::status_bar(&self.log, &self.session, self.status.clone(), cx));
         let this = cx.entity();

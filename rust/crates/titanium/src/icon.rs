@@ -27,6 +27,12 @@ pub enum Icon {
     Plus,
     Search,
     Warning,
+    /// An update to download or install.
+    Download,
+    CircleCheck,
+    CircleDashed,
+    /// A program without an icon of its own.
+    AppWindow,
 }
 
 impl Icon {
@@ -53,6 +59,10 @@ impl Icon {
             Icon::Plus => IconName::Plus,
             Icon::Search => IconName::Search,
             Icon::Warning => IconName::TriangleAlert,
+            Icon::Download => IconName::ArrowDown,
+            Icon::CircleCheck => IconName::CircleCheck,
+            Icon::CircleDashed => IconName::CircleDashed,
+            Icon::AppWindow => IconName::AppWindow,
         }
     }
 

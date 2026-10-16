@@ -7,37 +7,134 @@ use crate::commands::Command;
 use crate::log_model::LogModel;
 use crate::workbench::Workbench;
 
-pub fn title_bar(file: Vec<MenuEntry>, tools: Vec<MenuEntry>) -> impl IntoElement {
+/// A handler that runs `command` on the workbench.
+fn run(bench: &Entity<Workbench>, command: Command) -> impl Fn(&mut Window, &mut App) + 'static {
+    let bench = bench.clone();
+    move |window, cx| bench.update(cx, |b, cx| b.run_command(command, window, cx))
+}
+
+/// A menu line from the command catalogue: the palette's label, so the two never disagree.
+fn item(bench: &Entity<Workbench>, command: Command) -> MenuEntry {
+    MenuEntry::item(command.spec().label, run(bench, command))
+}
+
+fn edit_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
+    vec![
+        item(bench, Command::Build),
+        item(bench, Command::BuildRunOnce),
+        item(bench, Command::Run),
+        MenuEntry::Separator,
+        item(bench, Command::Publish),
+        MenuEntry::Separator,
+        item(bench, Command::FindInLog),
+        item(bench, Command::CopyLog),
+        item(bench, Command::ClearLog),
+    ]
+}
+
+fn help_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
+    let about = {
+        let this = this.clone();
+        MenuEntry::item("About Blackbird", move |window, cx| this.update(cx, |b, cx| b.about(window, cx)))
+    };
+    vec![crate::updates_view::updates_menu(&bench.updates, &bench.settings, cx), MenuEntry::Separator, about]
+}
+
+/// The title bar: File and Tools come from `menus`, Edit and Help are built here.
+pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>, cx: &mut Context<Workbench>) -> impl IntoElement {
+    let this = cx.entity();
     let menu = |id: &'static str, label: &'static str, entries: Vec<MenuEntry>| {
         MenuButton::new(id, label, entries).plain().size(ControlSize::Compact)
     };
-    TitleBar::new()
+    let doctor = bench.tools.read(cx).tool_issues().map(|message| {
+        UpdateChip::new("setup-doctor-chip", "Setup Doctor")
+            .glyph(Icon::Warning, Some(Intent::Caution))
+            .tooltip(message)
+            .on_click(run(&this, Command::SetupDoctor))
+    });
+    let bar = TitleBar::new()
         .left(menu("menu-file", "File", file))
-        .left(menu("menu-edit", "Edit", Vec::new()))
+        .left(menu("menu-edit", "Edit", edit_menu(&this)))
         .left(menu("menu-tools", "Tools", tools))
-        .left(menu("menu-help", "Help", Vec::new()))
+        .left(menu("menu-help", "Help", help_menu(bench, &this, cx)))
+        .right(hstack().gap(Space::S1).children(crate::updates_view::app_chip(&bench.updates, cx)).children(
+            crate::updates_view::component_chip(&bench.updates, cx),
+        ).children(doctor));
+    let pinned = bench.tools.clone();
+    PinDropZone::new("pin-drop", "Drop to pin this program to the title bar", bar)
+        .accept(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+        .on_drop(move |paths, _, cx| {
+            pinned.update(cx, |t, cx| {
+                for path in paths {
+                    t.pin(path, cx);
+                }
+            });
+        })
 }
 
-pub fn toolbar(bench: &Entity<Workbench>) -> impl IntoElement {
-    let tool = |id: &'static str, label: &'static str, icon: Icon| {
-        Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).into_any_element()
+pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoElement {
+    let this = cx.entity();
+    let tool = |id: &'static str, label: &'static str, icon: Icon, command: Command| {
+        Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).on_click({
+            let run = run(&this, command);
+            move |_, window, cx| run(window, cx)
+        })
     };
-    let command = |id: &'static str, label: &'static str, icon: Icon, command: Command| {
-        let bench = bench.clone();
-        Button::new(id, label)
-            .kind(ButtonKind::Ghost)
-            .icon(icon)
-            .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.run_command(command, window, cx)))
-            .into_any_element()
-    };
+    let t = bench.tools.read(cx);
+    let probe = t.probe.as_ref();
+    let missing = |present: bool, what: &str| (!present).then(|| format!("{what} wasn't found. Open Setup Doctor from the title bar."));
+    let mut ape = ToolButton::new("asset-editor", "Asset Editor")
+        .image(t.icons.asset_editor.clone())
+        .tooltip("Asset Editor (Ctrl+Shift+A)")
+        .on_click(run(&this, Command::AssetEditor));
+    if let Some(reason) = probe.and_then(|p| missing(p.asset_editor.is_some(), "Asset Editor")) {
+        ape = ape.disabled(reason);
+    }
+    let mut radiant = ToolButton::new("radiant", "Radiant")
+        .image(t.icons.radiant.clone())
+        .fallback(Icon::Sun)
+        .tooltip("Radiant (Ctrl+Shift+R)")
+        .on_click(run(&this, Command::Radiant));
+    if let Some(reason) = probe.and_then(|p| missing(p.radiant.is_some(), "Radiant")) {
+        radiant = radiant.disabled(reason);
+    }
+    let apex = probe.filter(|p| p.apex.is_some()).map(|_| {
+        ToolButton::new("apex", "Apex").image(t.icons.apex.clone()).tooltip("Apex").on_click(run(&this, Command::Apex))
+    });
+    let mut tools = vec![ape.into_any_element(), radiant.into_any_element()];
+    tools.extend(apex.map(IntoElement::into_any_element));
+    tools.push(tool("export2rust", "Export2Rust", Icon::Link, Command::Export2Rust).into_any_element());
+    for (i, pinned) in t.pinned.iter().enumerate() {
+        let entity = bench.tools.clone();
+        let exe = pinned.exe.clone();
+        let on = |f: fn(Entity<crate::tools::Tools>, std::path::PathBuf, &mut Window, &mut App)| {
+            let (entity, exe) = (entity.clone(), exe.clone());
+            move |window: &mut Window, cx: &mut App| f(entity.clone(), exe.clone(), window, cx)
+        };
+        let menu = vec![
+            MenuEntry::item("Rename…", on(crate::tool_prompts::rename)),
+            MenuEntry::item("Arguments…", on(crate::tool_prompts::arguments)),
+            MenuEntry::Separator,
+            MenuEntry::item("Remove", on(|tools, exe, _, cx| tools.update(cx, |t, cx| t.remove(&exe, cx)))),
+        ];
+        tools.push(
+            ToolButton::new(("pinned-tool", i), pinned.name.clone())
+                .image(pinned.icon.clone())
+                .menu(menu)
+                .on_click(on(|tools, exe, _, cx| tools.update(cx, |t, cx| t.launch_pinned(&exe, cx))))
+                .into_any_element(),
+        );
+    }
+    tools.push(
+        ToolButton::new("pin-tool", "Add a tool")
+            .fallback(Icon::Plus)
+            .tooltip("Add a tool. You can also drop an .exe here.")
+            .on_click(run(&this, Command::AddTool))
+            .into_any_element(),
+    );
     Toolbar::new()
-        .group(vec![command("new", "New…", Icon::Plus, Command::NewMap), command("publish", "Publish…", Icon::Upload, Command::Publish)])
-        .group(vec![
-            tool("asset-editor", "Asset Editor", Icon::Folder),
-            tool("radiant", "Radiant", Icon::Sun),
-            command("export2rust", "Export2Rust", Icon::Link, Command::Export2Rust),
-            IconButton::new("pin-tool", Icon::Plus, "Pin a program").into_any_element(),
-        ])
+        .group(vec![tool("new", "New…", Icon::Plus, Command::NewMap).into_any_element(), tool("publish", "Publish…", Icon::Upload, Command::Publish).into_any_element()])
+        .group(tools)
 }
 
 pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
