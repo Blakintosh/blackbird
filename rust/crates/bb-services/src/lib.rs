@@ -1,5 +1,6 @@
 //! Blackbird effects behind traits. See docs/rust/architecture.md.
 
+pub mod build_inputs;
 pub mod game;
 pub mod gate;
 pub mod linker_progress;

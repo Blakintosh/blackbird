@@ -1,16 +1,17 @@
 //! Build, Run, Cancel and Close game from any entry point (buttons, Ctrl+B, F5, the palette), and the
-//! Build and Run buttons' state. The build itself runs in [`crate::build_session::BuildSession`].
+//! Build and Run buttons' state. The build itself runs in [`crate::build_session::BuildSession`]; planning reads
+//! disk, so it runs in a background task, and what launching depends on is cached in [`LaunchEnv`].
 
-use bb_core::build::batch;
 use bb_core::build::mode::{self, BuildContext, Trigger};
-use bb_core::build::plan::{PlanDecision, Purpose};
-use bb_core::build::run::{BuildKind, ProjectPlan};
+use bb_core::build::plan::StockAnywayQuestion;
+use bb_core::build::run::BuildKind;
+use bb_core::build::batch;
 use bb_core::launch::{self, RunContext, RunTarget, Selected};
 use bb_core::runmap::RunMapState;
+use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
-use crate::build_plan::{self, Install};
 use crate::projects::InstallState;
 use crate::workbench::{BuildMode, Workbench};
 
@@ -25,15 +26,13 @@ fn core_mode(mode: BuildMode) -> bb_core::build::BuildMode {
     }
 }
 
-/// Why a mod's run map can't be used, for `RunContext`/`BuildContext`.
-struct MapFiles;
-impl bb_core::runmap::MapFiles for MapFiles {
-    fn is_dir(&self, path: &str) -> bool {
-        std::path::Path::new(path).is_dir()
-    }
-    fn is_file(&self, path: &str) -> bool {
-        std::path::Path::new(path).is_file()
-    }
+/// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
+#[derive(Clone)]
+struct Request {
+    install: Install,
+    selected: Vec<Project>,
+    run_after: bool,
+    ignore_errors: bool,
 }
 
 impl Workbench {
@@ -44,11 +43,44 @@ impl Workbench {
         }
     }
 
-    fn run_map(&self, project: &Project, install: &Install, cx: &App) -> Option<RunMapState> {
-        (project.kind == ProjectKind::Mod).then(|| {
-            let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
-            RunMapState::check(&install.game, &ps.quick_launch_map, &MapFiles)
-        })
+    /// Re-reads what launching depends on, off the UI thread: after the install, the selection or settings change.
+    pub(crate) fn refresh_launch_env(&mut self, cx: &mut Context<Self>) {
+        let Some(install) = self.install(cx) else { return };
+        let settings = self.settings.read(cx).snapshot.clone();
+        let mods: Vec<(String, String)> = self
+            .projects
+            .read(cx)
+            .projects
+            .iter()
+            .filter(|p| p.kind == ProjectKind::Mod)
+            .map(|p| {
+                let key = p.key().to_string();
+                let map = settings.project_or_default(&key).quick_launch_map;
+                (key, map)
+            })
+            .collect();
+        let probe = cx.background_spawn(async move { LaunchEnv::probe(&install, &mods) });
+        self.env_task = Some(cx.spawn(async move |this, cx| {
+            let env = probe.await;
+            this.update(cx, |this, cx| {
+                if this.launch_env.as_ref() != Some(&env) {
+                    this.launch_env = Some(env);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn env(&self) -> LaunchEnv {
+        self.launch_env.clone().unwrap_or_default()
+    }
+
+    fn run_map(&self, project: &Project) -> Option<RunMapState> {
+        if project.kind != ProjectKind::Mod {
+            return None;
+        }
+        self.launch_env.as_ref().and_then(|e| e.run_maps.get(&project.key().to_string()).cloned())
     }
 
     pub(crate) fn run_context(&self, cx: &App) -> RunContext {
@@ -59,12 +91,15 @@ impl Workbench {
             build_running: session.is_running(),
             ..RunContext::default()
         };
-        let (Some(project), Some(install)) = (self.projects.read(cx).active().cloned(), self.install(cx)) else { return context };
+        let Some(project) = self.projects.read(cx).active().cloned() else { return context };
+        if self.install(cx).is_none() {
+            return context;
+        }
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
         context.has_project = true;
         context.launch_online = ps.launch_online;
-        context.can_launch = build_plan::can_launch(&install, ps.launch_online);
-        context.run_map = self.run_map(&project, &install, cx);
+        context.can_launch = self.env().can_launch(ps.launch_online);
+        context.run_map = self.run_map(&project);
         context
     }
 
@@ -77,20 +112,24 @@ impl Workbench {
             scanning: false,
             ..BuildContext::default()
         };
-        let Some(install) = self.install(cx) else { return context };
+        if self.install(cx).is_none() {
+            return context;
+        }
         let settings = &self.settings.read(cx).snapshot;
         let selected = projects.selected_projects();
-        context.has_steps = selected.iter().any(|p| build_plan::project_steps(p, &settings.project_or_default(&p.key().to_string())).has_steps());
+        let steps_of = |p: &Project| build_inputs::project_steps(p, &settings.project_or_default(&p.key().to_string()));
+        context.has_steps = selected.iter().any(|p| steps_of(p).has_steps());
+        let env = self.env();
         if let [project] = selected.as_slice() {
             let ps = settings.project_or_default(&project.key().to_string());
-            let steps = build_plan::project_steps(project, &ps);
             context.is_map = project.kind == ProjectKind::Map;
-            context.link_checked = steps.link_checked();
+            context.link_checked = steps_of(project).link_checked();
             context.launch_online = ps.launch_online;
-            context.can_launch = build_plan::can_launch(&install, ps.launch_online);
-            context.run_map_missing = self.run_map(project, &install, cx).filter(RunMapState::is_missing).map(|r| r.missing_reason());
+            context.can_launch = env.can_launch(ps.launch_online);
+            context.run_map_missing = self.run_map(project).filter(RunMapState::is_missing).map(|r| r.missing_reason());
         } else {
-            context.can_launch = false;
+            // A batch runs the chosen run target (BB-BATCH-03).
+            context.can_launch = self.current_run_target(cx).is_some() && (env.offline_exe || env.steam_exe.is_some());
         }
         context
     }
@@ -101,12 +140,11 @@ impl Workbench {
         let label = if self.session.read(cx).is_running() {
             "Cancel".to_string()
         } else if count > 1 {
-            batch::build_button_text(count, core_mode(BuildMode::Build))
+            batch::build_button_text(count, core_mode(self.mode))
         } else {
             self.mode.label().to_string()
         };
-        let mode = if count > 1 { BuildMode::Build } else { self.mode };
-        (label, self.build_context(cx).blocked_reason(core_mode(mode)))
+        (label, self.build_context(cx).blocked_reason(core_mode(self.mode)))
     }
 
     /// What Run can start for the selection, grouped (BB-GAME-08).
@@ -139,12 +177,22 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The launch command for a multi-selection's target: the launch config and run options are the target map's
+    /// (or the mod's, for its run map).
+    fn target_command(&self, install: &Install, target: &RunTarget, cx: &App) -> Command {
+        let owner = match target {
+            RunTarget::Map { map } | RunTarget::MapWithMod { map, .. } => format!("map:{map}"),
+            RunTarget::ModOnRunMap { mod_name, .. } => format!("mod:{mod_name}"),
+        };
+        let ps = self.settings.read(cx).snapshot.project_or_default(&owner);
+        build_inputs::launch_command(install, &self.env(), &ps, target)
+    }
+
     /// The Run button's tooltip and whether it can run.
     pub(crate) fn run_button(&self, cx: &App) -> (bool, String) {
         if self.projects.read(cx).selected.len() > 1 {
             let session = self.session.read(cx);
-            let target = self.current_run_target(cx);
-            return match target {
+            return match self.current_run_target(cx) {
                 _ if session.game.is_running() => (false, "Black Ops III is already running. Close it from the status bar.".to_string()),
                 _ if session.is_running() => (false, "Wait for the build to finish.".to_string()),
                 Some(t) => (true, format!("Run {}", t.label())),
@@ -167,71 +215,78 @@ impl Workbench {
         }
         let Some(install) = self.install(cx) else { return };
         let selected: Vec<Project> = self.projects.read(cx).selected_projects().into_iter().cloned().collect();
-        let batch = selected.len() > 1;
-        let (run_after, ignore_errors) = if batch { (false, false) } else { trigger.request() };
-        let mode = if run_after { if ignore_errors { BuildMode::BuildAndRunIgnoringErrors } else { BuildMode::BuildAndRun } } else { BuildMode::Build };
+        let (run_after, ignore_errors) = trigger.request();
+        let mode = match (run_after, ignore_errors) {
+            (false, _) => BuildMode::Build,
+            (true, false) => BuildMode::BuildAndRun,
+            (true, true) => BuildMode::BuildAndRunIgnoringErrors,
+        };
         let reason = self.build_context(cx).blocked_reason(core_mode(mode));
         if !reason.is_empty() {
             self.set_status(&reason, cx);
             return;
         }
-        self.plan_and_start(install, selected, run_after, ignore_errors, false, window, cx);
+        self.plan_and_start(Request { install, selected, run_after, ignore_errors }, false, window, cx);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plan_and_start(
-        &mut self,
-        install: Install,
-        selected: Vec<Project>,
-        run_after: bool,
-        ignore_errors: bool,
-        link_stock_anyway: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Plans in the background, then starts the build or asks about linking without Dragon.
+    fn plan_and_start(&mut self, request: Request, link_stock_anyway: bool, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx).snapshot.clone();
         let tree: Vec<String> = self.projects.read(cx).projects.iter().map(|p| p.key().to_string()).collect();
-        let keys: Vec<String> = selected.iter().map(|p| p.key().to_string()).collect();
-        let ordered = batch::in_tree_order(&keys, &tree);
-        let mut plans = Vec::new();
-        let mut launch = None;
-        for key in &ordered {
-            let Some(project) = selected.iter().find(|p| &p.key().to_string() == key) else { continue };
-            let ps = settings.project_or_default(key);
-            let run = (run_after && ordered.len() == 1).then(|| {
-                build_plan::launch_command(&install, &ps, &build_plan::default_target(project, &ps))
-            });
-            let purpose = Purpose::Build { language: build_plan::effective_language(&install, &ps), run };
-            match build_plan::decide(&install, &settings, project, purpose, link_stock_anyway) {
-                PlanDecision::Ready(plan) => {
-                    launch = launch.or(plan.run);
-                    plans.push(ProjectPlan { key: key.clone(), name: project.name.clone(), steps: plan.steps });
-                }
-                PlanDecision::AskStockAnyway(question) => {
-                    self.ask_stock_anyway(question, install, selected, run_after, ignore_errors, window, cx);
-                    return;
-                }
-            }
+        let env = self.env();
+        let batch_launch = (request.run_after && request.selected.len() > 1)
+            .then(|| self.current_run_target(cx))
+            .flatten()
+            .map(|t| self.target_command(&request.install, &t, cx));
+        let planning = {
+            let request = request.clone();
+            cx.background_spawn(async move {
+                build_inputs::plan_selection(
+                    &request.install,
+                    &env,
+                    &settings,
+                    &request.selected,
+                    &tree,
+                    request.run_after,
+                    batch_launch,
+                    link_stock_anyway,
+                )
+            })
+        };
+        let window_handle = window.window_handle();
+        self.plan_task = Some(cx.spawn(async move |this, cx| {
+            let decision = planning.await;
+            cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |this, cx| match decision {
+                    BatchDecision::Ready { plans, launch } => this.start_planned(request, plans, launch, cx),
+                    BatchDecision::Ask(question) => this.ask_stock_anyway(question, request, window, cx),
+                })
+                .ok();
+            })
+            .ok();
+        }));
+    }
+
+    fn start_planned(
+        &mut self,
+        request: Request,
+        plans: Vec<bb_core::build::run::ProjectPlan>,
+        launch: Option<Command>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.session.read(cx).is_running() {
+            return;
         }
         self.projects.update(cx, |p, cx| {
             p.locked = Some(LOCKED_REASON.into());
             cx.notify();
         });
         self.status = None;
-        self.session.update(cx, |s, cx| s.start(install, BuildKind::Build { ignore_errors }, plans, launch, cx));
+        let kind = BuildKind::Build { ignore_errors: request.ignore_errors };
+        self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, cx));
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn ask_stock_anyway(
-        &mut self,
-        question: bb_core::build::plan::StockAnywayQuestion,
-        install: Install,
-        selected: Vec<Project>,
-        run_after: bool,
-        ignore_errors: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn ask_stock_anyway(&mut self, question: StockAnywayQuestion, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         // Declining is Cancel or Esc: the status says so until a build starts (accepting clears it).
         self.set_status(bb_core::build::plan::STOCK_ANYWAY_DECLINED, cx);
         let this = cx.entity().downgrade();
@@ -239,15 +294,15 @@ impl Workbench {
         window.defer(cx, move |window, cx| {
             titanium::dialog::open(window, cx, move |_, _| {
                 let this = this.clone();
-                let (install, selected) = (install.clone(), selected.clone());
+                let request = request.clone();
                 titanium::dialog::DialogSpec::new(
                     title,
                     text(Text::Body, message.clone()),
                     titanium::dialog::Verb::new(action),
                     move |window, cx| {
                         titanium::dialog::close(window, cx);
-                        let (install, selected) = (install.clone(), selected.clone());
-                        this.update(cx, |b, cx| b.plan_and_start(install, selected, run_after, ignore_errors, true, window, cx)).ok();
+                        let request = request.clone();
+                        this.update(cx, |b, cx| b.plan_and_start(request, true, window, cx)).ok();
                     },
                 )
             });
@@ -257,19 +312,14 @@ impl Workbench {
     /// Run (BB-GAME-01/02/08): the selected project's default target, or the picked target of a multi-selection,
     /// without building.
     pub(crate) fn run_game(&mut self, cx: &mut Context<Self>) {
+        let Some(install) = self.install(cx) else { return };
         if self.projects.read(cx).selected.len() > 1 {
             let (can_run, reason) = self.run_button(cx);
-            let (Some(target), Some(install), true) = (self.current_run_target(cx), self.install(cx), can_run) else {
+            let (Some(target), true) = (self.current_run_target(cx), can_run) else {
                 self.set_status(&reason, cx);
                 return;
             };
-            // The launch config and run options are the target map's (or the mod's, for its run map).
-            let owner = match &target {
-                RunTarget::Map { map } | RunTarget::MapWithMod { map, .. } => format!("map:{map}"),
-                RunTarget::ModOnRunMap { mod_name, .. } => format!("mod:{mod_name}"),
-            };
-            let ps = self.settings.read(cx).snapshot.project_or_default(&owner);
-            let command = build_plan::launch_command(&install, &ps, &target);
+            let command = self.target_command(&install, &target, cx);
             self.session.update(cx, |s, cx| s.launch(command, None, cx));
             return;
         }
@@ -287,9 +337,9 @@ impl Workbench {
             self.set_status(&reason, cx);
             return;
         }
-        let (Some(project), Some(install)) = (self.projects.read(cx).active().cloned(), self.install(cx)) else { return };
+        let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
-        let command = build_plan::launch_command(&install, &ps, &build_plan::default_target(&project, &ps));
+        let command = build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps));
         self.session.update(cx, |s, cx| s.launch(command, None, cx));
     }
 
@@ -315,3 +365,5 @@ impl Workbench {
         cx.notify();
     }
 }
+
+use bb_core::build::Command;

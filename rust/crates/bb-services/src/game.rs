@@ -69,6 +69,11 @@ pub fn wait_for_steam_game(requested: SystemTime, timeout: Duration, cancelled: 
     None
 }
 
+/// Whether the launch executable exists.
+pub fn exists(exe: &str) -> bool {
+    std::path::Path::new(exe).is_file()
+}
+
 /// How long a Steam launch is waited on.
 pub fn steam_wait() -> Duration {
     Duration::from_secs(STEAM_LAUNCH_WAIT_SECONDS)

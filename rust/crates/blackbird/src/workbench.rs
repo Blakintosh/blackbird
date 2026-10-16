@@ -74,6 +74,10 @@ pub struct Workbench {
     pub(crate) status: Option<SharedString>,
     /// The run target picked for a multi-selection (BB-GAME-08).
     pub(crate) run_target: Option<bb_core::launch::RunTarget>,
+    /// What launching depends on, read off the UI thread (see `builds::refresh_launch_env`).
+    pub(crate) launch_env: Option<bb_services::build_inputs::LaunchEnv>,
+    pub(crate) env_task: Option<Task<()>>,
+    pub(crate) plan_task: Option<Task<()>>,
     pub(crate) launch: crate::launch_config::LaunchState,
     /// First Run opens by itself once, when the first scan finds no install.
     pub(crate) first_run_offered: bool,
@@ -99,6 +103,7 @@ impl Workbench {
                 SessionEvent::Persisted => cx.notify(),
             }),
             cx.observe(&session, |this, _, cx| this.session_changed(cx)),
+            cx.observe(&settings, |this, _, cx| this.refresh_launch_env(cx)),
             cx.subscribe_in(&ops, window, |this, _, event: &OpsEvent, window, cx| match event {
                 OpsEvent::Status(text) => {
                     this.status = Some(text.clone());
@@ -140,6 +145,9 @@ impl Workbench {
             mode: BuildMode::default(),
             status: None,
             run_target: None,
+            launch_env: None,
+            env_task: None,
+            plan_task: None,
             launch: Default::default(),
             first_run_offered: false,
             _subscriptions: subscriptions,

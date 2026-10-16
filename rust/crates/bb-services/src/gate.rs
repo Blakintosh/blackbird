@@ -132,8 +132,7 @@ fn walk_parallel(roots: Vec<PathBuf>) -> Vec<InputFile> {
             .map(|_| {
                 scope.spawn(|| {
                     let mut found = Vec::new();
-                    loop {
-                        let Some(root) = queue.lock().ok().and_then(|mut q| q.pop()) else { break };
+                    while let Some(root) = queue.lock().ok().and_then(|mut q| q.pop()) {
                         walk(&root, &mut found);
                     }
                     found

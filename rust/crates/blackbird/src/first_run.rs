@@ -201,7 +201,10 @@ impl crate::workbench::Workbench {
                 self.first_run_offered = true;
                 self.open_first_run(window, cx);
             }
-            crate::projects::InstallState::Ready { game, .. } => self.detect_game_language(&game, cx),
+            crate::projects::InstallState::Ready { game, .. } => {
+                self.detect_game_language(&game, cx);
+                self.refresh_launch_env(cx);
+            }
             _ => {}
         }
     }

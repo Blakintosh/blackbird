@@ -6,8 +6,8 @@
 //! Also tracks the game (BB-GAME-01..03): launched after a build or by Run, closed from the status bar.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use bb_core::build::command::Command;
 use bb_core::build::progress::{self, BatchPosition, LinkerEvent};
@@ -18,9 +18,10 @@ use bb_services::game::{self, Game};
 use bb_services::gate::Gate;
 use bb_services::linker_progress::Listener;
 use bb_services::process::{self, Output, Running, Spec};
+use bb_services::settings::{Clock, SystemClock};
 use titanium::prelude::*;
 
-use crate::build_plan::Install;
+use bb_services::build_inputs::Install;
 use crate::log_model::LogModel;
 use crate::settings_model::SettingsModel;
 
@@ -60,10 +61,12 @@ pub struct BuildSession {
     settings: Entity<SettingsModel>,
     log: Entity<LogModel>,
     next_run: u64,
-    epoch: Instant,
-    started: Option<Instant>,
+    clock: SystemClock,
+    epoch: SystemTime,
+    started: Option<SystemTime>,
     install: Option<Install>,
-    gate: Option<Arc<Mutex<Gate>>>,
+    /// The gate for this run; a check hands back the gate with the inputs it saw, for `RecordGate`.
+    gate: Option<Gate>,
     /// Each project's log text in this run, saved with its result.
     texts: HashMap<String, String>,
     /// Whether the view has been cleared for this run yet.
@@ -86,7 +89,8 @@ impl BuildSession {
             settings,
             log,
             next_run: 1,
-            epoch: Instant::now(),
+            clock: SystemClock,
+            epoch: SystemClock.now(),
             started: None,
             install: None,
             gate: None,
@@ -106,14 +110,18 @@ impl BuildSession {
         self.state.is_running()
     }
 
+    fn since(&self, from: SystemTime) -> u64 {
+        self.clock.now().duration_since(from).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    }
+
     fn now_ms(&self) -> u64 {
-        u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+        self.since(self.epoch)
     }
 
     /// The status line while a build runs (BB-BUILD-10, BB-BATCH-08), or None when idle.
     pub fn activity(&self) -> Option<String> {
         let batch = self.state.batch.as_ref()?;
-        let elapsed = self.started.map_or(0, |s| u64::try_from(s.elapsed().as_millis()).unwrap_or(0));
+        let elapsed = self.started.map_or(0, |s| self.since(s));
         let position = batch.projects.get(batch.current.project).map(|p| BatchPosition {
             index: batch.current.project + 1,
             count: batch.projects.len(),
@@ -131,13 +139,13 @@ impl BuildSession {
     /// Starts a build of `projects` (already planned), then `launch` when the build allows it.
     pub fn start(&mut self, install: Install, kind: BuildKind, projects: Vec<ProjectPlan>, launch: Option<Command>, cx: &mut Context<Self>) {
         let data = bb_services::logs::data_dir();
-        self.gate = Some(Arc::new(Mutex::new(Gate::new(&install.game, &install.tools, &data))));
+        self.gate = Some(Gate::new(&install.game, &install.tools, &data));
         self.install = Some(install);
         let run = RunId(self.next_run);
         self.next_run += 1;
         self.view_claimed = false;
         self.texts.clear();
-        self.started = Some(Instant::now());
+        self.started = Some(self.clock.now());
         let at_ms = self.now_ms();
         self.dispatch(BuildEvent::Start { run, kind, projects, launch, at_ms }, cx);
         if self.state.is_running() {
@@ -197,20 +205,23 @@ impl BuildSession {
             }
             BuildEffect::CheckGate { key } => {
                 let Some(gate) = self.gate.clone() else { return };
-                let check = cx.background_spawn(async move { gate.lock().map(|mut g| g.check()).unwrap_or(false) });
+                let check = cx.background_spawn(async move {
+                    let mut gate = gate;
+                    let up_to_date = gate.check();
+                    (gate, up_to_date)
+                });
                 self.tasks.push(cx.spawn(async move |this, cx| {
-                    let up_to_date = check.await;
-                    this.update(cx, |this, cx| this.dispatch(BuildEvent::GateChecked { key, up_to_date }, cx)).ok();
+                    let (gate, up_to_date) = check.await;
+                    this.update(cx, |this, cx| {
+                        this.gate = Some(gate);
+                        this.dispatch(BuildEvent::GateChecked { key, up_to_date }, cx);
+                    })
+                    .ok();
                 }));
             }
             BuildEffect::RecordGate { clean } => {
                 if let Some(gate) = self.gate.clone() {
-                    cx.background_spawn(async move {
-                        if let Ok(gate) = gate.lock() {
-                            if clean { gate.record_clean() } else { gate.forget() }
-                        }
-                    })
-                    .detach();
+                    cx.background_spawn(async move { if clean { gate.record_clean() } else { gate.forget() } }).detach();
                 }
             }
             BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => self.spawn(key, exe, args, working_dir, env, progress, cx),
@@ -352,17 +363,8 @@ impl BuildSession {
             });
         });
         let text = self.texts.get(project).cloned().unwrap_or_default();
-        let path = bb_services::logs::saved_log_path(&bb_services::logs::data_dir(), project);
-        cx.background_spawn(async move {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).ok();
-            }
-            let tmp = path.with_extension("log.tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                std::fs::rename(&tmp, &path).ok();
-            }
-        })
-        .detach();
+        let key = project.to_string();
+        cx.background_spawn(async move { bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok() }).detach();
         let line = self.state.last.as_ref().map(|r| r.summary()).unwrap_or_else(|| {
             bb_core::build::outcome::status_line(Some(result.status), result.linker_note.as_deref()).1
         });
@@ -383,23 +385,22 @@ impl BuildSession {
             return;
         }
         let online = command.args.first().is_some_and(|a| a == "-applaunch");
-        if !std::path::Path::new(&command.exe).is_file() && !online {
-            cx.emit(SessionEvent::Status(launch::executable_missing(&command.exe)));
-            return;
-        }
         if let Some(project) = &log_to {
             let text = launch::launch_log_lines(online, &command);
             self.append(project, &text, cx);
         }
-        let requested = SystemTime::now();
+        let requested = self.clock.now();
         self.game = GameState::Starting;
         let start = cx.background_spawn({
             let command = command.clone();
             async move {
+                // Err((missing, message)): a missing exe only sets the status, as `LaunchGameCommand` does.
                 if online {
-                    game::hand_to_steam(&command).map(|()| None)
+                    game::hand_to_steam(&command).map(|()| None).map_err(|e| (false, e))
+                } else if !game::exists(&command.exe) {
+                    Err((true, launch::executable_missing(&command.exe)))
                 } else {
-                    game::launch_tracked(&command).map(Some)
+                    game::launch_tracked(&command).map(Some).map_err(|e| (false, e))
                 }
             }
         });
@@ -410,11 +411,14 @@ impl BuildSession {
             let result = match &started {
                 Ok(Some(_)) => LaunchResult::Tracked,
                 Ok(None) => LaunchResult::HandedToSteam,
-                Err(message) => LaunchResult::Failed { why: message.clone(), message: message.clone() },
+                Err((_, message)) => LaunchResult::Failed { why: message.clone(), message: message.clone() },
             };
             let tracked = this.update(cx, |this, cx| {
-                let (status, line) = launch::launch_result_texts(online, &result);
-                if let Some(project) = &log_to {
+                let (status, line) = match &started {
+                    Err((true, missing)) => (Some(missing.clone()), String::new()),
+                    _ => launch::launch_result_texts(online, &result),
+                };
+                if let Some(project) = log_to.as_ref().filter(|_| !line.is_empty()) {
                     this.append(project, &line, cx);
                 }
                 if let Some(status) = status {

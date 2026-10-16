@@ -1,0 +1,212 @@
+//! What a build or a launch needs from settings and disk, gathered for bb-core's planner (BB-BUILD-01..08,
+//! BB-GAME-01/05/08, BB-RUNMAP-05). Nothing here decides a rule: it reads inputs. Everything that touches disk is
+//! blocking, so the app calls it from background tasks and caches [`LaunchEnv`] instead of checking in render.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use bb_core::build::dragon::{self, OVERRIDE_VARIABLE};
+use bb_core::build::lang::BuildLanguage;
+use bb_core::build::plan::{self, DragonSetup, PlanDecision, PlanInputs, Purpose, StockAnywayQuestion};
+use bb_core::build::run::ProjectPlan;
+use bb_core::build::steps::{CompileMode, LightQuality, MapSteps, ProjectSteps, Zone};
+use bb_core::build::{Command, batch};
+use bb_core::dvars::{self, Catalogue, LaunchConfig};
+use bb_core::launch::{self, LaunchVia, RunTarget};
+use bb_core::runmap::{MapFiles, RunMapState};
+use bb_settings::{ProjectSettings, Settings};
+use bo3::probe::FsProbe;
+use bo3::project::{Project, ProjectKind};
+
+/// The install a build runs against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Install {
+    pub game: String,
+    pub tools: String,
+}
+
+/// What launching depends on, read from disk once and cached by the app (refreshed when the install, the
+/// selection or settings change).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchEnv {
+    /// `<game>\BlackOps3.exe` exists.
+    pub offline_exe: bool,
+    /// The Steam on this machine, if any.
+    pub steam_exe: Option<String>,
+    /// What Steam runs the game in ("english" until read).
+    pub game_language: String,
+    /// Each mod's run map and whether it exists, by project key.
+    pub run_maps: HashMap<String, RunMapState>,
+}
+
+struct DiskMapFiles;
+impl MapFiles for DiskMapFiles {
+    fn is_dir(&self, path: &str) -> bool {
+        Path::new(path).is_dir()
+    }
+    fn is_file(&self, path: &str) -> bool {
+        Path::new(path).is_file()
+    }
+}
+
+impl LaunchEnv {
+    /// Reads the launch environment. `mods` are (project key, saved run map).
+    pub fn probe(install: &Install, mods: &[(String, String)]) -> Self {
+        let probe = FsProbe::new();
+        LaunchEnv {
+            offline_exe: Path::new(&install.game).join(launch::GAME_EXE).is_file(),
+            steam_exe: bo3::steam::SteamLocations::from_system().executable(&probe).map(|p| p.to_string_lossy().into_owned()),
+            game_language: bo3::language::detect_game_language(&install.game, &probe).as_str().to_string(),
+            run_maps: mods.iter().map(|(key, map)| (key.clone(), RunMapState::check(&install.game, map, &DiskMapFiles))).collect(),
+        }
+    }
+
+    /// Whether the configured launcher exists (BlackOps3.exe offline, Steam online).
+    pub fn can_launch(&self, online: bool) -> bool {
+        if online { self.steam_exe.is_some() } else { self.offline_exe }
+    }
+
+    pub fn via(&self, install: &Install, online: bool) -> LaunchVia {
+        if online {
+            LaunchVia::Online { steam_exe: self.steam_exe.clone() }
+        } else {
+            LaunchVia::Offline { game_path: install.game.clone() }
+        }
+    }
+}
+
+/// The steps a project builds, from its saved choices.
+pub fn project_steps(project: &Project, ps: &ProjectSettings) -> ProjectSteps {
+    match project.kind {
+        ProjectKind::Map => ProjectSteps::Map {
+            name: project.name.clone(),
+            steps: MapSteps {
+                compile: ps.is_compile_checked,
+                compile_mode: CompileMode::from_index(ps.compile_mode.index()),
+                light: ps.is_light_checked,
+                light_quality: LightQuality::from_index(ps.light_quality.index()),
+                link: ps.is_link_checked,
+            },
+        },
+        ProjectKind::Mod => ProjectSteps::Mod {
+            name: project.name.clone(),
+            link: ps.is_link_checked,
+            zones: project
+                .zones
+                .iter()
+                .map(|z| Zone {
+                    mod_name: project.name.clone(),
+                    name: z.name.clone(),
+                    checked: ps.checked_zones.as_ref().is_none_or(|c| c.iter().any(|n| n == &z.name)),
+                })
+                .collect(),
+        },
+    }
+}
+
+fn launch_config(ps: &ProjectSettings) -> LaunchConfig {
+    LaunchConfig::from_index(ps.launch_config.index())
+}
+
+/// The language a build of this project uses: its config's saved choice, Default meaning the game's language.
+pub fn effective_language(env: &LaunchEnv, ps: &ProjectSettings) -> String {
+    let config = launch_config(ps);
+    let saved = ps.environment_build_languages.get(config.name()).map(String::as_str);
+    let game = if env.game_language.is_empty() { "english" } else { &env.game_language };
+    BuildLanguage::from_setting(saved).effective(config, game)
+}
+
+/// The run target for one selected project: a map runs itself, a mod runs on its saved run map.
+pub fn default_target(project: &Project, ps: &ProjectSettings) -> RunTarget {
+    match project.kind {
+        ProjectKind::Map => RunTarget::Map { map: project.name.clone() },
+        ProjectKind::Mod => RunTarget::ModOnRunMap { mod_name: project.name.clone(), run_map: ps.quick_launch_map.clone() },
+    }
+}
+
+/// The launch command for `target`, with the project's launch config dvars and run options. Pure: the dvar
+/// catalogue is embedded.
+pub fn launch_command(install: &Install, env: &LaunchEnv, ps: &ProjectSettings, target: &RunTarget) -> Command {
+    let config = launch_config(ps);
+    let saved = ps
+        .environment_dvars
+        .get(config.name())
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_else(|| config.preset());
+    let catalogue = if dvars::needs_full_catalogue(&saved) {
+        Catalogue::embedded().unwrap_or_else(|_| Catalogue::manual())
+    } else {
+        Catalogue::manual()
+    };
+    let args = launch::run_args(&dvars::build_command_args(&catalogue, &saved), target, &ps.run_options);
+    launch::game_command(&env.via(install, ps.launch_online), args)
+}
+
+/// The Dragon to link with, when it exists.
+pub fn dragon_exe(install: &Install) -> Option<String> {
+    let override_var = std::env::var(OVERRIDE_VARIABLE).ok();
+    let path = dragon::configured_path(override_var.as_deref(), &install.tools);
+    Path::new(&path).is_file().then_some(path)
+}
+
+/// Plans one project's build, reading its stock-carry markers.
+pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose: Purpose, link_stock_anyway: bool) -> PlanDecision {
+    let ps = settings.project_or_default(&project.key().to_string());
+    let steps = project_steps(project, &ps);
+    let exe = dragon_exe(install);
+    let stock_carry = |folder: &str, zone: &str| {
+        let marker = dragon::carry_marker_path(folder, zone);
+        let text = std::fs::read_to_string(&marker).ok();
+        dragon::stock_dependency(&marker, text.as_deref())
+    };
+    let inputs = PlanInputs {
+        game_path: &install.game,
+        tools_path: &install.tools,
+        project: &steps,
+        purpose,
+        dragon: DragonSetup { use_dragon: settings.use_dragon, exe: exe.as_deref() },
+        stock_carry: &stock_carry,
+        link_stock_anyway,
+    };
+    plan::decide(&inputs)
+}
+
+/// What Build does with a selection: run these plans (then `launch`), or first ask about linking without Dragon.
+#[derive(Clone, Debug)]
+pub enum BatchDecision {
+    Ready { plans: Vec<ProjectPlan>, launch: Option<Command> },
+    Ask(StockAnywayQuestion),
+}
+
+/// Plans every selected project in tree order (BB-BATCH-05). `run_after` applies only to a single project; a batch
+/// never runs the game from here (BB-BATCH-03 runs the chosen target, which the caller passes as `batch_launch`).
+#[allow(clippy::too_many_arguments)]
+pub fn plan_selection(
+    install: &Install,
+    env: &LaunchEnv,
+    settings: &Settings,
+    selected: &[Project],
+    tree_order: &[String],
+    run_after: bool,
+    batch_launch: Option<Command>,
+    link_stock_anyway: bool,
+) -> BatchDecision {
+    let keys: Vec<String> = selected.iter().map(|p| p.key().to_string()).collect();
+    let ordered = batch::in_tree_order(&keys, tree_order);
+    let mut plans = Vec::new();
+    let mut launch = batch_launch;
+    for key in &ordered {
+        let Some(project) = selected.iter().find(|p| &p.key().to_string() == key) else { continue };
+        let ps = settings.project_or_default(key);
+        let run = (run_after && ordered.len() == 1).then(|| launch_command(install, env, &ps, &default_target(project, &ps)));
+        let purpose = Purpose::Build { language: effective_language(env, &ps), run };
+        match decide(install, settings, project, purpose, link_stock_anyway) {
+            PlanDecision::Ready(plan) => {
+                launch = launch.or(plan.run);
+                plans.push(ProjectPlan { key: key.clone(), name: project.name.clone(), steps: plan.steps });
+            }
+            PlanDecision::AskStockAnyway(question) => return BatchDecision::Ask(question),
+        }
+    }
+    BatchDecision::Ready { plans, launch }
+}

@@ -159,7 +159,7 @@ pub fn batch_column(
     current: Option<RunTarget>,
     cx: &App,
 ) -> impl IntoElement {
-    let names: Vec<String> = projects.read(cx).selected_projects().iter().map(|p| p.name.clone()).collect();
+    let names = projects.read(cx).selected_projects().into_iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     vstack()
         .gap(Space::S2_5)
         .pad(Space::S3)
