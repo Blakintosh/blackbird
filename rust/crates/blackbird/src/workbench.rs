@@ -178,6 +178,14 @@ impl Workbench {
             log_task: None,
         };
         this.sync_install(cx);
+        // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
+        // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
+        this._subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.tools.update(cx, |t, cx| t.recheck(false, cx));
+                this.refresh_launch_env(cx);
+            }
+        }));
         // A damaged or locked settings file says so once, over the window (BB-SET-05).
         if let Some(message) = this.settings.read(cx).load_message.clone() {
             window.defer(cx, move |window, cx| titanium::overlay::message(window, cx, "Settings couldn't be loaded", message));

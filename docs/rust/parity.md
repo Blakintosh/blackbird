@@ -12,53 +12,53 @@ T3 story, T5 manual smoke.
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-BOOT-01 | `SetDefaultDllDirectories(System32 \| UserDirs)` before anything loads. Native deps never resolve from `<BO3>\bin` (DXVK `dxgi.dll`/`d3d11.dll`). | `Program.cs` | T1 + T5 | ☐ |
-| BB-BOOT-02 | Finish a previous update: delete `.old` files first thing | `Services/Updater.cs` | T1 | ☐ |
-| BB-BOOT-03 | Single instance via the `Local\Blackbird.SingleInstance` mutex. A second launch restores and focuses the first window, then exits. | `Program.cs` | T5 | ☐ |
-| BB-BOOT-04 | Crash handling: unhandled → `crash.log` plus one native message box. A UI-thread error shows "That didn't work" and keeps running. | `App.axaml.cs` | T1 | ☐ |
-| BB-BOOT-05 | Migrate `%APPDATA%\Typhoon` → `%APPDATA%\Blackbird` without overwriting. Skipped when `BLACKBIRD_DATA_DIR` is set. | `App.axaml.cs` | T1 | ☐ |
+| BB-BOOT-01 | `SetDefaultDllDirectories(System32 \| UserDirs)` before anything loads. Native deps never resolve from `<BO3>\bin` (DXVK `dxgi.dll`/`d3d11.dll`). | `Program.cs` | T1 + T5 | ☑ |
+| BB-BOOT-02 | Finish a previous update: delete `.old` files first thing | `Services/Updater.cs` | T1 | ☑ |
+| BB-BOOT-03 | Single instance via the `Local\Blackbird.SingleInstance` mutex. A second launch restores and focuses the first window, then exits. | `Program.cs` | T5 | ☑ |
+| BB-BOOT-04 | Crash handling: unhandled → `crash.log` plus one native message box. A UI-thread error shows "That didn't work" and keeps running. | `App.axaml.cs` | T1 | ◐ |
+| BB-BOOT-05 | Migrate `%APPDATA%\Typhoon` → `%APPDATA%\Blackbird` without overwriting. Skipped when `BLACKBIRD_DATA_DIR` is set. | `App.axaml.cs` | T1 | ☑ |
 | BB-BOOT-06 | Mica only once Windows grants it; otherwise a solid tint | `App.axaml.cs` | T5 | ☐ |
 | BB-BOOT-07 | `--software-render` fallback (GPUI equivalent: WARP adapter) | `Program.cs` | T5 | ☐ |
-| BB-BOOT-08 | Once a day, after the first frame, Blackbird's updater and the components check run together. Both are gated by `LastUpdateCheckUtc`; components are also gated by `CheckComponentUpdates`. | `App.axaml.cs:92-103` | T1 | ☐ |
-| BB-BOOT-09 | Exit: synchronous settings flush, drain the log-write queue for up to 2 s, Steam shutdown, then install on close or relaunch | `App.axaml.cs` | T1 | ☐ |
+| BB-BOOT-08 | Once a day, after the first frame, Blackbird's updater and the components check run together. Both are gated by `LastUpdateCheckUtc`; components are also gated by `CheckComponentUpdates`. | `App.axaml.cs:92-103` | T1 | ☑ |
+| BB-BOOT-09 | Exit: synchronous settings flush, drain the log-write queue for up to 2 s, Steam shutdown, then install on close or relaunch | `App.axaml.cs` | T1 | ◐ |
 
 ## Settings
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-SET-01 | `settings.json` schema (PascalCase keys, no naming policy): window bounds, paths, last project and type, recents (8), palette recents (8), collapsed groups, cached projects, per-project settings, tool shortcuts, theme, `UseDragon` (default true; missing or null reads true), `LastUpdateCheckUtc`, `CheckComponentUpdates` (default true). The Rust reader also maps the branch-era `UseBbLinker` to `UseDragon` (C# drops it). | `Services/JsonSettingsService.cs:42-44,165-167,255-276` | T1 golden | ☐ |
-| BB-SET-02 | Per-project settings: display name, category, favourite, notes, launch config index, dvars per config, build language, step toggles and modes, presets, build mode, checked zones, run options, `QuickLaunchMap`, `LaunchOnline`, last build status/counts/time/duration, `LastPublishPrepTimestamp` | `Models/ProjectSettings.cs` | T1 golden | ☐ |
-| BB-SET-03 | Atomic write: temp file, flush, replace, keep `.bak` | `JsonSettingsService.cs` | T1 | ☐ |
-| BB-SET-04 | Debounced 400 ms. The snapshot is taken on change and written in the background, ordered by sequence. | same | T1 | ☐ |
-| BB-SET-05 | Corrupt file → `.corrupt-<ts>`, restore `.bak`. Locked file → writes blocked for the session, `LoadError` shown. | same | T1 + T3 | ☐ |
-| BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ◐ |
-| BB-SET-07 | First Rust run reads the C# `settings.json` (v1) and migrates its stringly fields to enums (v2) without data loss | new | T1 golden | ☐ |
-| BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `updates.log`, `crash.log`. Outside the data folder: the component registry `blackbird.json` (BB-COMP-01/02). | `AppPaths.cs` | T1 | ☐ |
+| BB-SET-01 | `settings.json` schema (PascalCase keys, no naming policy): window bounds, paths, last project and type, recents (8), palette recents (8), collapsed groups, cached projects, per-project settings, tool shortcuts, theme, `UseDragon` (default true; missing or null reads true), `LastUpdateCheckUtc`, `CheckComponentUpdates` (default true). The Rust reader also maps the branch-era `UseBbLinker` to `UseDragon` (C# drops it). | `Services/JsonSettingsService.cs:42-44,165-167,255-276` | T1 golden | ☑ |
+| BB-SET-02 | Per-project settings: display name, category, favourite, notes, launch config index, dvars per config, build language, step toggles and modes, presets, build mode, checked zones, run options, `QuickLaunchMap`, `LaunchOnline`, last build status/counts/time/duration, `LastPublishPrepTimestamp` | `Models/ProjectSettings.cs` | T1 golden | ☑ |
+| BB-SET-03 | Atomic write: temp file, flush, replace, keep `.bak` | `JsonSettingsService.cs` | T1 | ☑ |
+| BB-SET-04 | Debounced 400 ms. The snapshot is taken on change and written in the background, ordered by sequence. | same | T1 | ☑ |
+| BB-SET-05 | Corrupt file → `.corrupt-<ts>`, restore `.bak`. Locked file → writes blocked for the session, `LoadError` shown. | same | T1 + T3 | ☑ |
+| BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ☑ |
+| BB-SET-07 | First Rust run reads the C# `settings.json` (v1) and migrates its stringly fields to enums (v2) without data loss | new | T1 golden | ☑ |
+| BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `updates.log`, `crash.log`. Outside the data folder: the component registry `blackbird.json` (BB-COMP-01/02). | `AppPaths.cs` | T1 | ☑ |
 
 ## Install detection and setup
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-INST-01 | Lookup order: saved setting → `TA_GAME_PATH`/`TA_TOOLS_PATH` → exe in `<BO3>\bin` → Steam libraries | `Services/FileSystemService.cs` | T1 golden | ☐ |
-| BB-INST-02 | Steam libraries from HKCU `Software\Valve\Steam` plus `libraryfolders.vdf`, `appmanifest_311210`/`455130` `installdir`. **One** registry lookup (the C# code has two that disagree). | same, `MWVM` | T1 golden | ☐ |
-| BB-INST-03 | Valid game folder = `BlackOps3.exe`. Valid tools = `bin\linker_modtools.exe` + `radiant_modtools.exe`. | same | T1 | ☐ |
-| BB-INST-04 | Game language from appmanifest `UserConfig.language`, Steam → BO3 map (latam→spanish, tchinese→traditionalchinese, …) | same | T1 golden | ☐ |
-| BB-INST-05 | Setup Doctor's 12 checks (usermaps, mods and Export2Rust optional) | `ViewModels/SetupDoctorViewModel.cs` | T1 + T3 | ◐ |
-| BB-INST-06 | First Run states Searching (indicator after 150 ms), Ready, ToolsMissing, NotFound. Stale results dropped. | `ViewModels/FirstRunViewModel.cs` | T2 + T3 | ◐ |
+| BB-INST-01 | Lookup order: saved setting → `TA_GAME_PATH`/`TA_TOOLS_PATH` → exe in `<BO3>\bin` → Steam libraries | `Services/FileSystemService.cs` | T1 golden | ☑ |
+| BB-INST-02 | Steam libraries from HKCU `Software\Valve\Steam` plus `libraryfolders.vdf`, `appmanifest_311210`/`455130` `installdir`. **One** registry lookup (the C# code has two that disagree). | same, `MWVM` | T1 golden | ☑ |
+| BB-INST-03 | Valid game folder = `BlackOps3.exe`. Valid tools = `bin\linker_modtools.exe` + `radiant_modtools.exe`. | same | T1 | ☑ |
+| BB-INST-04 | Game language from appmanifest `UserConfig.language`, Steam → BO3 map (latam→spanish, tchinese→traditionalchinese, …) | same | T1 golden | ☑ |
+| BB-INST-05 | Setup Doctor's 12 checks (usermaps, mods and Export2Rust optional) | `ViewModels/SetupDoctorViewModel.cs` | T1 + T3 | ☑ |
+| BB-INST-06 | First Run states Searching (indicator after 150 ms), Ready, ToolsMissing, NotFound. Stale results dropped. | `ViewModels/FirstRunViewModel.cs` | T2 + T3 | ☑ |
 
 ## Projects
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-PROJ-01 | Map = `usermaps\<n>\zone_source\<n>.zone`. Mod = `mods\<n>\zone_source\{core,mp,cp,zm}_mod.zone` (at least one). | `FileSystemService.ScanMaps/ScanMods` | T1 golden | ☐ |
-| BB-PROJ-02 | The cached list paints first; a background rescan replaces it | `MWVM` | T2 + perf | ☐ |
+| BB-PROJ-01 | Map = `usermaps\<n>\zone_source\<n>.zone`. Mod = `mods\<n>\zone_source\{core,mp,cp,zm}_mod.zone` (at least one). | `FileSystemService.ScanMaps/ScanMods` | T1 golden | ☑ |
+| BB-PROJ-02 | The cached list paints first; a background rescan replaces it | `MWVM` | T2 + perf | ◐ |
 | BB-PROJ-03 | ~~Folder sizes~~ Dropped: the project tree doesn't show size (decision 15 Oct 2026). Remove the size walk and its cache. | `MWVM` | — | dropped |
-| BB-PROJ-04 | Published = any profile or `workshop.json` with a non-zero publisher ID | `MWVM` | T1 | ◐ |
+| BB-PROJ-04 | Published = any profile or `workshop.json` with a non-zero publisher ID | `MWVM` | T1 | ☑ |
 | BB-PROJ-05 | Filters: All, Recent, Favorites, ZM maps (`zm_`), MP maps, Mods, Published, Unpublished, custom categories | `MWVM` | T1 | ☑ |
-| BB-PROJ-06 | Grouping Maps, Mods, then the rest A–Z. Favourites first, then display name. Searching expands folded groups. | `MWVM` | T1 + T3 | ☐ |
-| BB-PROJ-07 | Search over name, display name, category, published label and notes. 150 ms debounce. Enter picks exact, then prefix, then first. | `MWVM` | T1 + T2 | ☐ |
-| BB-PROJ-08 | The project can't be switched during a build. The tree says why. | `MWVM` | T2 | ☐ |
-| BB-PROJ-09 | Layout change (CLAUDE.md "Where things go"): the project tree replaces the picker popover. Columns show Workshop state and last result. Folder sizes are no longer shown anywhere, so BB-PROJ-03 is dropped. Mod zone checkboxes replace the "Zones N of M" menu and write the same `checked zones` setting. | new | T2 + T3 | ☐ |
+| BB-PROJ-06 | Grouping Maps, Mods, then the rest A–Z. Favourites first, then display name. Searching expands folded groups. | `MWVM` | T1 + T3 | ☑ |
+| BB-PROJ-07 | Search over name, display name, category, published label and notes. 150 ms debounce. Enter picks exact, then prefix, then first. | `MWVM` | T1 + T2 | ☑ |
+| BB-PROJ-08 | The project can't be switched during a build. The tree says why. | `MWVM` | T2 | ☑ |
+| BB-PROJ-09 | Layout change (CLAUDE.md "Where things go"): the project tree replaces the picker popover. Columns show Workshop state and last result. Folder sizes are no longer shown anywhere, so BB-PROJ-03 is dropped. Mod zone checkboxes replace the "Zones N of M" menu and write the same `checked zones` setting. | new | T2 + T3 | ☑ |
 
 ## Build
 
@@ -79,7 +79,7 @@ T3 story, T5 manual smoke.
 | BB-BUILD-13 | Outcome rules: non-zero exit after a final `done: XmY.Zs` line = completed with errors; exit 0 with any `^1` line = completed with errors | same | T1 golden | ☑ |
 | BB-BUILD-14 | Modes Build, Build & run, Build & run (ignore errors). Errors block the run unless ignoring. No steps ticked + Build & run = just run. | `MWVM` | T1 | ☑ |
 | BB-BUILD-15 | The result is saved against the project the build started on, even if the user switched after | `MWVM` | T1 | ☑ |
-| BB-BUILD-16 | Presets: named step sets, plus "All steps" and "Custom" | `MWVM` | T1 + T3 | ☐ |
+| BB-BUILD-16 | Presets: named step sets, plus "All steps" and "Custom" | `MWVM` | T1 + T3 | ☑ |
 | BB-BUILD-17 | The status line shows Dragon's progress: percent, stage, asset counts, zone and language, ETA, elapsed. | `MWVM` | T3 | ☑ |
 | BB-BUILD-18 | ~~Umbra patch~~ Dropped: `LinkerUmbraPatch.cs` was removed on main (1239fa1). | — | — | dropped |
 
@@ -91,9 +91,9 @@ projects, because zone checkboxes already mean "which zones of this mod".
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-BATCH-01 | Ctrl-click toggles a project in the selection. Shift-click and Shift+↑↓ extend a range, Ctrl+A selects every visible project. Plain click or arrows go back to a single project. Group headers and zone rows are never selected. | new; official `OnEditBuild` | T2 | ☐ |
-| BB-BATCH-02 | With one project selected, everything behaves as before. With N > 1, the steps column turns into a read-only summary: one line per project with the steps it will run from its own saved settings (steps, modes, preset, ticked zones, language). The column says "Each project builds with its own saved steps. Select one project to change them." | new | T2 + T3 | ☐ |
-| BB-BATCH-03 | The Build button reads "Build N projects". All three modes stay available. Build & run (and ignoring errors) builds the whole batch, then runs the current run target (BB-GAME-08). Without "ignoring errors", the run happens only if every project in the batch built without errors. | new | T1 + T2 | ◐ |
+| BB-BATCH-01 | Ctrl-click toggles a project in the selection. Shift-click and Shift+↑↓ extend a range, Ctrl+A selects every visible project. Plain click or arrows go back to a single project. Group headers and zone rows are never selected. | new; official `OnEditBuild` | T2 | ☑ |
+| BB-BATCH-02 | With one project selected, everything behaves as before. With N > 1, the steps column turns into a read-only summary: one line per project with the steps it will run from its own saved settings (steps, modes, preset, ticked zones, language). The column says "Each project builds with its own saved steps. Select one project to change them." | new | T2 + T3 | ☑ |
+| BB-BATCH-03 | The Build button reads "Build N projects". All three modes stay available. Build & run (and ignoring errors) builds the whole batch, then runs the current run target (BB-GAME-08). Without "ignoring errors", the run happens only if every project in the batch built without errors. | new | T1 + T2 | ☑ |
 | BB-BATCH-04 | Run stays enabled with a multi-selection. Its split menu lists the run targets the selection allows (BB-GAME-08), and the main half runs the checked one. Launch config applies to whichever target runs. | new | T2 + T3 | ☑ |
 | BB-BATCH-05 | Projects build in tree order, one after another, each through its own `BuildPlan`. The gdtdb gate and link stamps apply per project. A project that ends with errors or fails doesn't stop the batch. Cancel stops the current project and marks the rest "Not built". | new | T1 | ☑ |
 | BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ☑ |
@@ -116,47 +116,47 @@ projects, because zone checkboxes already mean "which zones of this mod".
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-COMP-01 | Registry root `%LOCALAPPDATA%\BO3ModTools` (or `<BLACKBIRD_DATA_DIR>\BO3ModTools`). Install hash: FNV-1a 64 over the lower-cased canonical install path (`GetFinalPathNameByHandle`, `\\?\` stripped, `/`→`\`, trailing `\` trimmed), formatted `x16`. | `ComponentRegistry.cs:61-118` | T1 golden | ☐ |
-| BB-COMP-02 | `blackbird.json`: `id, version, path, use_dragon, dragon_path, dragon_effective, dragon_version, dragon_dev_build, written_at, last_builds{}` (≤ 100 projects, newest first), written via temp + move, best effort; rewritten on the Dragon toggle and after a component install. | `ComponentRegistry.cs:125-249` | T1 golden | ☐ |
-| BB-COMP-03 | Tools > "Components…" (palette `components`) scans off the UI thread and opens a modal: Blackbird, Apex, Dragon, Stock Library, Ultrasound, Radiant integration, each Ready / Attention / Missing with state text, detail and a "Get …" link. A second open while one is opening is ignored. | `ComponentScanner.Scan`, `MainWindow.axaml.cs:1708` | T1 + T3 | ☐ |
-| BB-COMP-04 | Detection: Apex `bin\Apex.exe` or an `asseteditor_modtools.exe` whose product name contains "Apex"; Stock Library `bin\stocklib\stocklib.exe` or the registry path, plus `stock.db`; Ultrasound `sound\snd_convert.exe` whose product name contains "Ultrasound" (or registry path, not Treyarch/Activision); Radiant `bin\plugins\RadiantPlugins.dll` + `StockLibrary\StockLibrary.dll`. | `ComponentScanner.cs`, `ComponentUpdates.IsInstalled:379` | T1 | ☐ |
-| BB-COMP-05 | "Use directly" banner from `stocklib status --install <BO3> --json` (`verdicts.use_directly.{ok,reason,fix}`, 15 s timeout), else the local rules (missing Dragon, contract mismatch, no carry, no stocklib, no index, switch off, dev build). | `ComponentScanner.cs:54-122` | T1 + T3 | ☐ |
-| BB-COMP-06 | Specs. Dragon: `Blakintosh/dragon-releases`, `bin/dragon.exe`, check `-check-update -json`, verify `-capabilities`→`version`, process `dragon`. Stock Library: `Blakintosh/stocklib-releases`, `bin/stocklib/stocklib.exe` + plugin `.dll`/`.ini` (only if `RadiantPlugins.dll` exists; `.ini` kept if present), check/verify `update-check --json`→`current`, processes `stocklib`, `radiant_modtools`. Ultrasound: `Blakintosh/ultrasound`, `sound/snd_convert.exe` + `sound/libFLAC.dll`, check `--check-update --json`, verify `--capabilities`. | `ComponentUpdates.cs:46-78` | T1 golden | ☐ |
-| BB-COMP-07 | Check contract: first `{…}` printed (`current, latest, update_available, url, bundle_url, digest (sha256:hex), notes, error`; legacy `.zip` in `url` = bundle). Fallback feed `GSCODE_UPDATE_FEED` (`{id}`) or GitHub latest, asset `<id>-X.Y.Z-win-x64.zip`. No digest, no update. Semver compare. Notes: first 3 lines, Markdown and `#` stripped. Timeouts 20 s CLI, 15 s feed. | `ComponentUpdates.ParseCheck:468`, `FetchRelease`, `Preview` | T1 golden | ☐ |
-| BB-COMP-08 | Downloads to `%TEMP%\gscode-updates\<id>\`, https/loopback/file only, SHA-256 must match, zip relative paths only and must contain the exe; a cached download with the right digest is reused. | `ComponentUpdates.DownloadAsync:662` | T1 | ☐ |
-| BB-COMP-09 | Install: only spec files written as `.new`; private backup of each replaced file in `…\<id>\backup\`; swap `target→.old`, `.new→target`; delete `updates\<id>.json`; verify the new exe starts and reports the latest version; roll back from `.old`/backup on failure; clean leftovers before each check. | `ComponentUpdates.Install:905`, `RollBack`, `CleanLeftovers` | T1 | ☐ |
-| BB-COMP-10 | Never during a build, Prepare for publish or an upload, or while `dragon`, `stocklib`, `snd_convert` or Radiant runs from this install: phase Waiting, watcher polls every 2 s (6 s while Ready) and installs once free; keeps running after a partial install. | `ComponentUpdates.WatchAsync:818`, `MWVM.ToolsBusyReason:1139` | T1 | ☐ |
-| BB-COMP-11 | Title-bar component update chip (separate from Blackbird's own): phases Idle, Checking, Downloading, Ready, Waiting, Installing, Installed, Failed; texts "Downloading…", "<Name> update" / "N component updates", "Update waiting", "Installing…", "Components updated", "Update failed"; flyout with notes and "Release notes" (https only), Install / "Install when free" / "Try again" and Later / "Don't wait" / "Close". Later hides until the next check; closing acknowledges Installed. | `ComponentUpdates.cs:215-280`, `MainWindow.axaml:141-158` | T2 + T3 | ☐ |
-| BB-COMP-12 | Help > Updates checkbox "Update Dragon, Stock Library and Ultrasound" bound to `CheckComponentUpdates` (menu stays open). It only affects the automatic check; Check now and palette `check-updates` always include components. | `MainWindow.axaml:102-105`, `MainWindow.axaml.cs:1003-1046` | T2 | ☐ |
-| BB-COMP-13 | Components rows show update badges ("X available · you have Y", "Downloading… N%", "Installing…", "Updated to X", error) and a per-row Update when downloaded; Get hidden while an update shows; dialog "Check for updates" with its status line. | `ComponentsDialogViewModel.cs`, `ComponentRow.cs` | T2 + T3 | ☐ |
-| BB-COMP-14 | After an install, Dragon is looked for again, `blackbird.json` rewritten, and the detail reads "Blackbird uses the new version from the next build." | `MWVM:1157+` | T1 | ☐ |
-| BB-COMP-15 | `BO3MT_UPDATES_MANAGED_BY=blackbird` on every build, link, gdtdb and Export2Rust convert process. | `ManagedUpdates.cs`, `BuildService.cs:86`, `Export2RustDialogViewModel.cs:301` | T1 | ☐ |
-| BB-COMP-16 | Component log lines go to `updates.log` as `[yyyy-MM-dd HH:mm:ss] Components: …`. | `ComponentUpdates.Log`, `AppUpdates.cs:24` | T1 | ☐ |
+| BB-COMP-01 | Registry root `%LOCALAPPDATA%\BO3ModTools` (or `<BLACKBIRD_DATA_DIR>\BO3ModTools`). Install hash: FNV-1a 64 over the lower-cased canonical install path (`GetFinalPathNameByHandle`, `\\?\` stripped, `/`→`\`, trailing `\` trimmed), formatted `x16`. | `ComponentRegistry.cs:61-118` | T1 golden | ☑ |
+| BB-COMP-02 | `blackbird.json`: `id, version, path, use_dragon, dragon_path, dragon_effective, dragon_version, dragon_dev_build, written_at, last_builds{}` (≤ 100 projects, newest first), written via temp + move, best effort; rewritten on the Dragon toggle and after a component install. | `ComponentRegistry.cs:125-249` | T1 golden | ☑ |
+| BB-COMP-03 | Tools > "Components…" (palette `components`) scans off the UI thread and opens a modal: Blackbird, Apex, Dragon, Stock Library, Ultrasound, Radiant integration, each Ready / Attention / Missing with state text, detail and a "Get …" link. A second open while one is opening is ignored. | `ComponentScanner.Scan`, `MainWindow.axaml.cs:1708` | T1 + T3 | ☑ |
+| BB-COMP-04 | Detection: Apex `bin\Apex.exe` or an `asseteditor_modtools.exe` whose product name contains "Apex"; Stock Library `bin\stocklib\stocklib.exe` or the registry path, plus `stock.db`; Ultrasound `sound\snd_convert.exe` whose product name contains "Ultrasound" (or registry path, not Treyarch/Activision); Radiant `bin\plugins\RadiantPlugins.dll` + `StockLibrary\StockLibrary.dll`. | `ComponentScanner.cs`, `ComponentUpdates.IsInstalled:379` | T1 | ☑ |
+| BB-COMP-05 | "Use directly" banner from `stocklib status --install <BO3> --json` (`verdicts.use_directly.{ok,reason,fix}`, 15 s timeout), else the local rules (missing Dragon, contract mismatch, no carry, no stocklib, no index, switch off, dev build). | `ComponentScanner.cs:54-122` | T1 + T3 | ☑ |
+| BB-COMP-06 | Specs. Dragon: `Blakintosh/dragon-releases`, `bin/dragon.exe`, check `-check-update -json`, verify `-capabilities`→`version`, process `dragon`. Stock Library: `Blakintosh/stocklib-releases`, `bin/stocklib/stocklib.exe` + plugin `.dll`/`.ini` (only if `RadiantPlugins.dll` exists; `.ini` kept if present), check/verify `update-check --json`→`current`, processes `stocklib`, `radiant_modtools`. Ultrasound: `Blakintosh/ultrasound`, `sound/snd_convert.exe` + `sound/libFLAC.dll`, check `--check-update --json`, verify `--capabilities`. | `ComponentUpdates.cs:46-78` | T1 golden | ☑ |
+| BB-COMP-07 | Check contract: first `{…}` printed (`current, latest, update_available, url, bundle_url, digest (sha256:hex), notes, error`; legacy `.zip` in `url` = bundle). Fallback feed `GSCODE_UPDATE_FEED` (`{id}`) or GitHub latest, asset `<id>-X.Y.Z-win-x64.zip`. No digest, no update. Semver compare. Notes: first 3 lines, Markdown and `#` stripped. Timeouts 20 s CLI, 15 s feed. | `ComponentUpdates.ParseCheck:468`, `FetchRelease`, `Preview` | T1 golden | ☑ |
+| BB-COMP-08 | Downloads to `%TEMP%\gscode-updates\<id>\`, https/loopback/file only, SHA-256 must match, zip relative paths only and must contain the exe; a cached download with the right digest is reused. | `ComponentUpdates.DownloadAsync:662` | T1 | ☑ |
+| BB-COMP-09 | Install: only spec files written as `.new`; private backup of each replaced file in `…\<id>\backup\`; swap `target→.old`, `.new→target`; delete `updates\<id>.json`; verify the new exe starts and reports the latest version; roll back from `.old`/backup on failure; clean leftovers before each check. | `ComponentUpdates.Install:905`, `RollBack`, `CleanLeftovers` | T1 | ☑ |
+| BB-COMP-10 | Never during a build, Prepare for publish or an upload, or while `dragon`, `stocklib`, `snd_convert` or Radiant runs from this install: phase Waiting, watcher polls every 2 s (6 s while Ready) and installs once free; keeps running after a partial install. | `ComponentUpdates.WatchAsync:818`, `MWVM.ToolsBusyReason:1139` | T1 | ◐ |
+| BB-COMP-11 | Title-bar component update chip (separate from Blackbird's own): phases Idle, Checking, Downloading, Ready, Waiting, Installing, Installed, Failed; texts "Downloading…", "<Name> update" / "N component updates", "Update waiting", "Installing…", "Components updated", "Update failed"; flyout with notes and "Release notes" (https only), Install / "Install when free" / "Try again" and Later / "Don't wait" / "Close". Later hides until the next check; closing acknowledges Installed. | `ComponentUpdates.cs:215-280`, `MainWindow.axaml:141-158` | T2 + T3 | ☑ |
+| BB-COMP-12 | Help > Updates checkbox "Update Dragon, Stock Library and Ultrasound" bound to `CheckComponentUpdates` (menu stays open). It only affects the automatic check; Check now and palette `check-updates` always include components. | `MainWindow.axaml:102-105`, `MainWindow.axaml.cs:1003-1046` | T2 | ☑ |
+| BB-COMP-13 | Components rows show update badges ("X available · you have Y", "Downloading… N%", "Installing…", "Updated to X", error) and a per-row Update when downloaded; Get hidden while an update shows; dialog "Check for updates" with its status line. | `ComponentsDialogViewModel.cs`, `ComponentRow.cs` | T2 + T3 | ☑ |
+| BB-COMP-14 | After an install, Dragon is looked for again, `blackbird.json` rewritten, and the detail reads "Blackbird uses the new version from the next build." | `MWVM:1157+` | T1 | ☑ |
+| BB-COMP-15 | `BO3MT_UPDATES_MANAGED_BY=blackbird` on every build, link, gdtdb and Export2Rust convert process. | `ManagedUpdates.cs`, `BuildService.cs:86`, `Export2RustDialogViewModel.cs:301` | T1 | ☑ |
+| BB-COMP-16 | Component log lines go to `updates.log` as `[yyyy-MM-dd HH:mm:ss] Components: …`. | `ComponentUpdates.Log`, `AppUpdates.cs:24` | T1 | ☑ |
 
 ## Run map (f2f7e07)
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-RUNMAP-01 | For a mod, Run is a split button; the map half shows "Main menu" or the code name, tooltip "Runs in X (Title). Pick another map." or "Runs at the main menu…"; Run's tooltip "Run the game at the main menu / in X (F5)". | f2f7e07 `MWVM`, `MainWindow.axaml` | T2 + T3 | ☐ |
-| BB-RUNMAP-02 | Picker, rebuilt on open: "Main menu" ("Loads the mod, no map"), then **Your maps** in the mod's modes (built: "Built d MMM"; unbuilt: "Not built", disabled, "m hasn't been built. Build it once to run into it."), then one group per mode ("Zombies", "Multiplayer") of built-ins minus `zm_levelcommon`; sorted by title else code name, case-insensitive; titles from `RunMaps.Titles`. | `RunMapPickerViewModel.cs`, `RunMaps.cs` | T1 golden + T3 | ☐ |
-| BB-RUNMAP-03 | Mode inference: `scripts\zm`/`scripts\mp`, `zm_`/`mp_` zone names, or `scripts/zm/` text in the first 64 KB of a zone; none or both means both, Zombies first. Footer "<Mode> maps · type to search every mode" or "Type to search maps". | `RunMaps.ModesOf` | T1 | ☐ |
-| BB-RUNMAP-04 | Search on code name or title substring; Main menu when "main menu" contains the query; other modes only while searching ("<Mode> · other mode"); an unlisted `^(zm\|mp)_[a-z0-9_]+$` adds "Use <name>" (enabled if it exists); no matches: "No map matches \"q\". Map names start with zm_ or mp_."; Enter picks the first selectable match, Down enters the list, headers and disabled rows can't be committed. | same + `MainWindow.axaml.cs` | T1 + T2 | ☐ |
-| BB-RUNMAP-05 | Stored in `ProjectSettings.QuickLaunchMap` ("" = main menu; maps always ""); a map rename rewrites references; Duplicate copies it; run command `+set fs_game <mod> [+devmap <map>]`. | f2f7e07 `MWVM` | T1 golden | ◐ |
-| BB-RUNMAP-06 | `RunMaps.Exists`: built-ins, then `usermaps\<n>`, then `<game>\zone\<n>.ff`; checked on mod switch, pick and rescan. Missing: warning glyph on the map half, Run and Build & run disabled with "<map> wasn't found. Pick another map to run.", never falls back. | f2f7e07 `MWVM` | T1 + T3 | ☐ |
-| BB-RUNMAP-07 | Palette "Run in map…" (`run-in-map`, mods only) opens the picker. | f2f7e07 `MainWindow.axaml.cs` | T2 | ☐ |
+| BB-RUNMAP-01 | For a mod, Run is a split button; the map half shows "Main menu" or the code name, tooltip "Runs in X (Title). Pick another map." or "Runs at the main menu…"; Run's tooltip "Run the game at the main menu / in X (F5)". | f2f7e07 `MWVM`, `MainWindow.axaml` | T2 + T3 | ☑ |
+| BB-RUNMAP-02 | Picker, rebuilt on open: "Main menu" ("Loads the mod, no map"), then **Your maps** in the mod's modes (built: "Built d MMM"; unbuilt: "Not built", disabled, "m hasn't been built. Build it once to run into it."), then one group per mode ("Zombies", "Multiplayer") of built-ins minus `zm_levelcommon`; sorted by title else code name, case-insensitive; titles from `RunMaps.Titles`. | `RunMapPickerViewModel.cs`, `RunMaps.cs` | T1 golden + T3 | ☑ |
+| BB-RUNMAP-03 | Mode inference: `scripts\zm`/`scripts\mp`, `zm_`/`mp_` zone names, or `scripts/zm/` text in the first 64 KB of a zone; none or both means both, Zombies first. Footer "<Mode> maps · type to search every mode" or "Type to search maps". | `RunMaps.ModesOf` | T1 | ☑ |
+| BB-RUNMAP-04 | Search on code name or title substring; Main menu when "main menu" contains the query; other modes only while searching ("<Mode> · other mode"); an unlisted `^(zm\|mp)_[a-z0-9_]+$` adds "Use <name>" (enabled if it exists); no matches: "No map matches \"q\". Map names start with zm_ or mp_."; Enter picks the first selectable match, Down enters the list, headers and disabled rows can't be committed. | same + `MainWindow.axaml.cs` | T1 + T2 | ☑ |
+| BB-RUNMAP-05 | Stored in `ProjectSettings.QuickLaunchMap` ("" = main menu; maps always ""); a map rename rewrites references; Duplicate copies it; run command `+set fs_game <mod> [+devmap <map>]`. | f2f7e07 `MWVM` | T1 golden | ☑ |
+| BB-RUNMAP-06 | `RunMaps.Exists`: built-ins, then `usermaps\<n>`, then `<game>\zone\<n>.ff`; checked on mod switch, pick and rescan. Missing: warning glyph on the map half, Run and Build & run disabled with "<map> wasn't found. Pick another map to run.", never falls back. | f2f7e07 `MWVM` | T1 + T3 | ☑ |
+| BB-RUNMAP-07 | Palette "Run in map…" (`run-in-map`, mods only) opens the picker. | f2f7e07 `MainWindow.axaml.cs` | T2 | ☑ |
 
 ## Log
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-LOG-01 | `^0`–`^9` stripped. `^1`–`^7` → colours 1–7. `^0`, `^8`, `^9` reset. | `Models/BuildLogCodes.cs` | T1 golden | ☐ |
-| BB-LOG-02 | Error = line contains `^1`. Warning = `^3` and no `^1`. | same | T1 | ☐ |
-| BB-LOG-03 | Constant cost per append. Partial lines held back. | `ViewModels/BuildLog.cs` | T1 + perf slope | ☐ |
-| BB-LOG-04 | Error and warning chips toggle filters | `Views/ColoredLogView` | T2 | ☐ |
-| BB-LOG-05 | Find: 150 ms debounce, "N of M lines". Esc resets find and filters. Ctrl+F only focuses. | same | T2 | ☐ |
-| BB-LOG-06 | Follows the tail only while scrolled to the bottom | same | T2 | ☐ |
-| BB-LOG-07 | Copy log, errors or warnings; Export (save picker); Clear (confirm, deletes the file and the stored result) | same | T2 | ◐ |
-| BB-LOG-08 | Per-project saved log loads off the UI thread; switching shows it within 50 ms | `MWVM` | perf | ☐ |
+| BB-LOG-01 | `^0`–`^9` stripped. `^1`–`^7` → colours 1–7. `^0`, `^8`, `^9` reset. | `Models/BuildLogCodes.cs` | T1 golden | ☑ |
+| BB-LOG-02 | Error = line contains `^1`. Warning = `^3` and no `^1`. | same | T1 | ☑ |
+| BB-LOG-03 | Constant cost per append. Partial lines held back. | `ViewModels/BuildLog.cs` | T1 + perf slope | ◐ |
+| BB-LOG-04 | Error and warning chips toggle filters | `Views/ColoredLogView` | T2 | ☑ |
+| BB-LOG-05 | Find: 150 ms debounce, "N of M lines". Esc resets find and filters. Ctrl+F only focuses. | same | T2 | ☑ |
+| BB-LOG-06 | Follows the tail only while scrolled to the bottom | same | T2 | ☑ |
+| BB-LOG-07 | Copy log, errors or warnings; Export (save picker); Clear (confirm, deletes the file and the stored result) | same | T2 | ☑ |
+| BB-LOG-08 | Per-project saved log loads off the UI thread; switching shows it within 50 ms | `MWVM` | perf | ◐ |
 
 ## Game
 
@@ -165,7 +165,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-GAME-01 | Offline: `BlackOps3.exe [dvars] +set fs_game X [+devmap X] [run options]`, cwd = game folder | `MWVM.LaunchGameCommand` | T1 golden | ☑ |
 | BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s). C# polls; Rust waits on process creation. | `MWVM.TrackSteamLaunchAsync` | T1 | ◐ |
 | BB-GAME-03 | Close kills the tree. Close pressed before Steam started the game kills it when it appears. | same | T1 | ☑ |
-| BB-GAME-04 | A mod's run map must exist: built-in, a `usermaps\<n>` folder, or `<game>\zone\<n>.ff` (see BB-RUNMAP-06). | `Models/RunMaps.cs` (f2f7e07) | T1 + T3 | ☐ |
+| BB-GAME-04 | A mod's run map must exist: built-in, a `usermaps\<n>` folder, or `<game>\zone\<n>.ff` (see BB-RUNMAP-06). | `Models/RunMaps.cs` (f2f7e07) | T1 + T3 | ☑ |
 | BB-GAME-05 | Run options use quote-aware splitting | `MWVM` | T1 | ☑ |
 | BB-GAME-06 | Dvars: Dev/Ship presets from the embedded zip catalogue. False bools and int 0 omitted. `isCmd` → `+name value`. | `Data/*.zip`, `Dvar.cs` | T1 golden | ☑ |
 | BB-GAME-07 | A mod's Run carries its map, picked from a searchable map picker: see BB-RUNMAP-01..07. | f2f7e07 | — | see RUNMAP |
@@ -175,46 +175,46 @@ projects, because zone checkboxes already mean "which zones of this mod".
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-OPS-01 | New map from `rex\templates\<T>\usermaps\template`: replace whole-word `template`, regenerate `guid`s, keep encoding, refuse to overwrite, roll back on failure | `Services/TemplateService.cs` | T1 golden | ◐ |
-| BB-OPS-02 | New mod: chosen zones, with a fallback zone header when the template is missing | same | T1 | ◐ |
-| BB-OPS-03 | Name rules: `^[a-z][a-z0-9_]*$`, ≤ 64, maps need `zm_`/`mp_` per template, reserved built-ins, unique | `Models/ProjectNameRules.cs` | T1 property | ◐ |
-| BB-OPS-04 | Rename: token replacement in text-like files and names (case-only via a temp name), moves `map_source\<pfx>\<n>.map` after a conflict check, keeps Workshop identity, updates profiles, reports partial renames | `MWVM` ~2152–2660 | T1 golden | ◐ |
-| BB-OPS-05 | Duplicate: skips `.xpak`, `.log`, the profiles file and `workshop_media`; resets Workshop identity | same | T1 golden | ◐ |
-| BB-OPS-06 | Delete and Clean XPaks → Recycle Bin, no confirmation. A declined permanent-delete warning = nothing deleted. | `RecycleBin` | T5 | ◐ |
-| BB-OPS-07 | Analyze: zone includes, script/asset refs, `#using`, map source, generated XPaks, duplicate GDT assets (legacy and JSON); clean identical later duplicates via the Recycle Bin, keeping line endings; open in VS Code `--goto` | `Services/ProjectAnalysisService.cs` | T1 golden + T3 | ◐ |
-| BB-OPS-08 | Export2Rust: modeless, single instance, job queue, drag-drop, stop | `Views/Export2Rust*` | T2 + T3 | ◐ |
-| BB-OPS-09 | One text-extension list and one safe-filename function (the C# code has two of each) | `TemplateService`, `MWVM` | T1 | ☐ |
+| BB-OPS-01 | New map from `rex\templates\<T>\usermaps\template`: replace whole-word `template`, regenerate `guid`s, keep encoding, refuse to overwrite, roll back on failure | `Services/TemplateService.cs` | T1 golden | ☑ |
+| BB-OPS-02 | New mod: chosen zones, with a fallback zone header when the template is missing | same | T1 | ☑ |
+| BB-OPS-03 | Name rules: `^[a-z][a-z0-9_]*$`, ≤ 64, maps need `zm_`/`mp_` per template, reserved built-ins, unique | `Models/ProjectNameRules.cs` | T1 property | ☑ |
+| BB-OPS-04 | Rename: token replacement in text-like files and names (case-only via a temp name), moves `map_source\<pfx>\<n>.map` after a conflict check, keeps Workshop identity, updates profiles, reports partial renames | `MWVM` ~2152–2660 | T1 golden | ☑ |
+| BB-OPS-05 | Duplicate: skips `.xpak`, `.log`, the profiles file and `workshop_media`; resets Workshop identity | same | T1 golden | ☑ |
+| BB-OPS-06 | Delete and Clean XPaks → Recycle Bin, no confirmation. A declined permanent-delete warning = nothing deleted. | `RecycleBin` | T5 | ☑ |
+| BB-OPS-07 | Analyze: zone includes, script/asset refs, `#using`, map source, generated XPaks, duplicate GDT assets (legacy and JSON); clean identical later duplicates via the Recycle Bin, keeping line endings; open in VS Code `--goto` | `Services/ProjectAnalysisService.cs` | T1 golden + T3 | ☑ |
+| BB-OPS-08 | Export2Rust: modeless, single instance, job queue, drag-drop, stop | `Views/Export2Rust*` | T2 + T3 | ☑ |
+| BB-OPS-09 | One text-extension list and one safe-filename function (the C# code has two of each) | `TemplateService`, `MWVM` | T1 | ◐ |
 
 ## Workshop
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-WS-01 | Steam starts lazily as app 455130 from `bin\steam\steam_api64.dll` | `Services/SteamWorkshopService.cs` | T5 | ◐ |
-| BB-WS-02 | Create item keyed by `projectKey\|profileId`, survives a timeout, and a retry reuses the item | same | T1 (FakeSteam) | ◐ |
-| BB-WS-03 | Update sets all fields, replaces only image previews (keeps videos), 30-minute timeout, progress by stage | same | T1 + T5 | ◐ |
-| BB-WS-04 | Pull from Workshop: images over HTTP, no overwrite, identical files reused. Sync diff when the dialog opens. | `MainWindow.axaml.cs` 1839–2730 | T1 + T3 | ◐ |
-| BB-WS-05 | Profiles ("Workshop versions") in `workshop.profiles.json` + `workshop_media` beside `zone`; legacy copies in `zone` migrated | `Services/WorkshopFiles.cs` | T1 golden | ◐ |
-| BB-WS-06 | `PrepareZoneForUpload` moves Blackbird's files out of `zone`. Corrupt JSON blocks every write. | same | T1 | ◐ |
-| BB-WS-07 | Preflight: Setup, Steam, Workshop files, Publish folder, Published output, Prepare for publish, Ship language, XPak cleanup, Thumbnail, Title, Description, Changelog (UTF-8 byte limits), Gallery, Map zone source, Map source, SZC, Mod zones, Selected zones | `Services/PublishPreflightBuilder.cs` | T1 golden + T3 | ◐ |
-| BB-WS-08 | BBCode toolbar (Ctrl+B/I/U) with live preview | `Views/Publish*` | T2 + T3 | ◐ |
-| BB-WS-09 | Closing during an upload asks first | `MainWindow.axaml.cs` | T2 | ◐ |
+| BB-WS-01 | Steam starts lazily as app 455130 from `bin\steam\steam_api64.dll` | `Services/SteamWorkshopService.cs` | T5 | ☑ |
+| BB-WS-02 | Create item keyed by `projectKey\|profileId`, survives a timeout, and a retry reuses the item | same | T1 (FakeSteam) | ☑ |
+| BB-WS-03 | Update sets all fields, replaces only image previews (keeps videos), 30-minute timeout, progress by stage | same | T1 + T5 | ☑ |
+| BB-WS-04 | Pull from Workshop: images over HTTP, no overwrite, identical files reused. Sync diff when the dialog opens. | `MainWindow.axaml.cs` 1839–2730 | T1 + T3 | ☑ |
+| BB-WS-05 | Profiles ("Workshop versions") in `workshop.profiles.json` + `workshop_media` beside `zone`; legacy copies in `zone` migrated | `Services/WorkshopFiles.cs` | T1 golden | ☑ |
+| BB-WS-06 | `PrepareZoneForUpload` moves Blackbird's files out of `zone`. Corrupt JSON blocks every write. | same | T1 | ☑ |
+| BB-WS-07 | Preflight: Setup, Steam, Workshop files, Publish folder, Published output, Prepare for publish, Ship language, XPak cleanup, Thumbnail, Title, Description, Changelog (UTF-8 byte limits), Gallery, Map zone source, Map source, SZC, Mod zones, Selected zones | `Services/PublishPreflightBuilder.cs` | T1 golden + T3 | ☑ |
+| BB-WS-08 | BBCode toolbar (Ctrl+B/I/U) with live preview | `Views/Publish*` | T2 + T3 | ☑ |
+| BB-WS-09 | Closing during an upload asks first | `MainWindow.axaml.cs` | T2 | ☑ |
 
 ## Updater, tools, shortcuts, palette
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-UPD-01 | Latest release of `Blakintosh/blackbird`, SHA-256 digest verified, `.new`/`.old` swap with rollback | `Services/Updater.cs` (shared with Apex) | T1 | ☐ |
-| BB-UPD-02 | Self-update only when the exe is in a BO3 `bin` | same | T1 | ☐ |
-| BB-UPD-03 | States Idle, Checking, UpToDate, CheckFailed, Downloading, DownloadFailed, Ready, InstallOnClose, Installed, InstallFailed (each with a story) | same | T3 | ☐ |
-| BB-UPD-04 | `GSCODE_UPDATE_FEED` test feed | same | T1 | ☐ |
-| BB-TOOL-01 | Asset Editor, Radiant (opens the map's `.map`), Apex when present; icons extracted and cached as PNG | `Services/IconExtractorService.cs` | T1 + T3 | ☐ |
-| BB-TOOL-02 | Custom tools: "+" picker or drop an `.exe` on the title bar; right-click Rename, Arguments, Remove | `MainWindow.axaml.cs` | T2 + T3 | ☐ |
-| BB-TOOL-03 | GSCode Library and BO3 Source Explorer links; VS Code found via PATH + PATHEXT | `MWVM` | T1 | ☐ |
-| BB-TOOL-04 | The Setup Doctor chip shows only for tool problems; the empty state owns broken paths | `MWVM` | T3 | ☐ |
-| BB-THEME-01 | Themes: Match Windows (Graphite when dark, Light when light), Graphite, Slate, Midnight, Light, from File > Theme. Midnight is new in the port. The C# value `Graphite` maps to the softer Graphite; nobody is migrated to Midnight. | `Services/AppTheme.cs` | T1 + T3 | ◐ |
-| BB-KEY-01 | F5 run or build & run (per mode), Ctrl+B build, Ctrl+N new, Ctrl+P focus the project tree's search, Ctrl+K / Ctrl+Shift+P palette, Ctrl+F find, Ctrl+Shift+A Asset Editor, Ctrl+Shift+R Radiant, Ctrl+Shift+U Publish | `MainWindow.OnWindowKeyDown` | T2 | ☐ |
-| BB-PAL-01 | About 60 actions plus every project. Scoring: exact, prefix, word start, substring, in order. Detail and keywords match at word starts. | `CommandPaletteDialogViewModel.cs` | T1 golden | ☐ |
-| BB-PAL-02 | Only runnable actions listed; only actions that ran are recorded as recents | same | T1 + T2 | ☐ |
+| BB-UPD-01 | Latest release of `Blakintosh/blackbird`, SHA-256 digest verified, `.new`/`.old` swap with rollback | `Services/Updater.cs` (shared with Apex) | T1 | ☑ |
+| BB-UPD-02 | Self-update only when the exe is in a BO3 `bin` | same | T1 | ☑ |
+| BB-UPD-03 | States Idle, Checking, UpToDate, CheckFailed, Downloading, DownloadFailed, Ready, InstallOnClose, Installed, InstallFailed (each with a story) | same | T3 | ☑ |
+| BB-UPD-04 | `GSCODE_UPDATE_FEED` test feed | same | T1 | ☑ |
+| BB-TOOL-01 | Asset Editor, Radiant (opens the map's `.map`), Apex when present; icons extracted and cached as PNG | `Services/IconExtractorService.cs` | T1 + T3 | ☑ |
+| BB-TOOL-02 | Custom tools: "+" picker or drop an `.exe` on the title bar; right-click Rename, Arguments, Remove | `MainWindow.axaml.cs` | T2 + T3 | ☑ |
+| BB-TOOL-03 | GSCode Library and BO3 Source Explorer links; VS Code found via PATH + PATHEXT | `MWVM` | T1 | ☑ |
+| BB-TOOL-04 | The Setup Doctor chip shows only for tool problems; the empty state owns broken paths | `MWVM` | T3 | ☑ |
+| BB-THEME-01 | Themes: Match Windows (Graphite when dark, Light when light), Graphite, Slate, Midnight, Light, from File > Theme. Midnight is new in the port. The C# value `Graphite` maps to the softer Graphite; nobody is migrated to Midnight. | `Services/AppTheme.cs` | T1 + T3 | ☑ |
+| BB-KEY-01 | F5 run or build & run (per mode), Ctrl+B build, Ctrl+N new, Ctrl+P focus the project tree's search, Ctrl+K / Ctrl+Shift+P palette, Ctrl+F find, Ctrl+Shift+A Asset Editor, Ctrl+Shift+R Radiant, Ctrl+Shift+U Publish | `MainWindow.OnWindowKeyDown` | T2 | ☑ |
+| BB-PAL-01 | About 60 actions plus every project. Scoring: exact, prefix, word start, substring, in order. Detail and keywords match at word starts. | `CommandPaletteDialogViewModel.cs` | T1 golden | ☑ |
+| BB-PAL-02 | Only runnable actions listed; only actions that ran are recorded as recents | same | T1 + T2 | ☑ |
 
 ## Screen states (each needs a story)
 
