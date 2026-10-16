@@ -165,6 +165,44 @@ pub fn palettes() -> &'static BTreeMap<ThemeId, Palette> {
     })
 }
 
+/// Theme tokens re-read from disk while `TITANIUM_THEMES` is set (see [`watch_tokens`]); they win over the
+/// embedded ones.
+struct LiveTokens(BTreeMap<ThemeId, Palette>);
+
+impl Global for LiveTokens {}
+
+/// Development: with `TITANIUM_THEMES=<path to tokens/themes.json>`, the theme tokens are re-read whenever that
+/// file changes and every window repaints with them, no rebuild needed. A file that doesn't parse keeps the last
+/// good tokens and says why on stderr. Without the variable this does nothing.
+pub fn watch_tokens(cx: &mut App) {
+    let Some(path) = std::env::var_os("TITANIUM_THEMES").map(std::path::PathBuf::from) else { return };
+    cx.spawn(async move |cx| {
+        let mut seen = None;
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+            // allow: a development-only file watch on the token file named by TITANIUM_THEMES.
+            #[allow(clippy::disallowed_methods)]
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            if modified.is_none() || modified == seen {
+                continue;
+            }
+            seen = modified;
+            #[allow(clippy::disallowed_methods)]
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            match serde_json::from_str::<BTreeMap<ThemeId, Palette>>(&text) {
+                Ok(tokens) => cx.update(|cx| {
+                    cx.set_global(LiveTokens(tokens));
+                    let id = Theme::get(cx).id;
+                    Theme::set(id, cx);
+                }),
+                #[allow(clippy::print_stderr)]
+                Err(error) => eprintln!("titanium: {} isn't valid theme tokens, keeping the last good ones: {error}", path.display()),
+            }
+        }
+    })
+    .detach();
+}
+
 /// The active theme, as a GPUI global.
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -186,7 +224,8 @@ impl Theme {
     /// Every `ThemeId` is in the token file (checked by `tests/tokens.rs`), so the lookup can't miss
     /// in a tested build; if it somehow does, the current theme stays.
     pub fn set(id: ThemeId, cx: &mut App) {
-        let Some(palette) = palettes().get(&id).copied() else { return };
+        let live = cx.try_global::<LiveTokens>().and_then(|l| l.0.get(&id).copied());
+        let Some(palette) = live.or_else(|| palettes().get(&id).copied()) else { return };
         let backdrop = cx.try_global::<Theme>().is_some_and(|t| t.backdrop);
         cx.set_global(Theme { id, palette, backdrop });
         sync_kit(id, &palette, cx);

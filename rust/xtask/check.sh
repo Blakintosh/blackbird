@@ -14,6 +14,7 @@ stop_ours() {
   powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='modlauncher.exe'\" | ? { \$_.ExecutablePath -eq '$APP' } | % { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1
 }
 
+stop_ours  # an app left open (hot.sh) holds the exe
 if ! built=$(cargo build -q -p blackbird -p chase --features blackbird/chase 2>&1); then echo "$built"; exit 100; fi
 template="$PWD/target/check-template"
 rm -rf "$template"

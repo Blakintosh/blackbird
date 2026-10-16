@@ -1,0 +1,8 @@
+# To the main window after building the fake map, so the log, the tree's result and the status bar are filled.
+# For xtask/hot.sh: `hot.sh scenarios/to/built-map.chase`.
+click role:treeitem "map:zm_fake"
+click role:checkbox "Link"
+key ctrl-b
+timeout 20000
+expect role:status | value ~ Build succeeded
+hover role:status

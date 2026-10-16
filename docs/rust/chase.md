@@ -116,6 +116,22 @@ Titanium exposes what scenarios need, as real accessibility:
 - the status bar is a `Status` valued at its message;
 - dialogs are named by their title.
 
+### The fast loop: `xtask/hot.sh`
+
+`rust/xtask/hot.sh scenarios/to/file-menu.chase` rebuilds, restarts the app on fresh fake data, replays the scenario
+to the screen being worked on and screenshots it to `target/chase/hot/now.png`. The app stays open afterwards for
+`chase` to poke at. After a one-line edit that takes about 4 s: 3 s to build, 0.5 to start, 0.4 to replay.
+`--watch` repeats it on every save under `crates/*/src`, and `--theme` picks a theme.
+
+- **Theme colours reload live.** `hot.sh` starts the app with `TITANIUM_THEMES` pointing at
+  `crates/titanium/tokens/themes.json`. Saving that file repaints the open window in under a second, with no rebuild.
+  A file that doesn't parse keeps the last good colours and says why.
+- **Rust code isn't hot-patched.** It's a hot restart; the scenario puts you back where you were.
+- **`scenarios/to/`** holds the short "get me to this screen" scenarios.
+- **Finding GPUI Kit APIs.** `cargo xtask kit-index` writes a grep-able index of the locked versions' public API to
+  `target/kit-index/`: `rg -i escape rust/target/kit-index/`. `docs/rust/kit-notes.md` has the behaviour the index
+  can't show.
+
 ### Screens: `xtask/golden.sh`
 
 `scenarios/golden/screens.chase` walks through the main screens and every dialog with a `shot <name>` after each,

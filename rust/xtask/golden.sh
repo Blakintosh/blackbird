@@ -20,6 +20,7 @@ stop_ours() {
 }
 
 if [ "$mode" != "--compare" ]; then
+  stop_ours  # an app left open (hot.sh) holds the exe
   if ! built=$(cargo build -q -p blackbird -p chase --features blackbird/chase 2>&1); then echo "$built"; exit 100; fi
   template="$PWD/target/check-template"
   rm -rf "$template"
