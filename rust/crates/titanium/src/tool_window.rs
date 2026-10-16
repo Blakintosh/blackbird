@@ -8,7 +8,6 @@ use gpui_kit::{
     Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
 
-use crate::icon::Icon;
 use crate::theme::{Fg, Theme};
 use crate::tokens::{Space, Text};
 
@@ -84,7 +83,7 @@ impl RenderOnce for ToolShell {
                 .gap(Space::S2.px())
                 .pl(px(2.))
                 .text_color(p.muted.hsla())
-                .child(Icon::Logo.small())
+                .child(crate::mark::mark(crate::mark::MarkSize::Small, cx))
                 .child(crate::primitives::text(Text::Caption, self.title.clone()).fg(Fg::Muted)),
         );
         div()

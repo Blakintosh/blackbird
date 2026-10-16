@@ -49,6 +49,11 @@ fn main() {
         let settings = settings_model::SettingsModel::load();
         let theme = appearance::theme_id(&settings.snapshot.theme, titanium::theme::system_is_dark(cx));
         titanium::init(theme, cx);
+        titanium::app::set_app_mark(
+            include_bytes!("../../../../Blackbird/Assets/blackbird_32.png"),
+            include_bytes!("../../../../Blackbird/Assets/blackbird_64.png"),
+            cx,
+        );
         keys::bind(cx);
         // Mica only where Windows grants it; otherwise the solid theme colour (BB-BOOT-06).
         // `BLACKBIRD_MICA=0` keeps the solid colour (comparisons, screenshots).

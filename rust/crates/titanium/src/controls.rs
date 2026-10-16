@@ -420,7 +420,7 @@ impl RenderOnce for EmptyState {
             .items_center()
             .justify_center()
             .text_color(p.muted.hsla())
-            .child(Icon::Logo.large());
+            .child(crate::mark::mark(crate::mark::MarkSize::Large, cx));
         div()
             .id(self.id)
             .role(Role::Group)

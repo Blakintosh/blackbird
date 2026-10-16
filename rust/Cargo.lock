@@ -724,6 +724,7 @@ dependencies = [
  "bo3",
  "chase",
  "chrono",
+ "embed-resource",
  "serde_json",
  "smol",
  "titanium",

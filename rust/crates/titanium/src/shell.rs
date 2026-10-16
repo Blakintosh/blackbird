@@ -8,7 +8,6 @@ use gpui_kit::{
 };
 
 use crate::controls::ProgressLine;
-use crate::icon::Icon;
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space};
 
@@ -56,7 +55,7 @@ impl RenderOnce for TitleBar {
                 .h_full()
                 .gap(px(2.))
                 .pl(px(2.))
-                .child(div().mr(px(6.)).text_color(p.fg.hsla()).child(Icon::Logo.small()))
+                .child(div().mr(px(6.)).text_color(p.fg.hsla()).child(crate::mark::mark(crate::mark::MarkSize::Small, cx)))
                 .children(self.left)
                 .child(div().flex_1())
                 .children(self.right),

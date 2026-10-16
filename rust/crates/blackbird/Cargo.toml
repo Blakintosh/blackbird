@@ -27,6 +27,10 @@ anyhow.workspace = true
 async-channel = "2"
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
+[build-dependencies]
+# The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.
+embed-resource = "3"
+
 [features]
 # Debug builds for agents: the Chase probe with tree, shots and input.
 chase = ["dep:chase"]

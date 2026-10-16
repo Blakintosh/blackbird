@@ -9,6 +9,7 @@ pub mod dialog;
 pub mod field;
 pub mod icon;
 pub mod list;
+pub mod mark;
 pub mod lists;
 pub mod logview;
 pub mod media;
@@ -85,6 +86,7 @@ pub mod prelude {
 
 /// Re-exports the app shell needs to start GPUI. Kept separate from the prelude on purpose.
 pub mod app {
+    pub use crate::mark::set_app_mark;
     pub use gpui_kit::open_window;
 
     /// Asks Windows for one folder (the native picker). Resolves to `None` when the user cancels; an error when
