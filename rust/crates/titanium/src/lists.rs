@@ -1,12 +1,11 @@
-//! Rows for tool windows and dialogs: a status `Glyph`, a selectable `ListRow`, the virtualised `VirtualRows`, and
-//! the preflight `Banner` with its `CheckRow`s.
+//! Rows for tool windows and dialogs: a status `Glyph`, a selectable `ListRow`, and the `Banner` with its `CheckRow`s
+//! (Publish preflight, Setup Doctor, Components). Long lists go in `VirtualList`.
 
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
+    StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 
 use crate::button::Button;
@@ -34,9 +33,43 @@ pub struct Glyph {
 }
 
 impl Glyph {
+    /// An icon in an intent colour; `label` ("" for none) is its tooltip and accessible name.
     pub fn new(icon: Icon, intent: Option<Intent>, label: impl Into<SharedString>) -> Self {
         Glyph { icon, intent, label: label.into() }
     }
+
+    /// A check's outcome: each status has one glyph and one colour.
+    pub fn status(status: CheckStatus) -> Self {
+        let (icon, intent, label) = match status {
+            CheckStatus::Passed => (Icon::Check, Some(Intent::Positive), "Found"),
+            CheckStatus::Missing => (Icon::Close, Some(Intent::Danger), "Missing"),
+            CheckStatus::Optional => (Icon::Minus, None, "Optional"),
+            CheckStatus::Warning => (Icon::Warning, Some(Intent::Caution), "Needs attention"),
+            CheckStatus::Unknown => (Icon::Search, None, "Not checked yet"),
+        };
+        Glyph::new(icon, intent, label)
+    }
+
+    /// Says what the glyph means here ("Missing (required)").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
+    }
+}
+
+/// What a check found (Setup Doctor, First Run).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckStatus {
+    /// In place (green check).
+    Passed,
+    /// A required item is missing (rose cross): it blocks.
+    Missing,
+    /// An optional item is missing (muted dash): it doesn't block.
+    Optional,
+    /// Found, but something needs attention (amber triangle).
+    Warning,
+    /// Not checked yet (muted).
+    Unknown,
 }
 
 impl RenderOnce for Glyph {
@@ -44,18 +77,22 @@ impl RenderOnce for Glyph {
         let p = &Theme::get(cx).palette;
         let color = self.intent.map_or(p.subtle, |i| p.intent(i));
         let label = self.label.clone();
-        div()
+        let el = div()
             .id(SharedString::from(format!("glyph-{}", self.label)))
             .role(Role::Image)
-            .aria_label(self.label)
+            .aria_label(self.label.clone())
             .flex_none()
             .size(px(18.))
             .flex()
             .items_center()
             .justify_center()
             .text_color(color.hsla())
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
-            .child(self.icon.small())
+            .child(self.icon.small());
+        if label.is_empty() {
+            el
+        } else {
+            el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+        }
     }
 }
 
@@ -165,74 +202,6 @@ impl RenderOnce for ListRow {
     }
 }
 
-/// How tall each row of a `VirtualRows` is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowHeight {
-    /// 32 px: a title only.
-    Single,
-    /// 44 px: a title and a detail line.
-    Double,
-}
-
-type RowsBuilder = Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement>>;
-
-/// A virtualised list of fixed-height rows: only the visible rows are built.
-///
-/// # Use when
-/// A list that can grow past a screenful (findings, an export queue); usually of `ListRow`s.
-/// # Don't use when
-/// A handful of fixed items: compose them in a `vstack`.
-/// # Example
-/// ```ignore
-/// VirtualRows::new("jobs", "Export queue", jobs.len(), RowHeight::Double, &scroll, move |range, _, cx| …)
-/// ```
-#[derive(IntoElement)]
-pub struct VirtualRows {
-    id: SharedString,
-    label: SharedString,
-    count: usize,
-    height: RowHeight,
-    scroll: UniformListScrollHandle,
-    build: RowsBuilder,
-}
-
-impl VirtualRows {
-    pub fn new(
-        id: impl Into<SharedString>,
-        label: impl Into<SharedString>,
-        count: usize,
-        height: RowHeight,
-        scroll: &UniformListScrollHandle,
-        build: impl Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
-    ) -> Self {
-        VirtualRows { id: id.into(), label: label.into(), count, height, scroll: scroll.clone(), build: Rc::new(build) }
-    }
-}
-
-impl RenderOnce for VirtualRows {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let row_height = match self.height {
-            RowHeight::Single => px(32.),
-            RowHeight::Double => px(44.),
-        };
-        let build = self.build.clone();
-        div()
-            .id(self.id.clone())
-            .role(Role::List)
-            .aria_label(self.label)
-            .test_support()
-            .size_full()
-            .p(Space::S1.px())
-            .child(
-                uniform_list(SharedString::from(format!("{}-rows", self.id)), self.count, move |range, window, cx| {
-                    build(range, window, cx).into_iter().map(|row| div().h(row_height).child(row).into_any_element()).collect::<Vec<_>>()
-                })
-                .size_full()
-                .track_scroll(&self.scroll),
-            )
-    }
-}
-
 /// One preflight row: severity glyph, a bold title, the sentence, and up to two fix buttons.
 ///
 /// # Use when
@@ -250,12 +219,18 @@ pub struct CheckRow {
     title: SharedString,
     detail: SharedString,
     tooltip: Option<SharedString>,
+    mono: bool,
     actions: Vec<Button>,
 }
 
 impl CheckRow {
     pub fn new(id: impl Into<ElementId>, glyph: Glyph, title: impl Into<SharedString>, detail: impl Into<SharedString>) -> Self {
-        CheckRow { id: id.into(), glyph, title: title.into(), detail: detail.into(), tooltip: None, actions: Vec::new() }
+        CheckRow { id: id.into(), glyph, title: title.into(), detail: detail.into(), tooltip: None, mono: false, actions: Vec::new() }
+    }
+    /// The detail is a path or a name: mono, one line, cut at the end.
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
     }
     /// The technical detail (a path, Steam's words), on hover over the sentence.
     pub fn tooltip(mut self, tooltip: Option<impl Into<SharedString>>) -> Self {
@@ -271,7 +246,12 @@ impl CheckRow {
 impl RenderOnce for CheckRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = &Theme::get(cx).palette;
-        let mut detail = div().id("detail").child(crate::primitives::text(Text::Caption, self.detail).fg(Fg::Muted));
+        let detail_text = if self.mono {
+            crate::primitives::text(Text::MonoSmall, self.detail).fg(Fg::Subtle).truncate()
+        } else {
+            crate::primitives::text(Text::Caption, self.detail).fg(Fg::Muted)
+        };
+        let mut detail = div().id("detail").min_w_0().child(detail_text);
         if let Some(tip) = self.tooltip {
             detail = detail.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
         }
@@ -317,6 +297,7 @@ pub struct Banner {
     intent: Intent,
     icon: Icon,
     summary: SharedString,
+    message: Option<SharedString>,
     rows: Vec<AnyElement>,
     show_rows: bool,
     toggle: Option<(bool, RowClick)>,
@@ -324,7 +305,12 @@ pub struct Banner {
 
 impl Banner {
     pub fn new(id: impl Into<ElementId>, intent: Intent, icon: Icon, summary: impl Into<SharedString>) -> Self {
-        Banner { id: id.into(), intent, icon, summary: summary.into(), rows: Vec::new(), show_rows: true, toggle: None }
+        Banner { id: id.into(), intent, icon, summary: summary.into(), message: None, rows: Vec::new(), show_rows: true, toggle: None }
+    }
+    /// The reason under the summary ("Dragon isn't installed…").
+    pub fn message(mut self, message: impl Into<SharedString>) -> Self {
+        self.message = Some(message.into());
+        self
     }
     pub fn rows(mut self, rows: Vec<AnyElement>, show: bool) -> Self {
         self.rows = rows;
@@ -368,7 +354,16 @@ impl RenderOnce for Banner {
                     .pl(Space::S4.px())
                     .pr(Space::S2.px())
                     .child(div().text_color(color.hsla()).child(self.icon.kit()))
-                    .child(div().flex_1().child(crate::primitives::text(Text::BodyStrong, self.summary)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .py(Space::S2.px())
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(crate::primitives::text(Text::BodyStrong, self.summary))
+                            .children(self.message.map(|m| crate::primitives::text(Text::Caption, m).fg(Fg::Muted))),
+                    )
                     .children(toggle),
             )
             .children(

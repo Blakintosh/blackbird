@@ -327,9 +327,8 @@ fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor) -> impl IntoElement {
                 .filter_map(|i| m.checks.get(i))
                 .map(|c| {
                     let (status, meaning) = check_status(c);
-                    ChecklistRow::new(SharedString::from(c.kind.label()), status, c.kind.label())
-                        .detail(c.detail())
-                        .status_text(meaning)
+                    CheckRow::new(SharedString::from(c.kind.label()), Glyph::status(status).label(meaning), c.kind.label(), c.detail())
+                        .mono()
                         .into_any_element()
                 })
                 .collect()

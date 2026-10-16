@@ -407,7 +407,7 @@ impl AnalysisWindow {
         let count = rows.len();
         Card::new()
             .grow()
-            .child(VirtualRows::new("findings", "Findings", count, RowHeight::Double, &self.scroll, move |range, _, _| {
+            .child(VirtualList::new("findings", count, &self.scroll, move |range, _, _| {
                 range
                     .filter_map(|n| rows.get(n))
                     .map(|(index, issue, location)| {
@@ -424,7 +424,9 @@ impl AnalysisWindow {
                         row.into_any_element()
                     })
                     .collect()
-            }))
+            })
+            .label("Findings")
+            .row_height(RowHeight::Double))
             .into_any_element()
     }
 }

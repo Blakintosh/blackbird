@@ -191,7 +191,15 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
         let left = match (spec.error.clone(), spec.status) {
             (Some(error), _) => div().text_color(p.danger.hsla()).child(error).into_any_element(),
             // A row, so a link-style button keeps its own width instead of stretching across the footer.
-            (None, Some(status)) => div().flex().items_center().text_color(p.muted.hsla()).child(status).into_any_element(),
+            // A long sentence wraps beside the buttons instead of running under them.
+            (None, Some(status)) => div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .text_color(p.muted.hsla())
+                .child(div().flex_1().min_w_0().child(status))
+                .into_any_element(),
             (None, None) => div().into_any_element(),
         };
         let footer = div()
@@ -199,10 +207,13 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             .items_center()
             .gap(Space::S2.px())
             .w_full()
-            .child(div().flex_1().min_w_0().child(left))
-            .child(cancel)
-            .children(secondary)
-            .children(primary.filter(|_| !spec.hide_primary));
+            .child(div().flex_1().min_w_0().child(left));
+        // The accent button is always rightmost: in a message that's Close, after the secondary action.
+        let footer = if spec.informational {
+            footer.children(secondary).child(cancel)
+        } else {
+            footer.child(cancel).children(secondary).children(primary.filter(|_| !spec.hide_primary))
+        };
         // Enter runs the primary, except a destructive one (a deliberate click) or one that can't run yet;
         // in a message it closes. The dialog closes itself on success, so this never closes it.
         let enter = spec.on_primary.clone();

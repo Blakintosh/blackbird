@@ -54,7 +54,7 @@ fn app_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
     let state = app.state();
     let header = hstack()
         .gap(Space::S2)
-        .children(app.is_failed().then(|| ChipGlyph::new(Icon::Warning, Some(Intent::Caution))))
+        .children(app.is_failed().then(|| Glyph::new(Icon::Warning, Some(Intent::Caution), "Failed")))
         .child(
             vstack()
                 .gap(Space::S0_5)
@@ -151,7 +151,7 @@ fn component_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement
     let send = |event: fn() -> ComponentEvent| on_comp(updates, event);
     let header = hstack()
         .gap(Space::S2)
-        .children(comps.is_failed().then(|| ChipGlyph::new(Icon::Warning, Some(Intent::Caution))))
+        .children(comps.is_failed().then(|| Glyph::new(Icon::Warning, Some(Intent::Caution), "Failed")))
         .child(
             vstack()
                 .gap(Space::S0_5)

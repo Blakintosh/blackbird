@@ -356,7 +356,7 @@ impl Render for Export2RustWindow {
             let jobs = self.jobs.clone();
             let selected = self.selected;
             let pick = this.clone();
-            VirtualRows::new("jobs", "Export queue", jobs.len(), RowHeight::Double, &self.list_scroll, move |range, _, _| {
+            VirtualList::new("jobs", jobs.len(), &self.list_scroll, move |range, _, _| {
                 range
                     .filter_map(|i| jobs.get(i).map(|job| (i, job)))
                     .map(|(i, job)| {
@@ -373,6 +373,8 @@ impl Render for Export2RustWindow {
                     })
                     .collect()
             })
+            .label("Export queue")
+            .row_height(RowHeight::Double)
             .into_any_element()
         };
         let output = Card::new()

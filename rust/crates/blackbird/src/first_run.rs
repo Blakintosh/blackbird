@@ -296,7 +296,7 @@ fn card(model: &Entity<FirstRun>, m: &FirstRun) -> impl IntoElement {
         }
         lines = lines.child(row.child(action("check-again", "Check again", FirstRun::recheck)));
     }
-    well.child(hstack().gap(Space::S4).align(Align::Start).child(StatusGlyph::new(glyph)).child(lines))
+    well.child(hstack().gap(Space::S4).align(Align::Start).child(Glyph::status(glyph)).child(lines))
 }
 
 #[cfg(test)]

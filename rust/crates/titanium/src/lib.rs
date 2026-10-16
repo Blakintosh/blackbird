@@ -3,7 +3,6 @@
 //! App code imports `titanium::prelude::*` and nothing from GPUI or GPUI Kit directly.
 
 pub mod button;
-pub mod checklist;
 pub mod color;
 pub mod controls;
 pub mod dialog;
@@ -60,21 +59,20 @@ pub mod overlay {
 
 pub mod prelude {
     pub use crate::button::{Button, ButtonKind, IconButton};
-    pub use crate::checklist::{CheckStatus, ChecklistRow, StatusGlyph};
     pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
-    pub use crate::lists::{Banner, CheckRow, Glyph, ListRow, RowHeight, VirtualRows};
+    pub use crate::lists::{Banner, CheckRow, CheckStatus, Glyph, ListRow};
     pub use crate::media::{AreaHeight, DropZone, TextArea, TextAreaState, ThumbSize, Thumbnail, pick_files, pick_save_path, text_area};
     pub use crate::tool_window::ToolShell;
     pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
     pub use crate::icon::Icon;
-    pub use crate::list::{ListHeight, VirtualList};
+    pub use crate::list::{ListHeight, RowHeight, VirtualList};
     pub use crate::logview::{LogSource, LogTone, LogView};
     pub use crate::menu::{MenuButton, MenuEntry, SplitButton};
     pub use crate::palette::{PaletteItem, PaletteSource};
     pub use crate::primitives::{Align, Justify, KeyScope, Stack, divider, hstack, key_scope, panel, spacer, text, vstack};
     pub use crate::shell::{Card, StatusBar, TitleBar, Toolbar, VerticalSplit, window_options};
-    pub use crate::titlebar_parts::{ChipGlyph, NoticeBanner, PinDropZone, ToolButton, UpdateChip};
+    pub use crate::titlebar_parts::{DropOverlay, ToolButton, UpdateChip};
     pub use crate::theme::{Border, Fg, Intent, Surface, Theme, ThemeId};
     pub use crate::tokens::{ControlSize, Radius, Space, Text, Width};
     pub use crate::tree::{Cell, Columns, TreeEvent, TreeRow, TreeSource, TreeTable};

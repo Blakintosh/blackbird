@@ -61,7 +61,7 @@ pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>,
             crate::updates_view::component_chip(&bench.updates, cx),
         ).children(doctor));
     let pinned = bench.tools.clone();
-    PinDropZone::new("pin-drop", "Drop to pin this program to the title bar", bar)
+    DropOverlay::new("pin-drop", "Drop to pin this program to the title bar", bar)
         .accept(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
         .on_drop(move |paths, _, cx| {
             pinned.update(cx, |t, cx| {

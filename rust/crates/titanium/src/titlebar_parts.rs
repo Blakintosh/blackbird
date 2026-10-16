@@ -1,5 +1,5 @@
 //! Title-bar pieces: `UpdateChip` (a chip that opens a flyout), `ToolButton` (a launcher with the program's own
-//! icon and a right-click menu) and `PinDropZone` (an overlay that takes dropped files).
+//! icon and a right-click menu) and `DropOverlay` (an overlay that takes dropped files).
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -230,11 +230,11 @@ impl RenderOnce for ToolButton {
 /// Reordering items inside the app.
 /// # Example
 /// ```ignore
-/// PinDropZone::new("pin-drop", "Drop to pin this program to the title bar", title_bar)
+/// DropOverlay::new("pin-drop", "Drop to pin this program to the title bar", title_bar)
 ///     .accept(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))).on_drop(|paths, _, cx| …)
 /// ```
 #[derive(IntoElement)]
-pub struct PinDropZone {
+pub struct DropOverlay {
     id: ElementId,
     message: SharedString,
     child: AnyElement,
@@ -242,9 +242,9 @@ pub struct PinDropZone {
     on_drop: Option<DropHandler>,
 }
 
-impl PinDropZone {
+impl DropOverlay {
     pub fn new(id: impl Into<ElementId>, message: impl Into<SharedString>, child: impl IntoElement) -> Self {
-        PinDropZone { id: id.into(), message: message.into(), child: child.into_any_element(), accept: Rc::new(|_| true), on_drop: None }
+        DropOverlay { id: id.into(), message: message.into(), child: child.into_any_element(), accept: Rc::new(|_| true), on_drop: None }
     }
     /// Which files the zone takes.
     pub fn accept(mut self, accept: impl Fn(&Path) -> bool + 'static) -> Self {
@@ -257,7 +257,7 @@ impl PinDropZone {
     }
 }
 
-impl RenderOnce for PinDropZone {
+impl RenderOnce for DropOverlay {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = Theme::get(cx).palette;
         let accept = self.accept.clone();
@@ -309,74 +309,7 @@ impl RenderOnce for PinDropZone {
 /// The glyph is clickable: use `IconButton`.
 /// # Example
 /// ```ignore
-/// ChipGlyph::new(Icon::CircleCheck, Some(Intent::Positive))
-/// ```
-#[derive(IntoElement)]
-pub struct ChipGlyph {
-    icon: Icon,
-    intent: Option<Intent>,
-}
-
-impl ChipGlyph {
-    pub fn new(icon: Icon, intent: Option<Intent>) -> Self {
-        ChipGlyph { icon, intent }
-    }
-}
-
-impl RenderOnce for ChipGlyph {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
-        let color = self.intent.map_or(p.subtle, |i| p.intent(i));
-        div().flex_none().pt(px(2.)).text_color(color.hsla()).child(self.icon.small())
-    }
-}
-
-/// A tinted banner: one fact in a line, and the reason under it ("Use directly is on").
-///
-/// # Use when
-/// A verdict at the top of a dialog that the rows below explain.
-/// # Don't use when
-/// An error after an action: use the dialog's inline error.
-/// # Example
-/// ```ignore
-/// NoticeBanner::new("Use directly is off", "Dragon isn't installed…").intent(Intent::Caution)
-/// ```
-#[derive(IntoElement)]
-pub struct NoticeBanner {
-    title: SharedString,
-    message: SharedString,
-    intent: Intent,
-}
-
-impl NoticeBanner {
-    pub fn new(title: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
-        NoticeBanner { title: title.into(), message: message.into(), intent: Intent::Accent }
-    }
-    pub fn intent(mut self, intent: Intent) -> Self {
-        self.intent = intent;
-        self
-    }
-}
-
-impl RenderOnce for NoticeBanner {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::get(cx).palette;
-        let tone = p.intent(self.intent);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .px(px(14.))
-            .py(px(10.))
-            .rounded(Radius::Lg.px())
-            .border_1()
-            .border_color(tone.with_alpha(0.45).hsla())
-            .bg(tone.with_alpha(0.10).hsla())
-            .child(crate::primitives::text(crate::tokens::Text::BodyStrong, self.title))
-            .child(crate::primitives::text(crate::tokens::Text::Caption, self.message).fg(crate::theme::Fg::Muted))
-    }
-}
-
+/// crate::lists::Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "")
 /// Stories for the chips, tool buttons and the drop overlay.
 pub fn stories() -> crate::story::Stories {
     use crate::primitives::{hstack, text};
@@ -419,16 +352,19 @@ pub fn stories() -> crate::story::Stories {
             render: |_, _| {
                 crate::primitives::vstack()
                     .gap(Space::S2)
-                    .child(NoticeBanner::new("Use directly is on", "Stock assets link by name.").intent(Intent::Positive))
-                    .child(NoticeBanner::new("Use directly is off", "Dragon isn't installed, so only the stock linker is available.").intent(Intent::Caution))
-                    .child(hstack().gap(Space::S2).child(ChipGlyph::new(Icon::CircleCheck, Some(Intent::Positive))).child(ChipGlyph::new(Icon::Warning, Some(Intent::Caution))).child(ChipGlyph::new(Icon::CircleDashed, None)))
+                    .child(crate::lists::Banner::new("on", Intent::Positive, Icon::CircleCheck, "Use directly is on").message("Stock assets link by name."))
+                    .child(
+                        crate::lists::Banner::new("off", Intent::Caution, Icon::Warning, "Use directly is off")
+                            .message("Dragon isn't installed, so only the stock linker is available."),
+                    )
+                    .child(hstack().gap(Space::S2).child(crate::lists::Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "")).child(crate::lists::Glyph::new(Icon::Warning, Some(Intent::Caution), "")).child(crate::lists::Glyph::new(Icon::CircleDashed, None, "")))
                     .into_any_element()
             },
         },
         Story {
             name: "drop-zone/idle",
             render: |_, _| {
-                PinDropZone::new("drop", "Drop to pin this program to the title bar", hstack().pad(Space::S2).child(text(Text::Body, "Title bar")))
+                DropOverlay::new("drop", "Drop to pin this program to the title bar", hstack().pad(Space::S2).child(text(Text::Body, "Title bar")))
                     .into_any_element()
             },
         },

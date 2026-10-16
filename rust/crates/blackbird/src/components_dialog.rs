@@ -53,9 +53,9 @@ fn show(report: Rc<ComponentsReport>, updates: Entity<Updates>, window: &mut Win
         for (i, row) in report.rows.iter().enumerate() {
             let update = u.comps.find(row.id).cloned();
             let glyph = match row.state {
-                RowState::Ready => ChipGlyph::new(Icon::CircleCheck, Some(Intent::Positive)),
-                RowState::Attention => ChipGlyph::new(Icon::Warning, Some(Intent::Caution)),
-                RowState::Missing => ChipGlyph::new(Icon::CircleDashed, None),
+                RowState::Ready => Glyph::new(Icon::CircleCheck, Some(Intent::Positive), ""),
+                RowState::Attention => Glyph::new(Icon::Warning, Some(Intent::Caution), ""),
+                RowState::Missing => Glyph::new(Icon::CircleDashed, None, ""),
             };
             let install = update.as_ref().filter(|u| u.can_install_now()).map(|item| {
                 let (updates, id) = (updates.clone(), item.id().to_string());
@@ -98,7 +98,15 @@ fn show(report: Rc<ComponentsReport>, updates: Entity<Updates>, window: &mut Win
         }
         let body = vstack()
             .gap(Space::S3)
-            .child(NoticeBanner::new(title, report.use_directly_reason.clone()).intent(intent))
+            .child({
+                let icon = match intent {
+                    Intent::Positive => Icon::CircleCheck,
+                    Intent::Caution => Icon::Warning,
+                    Intent::Danger => Icon::Error,
+                    _ => Icon::Info,
+                };
+                Banner::new("use-directly", intent, icon, title).message(report.use_directly_reason.clone())
+            })
             .child(Card::new().child(rows));
         let check = updates.clone();
         DialogSpec::message("Components", body, "Close")

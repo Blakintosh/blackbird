@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, StatefulInteractiveElement, ParentElement, RenderOnce, Role, SharedString, Styled,
+    TestSupportExt, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
 use crate::theme::Theme;
@@ -34,6 +34,15 @@ impl ListHeight {
     }
 }
 
+/// A fixed height for every row, when rows shouldn't take the first row's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowHeight {
+    /// 32 px: a title only.
+    Single,
+    /// 44 px: a title and a detail line.
+    Double,
+}
+
 /// A virtualised list of rows of one height (the first row's). Rows come from a builder called with the visible
 /// range, so a list of 10,000 rows costs what its visible rows cost.
 ///
@@ -54,6 +63,8 @@ pub struct VirtualList {
     rows: RowBuilder,
     height: ListHeight,
     empty: Option<SharedString>,
+    label: Option<SharedString>,
+    row_height: Option<RowHeight>,
 }
 
 impl VirtualList {
@@ -70,11 +81,24 @@ impl VirtualList {
             rows: Rc::new(rows),
             height: ListHeight::Fill,
             empty: None,
+            label: None,
+            row_height: None,
         }
     }
 
     pub fn height(mut self, height: ListHeight) -> Self {
         self.height = height;
+        self
+    }
+
+    /// The list's accessible name ("Export queue").
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub fn row_height(mut self, height: RowHeight) -> Self {
+        self.row_height = Some(height);
         self
     }
 
@@ -106,19 +130,41 @@ impl RenderOnce for VirtualList {
                 .into_any_element();
         }
         let rows = self.rows.clone();
-        frame
+        let row_height = self.row_height.map(|h| match h {
+            RowHeight::Single => px(32.),
+            RowHeight::Double => px(44.),
+        });
+        let list = frame
             .child(
                 uniform_list(self.id, self.count, move |range, window, cx| {
                     // Every row spans the list, so columns inside rows line up.
                     rows(range, window, cx)
                         .into_iter()
-                        .map(|row| div().w_full().child(row).into_any_element())
+                        .map(|row| {
+                            let cell = div().w_full();
+                            match row_height {
+                                Some(h) => cell.h(h).child(row).into_any_element(),
+                                None => cell.child(row).into_any_element(),
+                            }
+                        })
                         .collect::<Vec<_>>()
                 })
                 .size_full()
                 .track_scroll(&self.scroll),
             )
-            .into_any_element()
+            .into_any_element();
+        // A label makes the list a named list for accessibility and Chase ("Export queue").
+        match self.label {
+            Some(label) => div()
+                .id(SharedString::from(format!("{label}-list")))
+                .role(Role::List)
+                .aria_label(label)
+                .test_support()
+                .size_full()
+                .child(list)
+                .into_any_element(),
+            None => list,
+        }
     }
 }
 
