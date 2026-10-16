@@ -47,6 +47,8 @@ pub enum SessionEvent {
     Status(String),
     /// A project's saved result changed.
     Persisted,
+    /// A link finished, for the components registry (BB-DRAG-06).
+    LinkRecorded { project: String, outcome: bb_core::build::command::LinkOutcome },
 }
 
 struct StepRun {
@@ -235,9 +237,7 @@ impl BuildSession {
                     self.later(BuildEvent::ProcessesGone { run, at_ms }, cx);
                 }
             },
-            BuildEffect::RecordLink { .. } => {
-                // The component registry's last-builds list (BB-DRAG-06) is written by the components service.
-            }
+            BuildEffect::RecordLink { project, outcome } => cx.emit(SessionEvent::LinkRecorded { project, outcome }),
             BuildEffect::PersistResult { project, result } => self.persist(&project, &result, cx),
             BuildEffect::Launch { command, log_to } => self.launch(command, log_to, cx),
         }

@@ -304,6 +304,14 @@ impl ComponentIo {
         super::registry::ComponentRegistry::new(self.registry.clone()).write(&inputs, chrono::Utc::now());
     }
 
+    /// Notes how a project's link went in Blackbird's registry entry (BB-DRAG-06). Best effort.
+    pub fn record_link(&self, version: &str, use_dragon: bool, project: &str, outcome: &bb_core::build::command::LinkOutcome) {
+        let dragon = self.dragon_state();
+        let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let inputs = super::registry::EntryInputs { install: &self.game_path, version, exe_path: &exe, use_dragon, dragon: &dragon };
+        super::registry::ComponentRegistry::new(self.registry.clone()).record_build(&inputs, project, outcome, chrono::Utc::now());
+    }
+
     /// What `dragon -capabilities` says.
     pub fn dragon_info(&self, exe: &Path) -> Option<dragon::DragonInfo> {
         let env = dragon::install_environment(&self.game_path, &self.root());

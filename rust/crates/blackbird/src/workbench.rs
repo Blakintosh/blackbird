@@ -106,6 +106,10 @@ impl Workbench {
             cx.subscribe(&session, |this, _, event: &SessionEvent, cx| match event {
                 SessionEvent::Status(text) => this.set_status(text, cx),
                 SessionEvent::Persisted => cx.notify(),
+                SessionEvent::LinkRecorded { project, outcome } => {
+                    let (project, outcome) = (project.clone(), *outcome);
+                    this.updates.update(cx, |u, cx| u.record_link(project, outcome, cx));
+                }
             }),
             cx.observe(&session, |this, _, cx| this.session_changed(cx)),
             cx.observe(&settings, |this, _, cx| this.refresh_launch_env(cx)),

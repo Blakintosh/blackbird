@@ -340,6 +340,19 @@ impl Updates {
         self.registry = Some(cx.background_spawn(async move { io.write_blackbird_entry(APP_VERSION, use_dragon) }));
     }
 
+    /// A link finished: record it in the registry (BB-DRAG-06), after the entry write that's in flight.
+    pub fn record_link(&mut self, project: String, outcome: bb_core::build::command::LinkOutcome, cx: &mut Context<Self>) {
+        let Some(io) = self.comp_io.clone() else { return };
+        let use_dragon = self.settings.read(cx).snapshot.use_dragon;
+        let previous = self.registry.take();
+        self.registry = Some(cx.background_spawn(async move {
+            if let Some(previous) = previous {
+                previous.await;
+            }
+            io.record_link(APP_VERSION, use_dragon, &project, &outcome);
+        }));
+    }
+
     /// The components' phase, for the dialog's status line.
     pub fn components_status(&self) -> String {
         if self.comps.phase() == ComponentPhase::Checking {

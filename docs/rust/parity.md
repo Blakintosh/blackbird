@@ -110,7 +110,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-DRAG-03 | A carry project is never linked silently with the stock linker. With Dragon off or missing, Build asks "Link without Dragon?" (button "Link with stock linker anyway"). Declining sets "Build not started. This map needs Dragon for its stock assets."; accepting links with stock and a `^3` warning header. | `MWVM.PlanBuildAsync` ~2895-2927 | T1 + T3 | ☑ |
 | BB-DRAG-04 | Prepare for publish links with the stock linker, unless the project is a carry project and Dragon is in use. | `MWVM.AddLinkCommands` | T1 | ☑ |
 | BB-DRAG-05 | `-capabilities` JSON: `version`, `capabilities[]` (`stock-carry`, `stock-sound`), `commit`, `build_date`/`built`, `carry_contract` (expected 1). | `DragonLinker.ReadCapabilities:253` | T1 | ☑ |
-| BB-DRAG-06 | Each link outcome (`linker` dragon/stock, `fell_back`, `exit`, `ran`, `time`) is recorded in the component registry. | `ComponentRegistry.RecordBuildAsync` | T1 | ☐ |
+| BB-DRAG-06 | Each link outcome (`linker` dragon/stock, `fell_back`, `exit`, `ran`, `time`) is recorded in the component registry. | `ComponentRegistry.RecordBuildAsync` | T1 | ☑ |
 
 ## Components and component updates
 
