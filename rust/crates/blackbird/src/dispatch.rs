@@ -6,6 +6,7 @@ use titanium::prelude::*;
 use bb_core::build::mode::Trigger;
 
 use crate::commands::Command;
+use crate::project_ops::ProjectOps;
 use crate::projects::InstallState;
 use crate::workbench::{BuildMode, Workbench};
 
@@ -19,8 +20,11 @@ impl Workbench {
         let is_mod = active.is_some_and(|p| p.kind == ProjectKind::Mod);
         let has_log = !self.log.read(cx).store.is_empty();
         let ready = matches!(projects.install, InstallState::Ready { .. });
+        // The files can't change while a build uses them (C# `CanModifyProject`).
+        let can_modify = has_project && projects.locked.is_none();
         use Command::*;
         match command {
+            RenameProject | DuplicateProject | DeleteProject | CleanXpaks => can_modify,
             ProjectPicker | Palette => false,
             CopyLog | CopyLogErrors | CopyLogWarnings | ExportLog | ClearLog => has_log,
             OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
@@ -134,6 +138,13 @@ impl Workbench {
             SetLaunchOffline => self.set_launch_online(false, cx),
             SetLaunchOnline => self.set_launch_online(true, cx),
             LaunchSettings => self.edit_launch_config(window, cx),
+            NewMap if install.is_some() => ProjectOps::new_item(self.ops.clone(), window, cx),
+            RenameProject => ProjectOps::rename(self.ops.clone(), window, cx),
+            DuplicateProject => ProjectOps::duplicate(self.ops.clone(), window, cx),
+            ProjectDetails => self.ops.update(cx, |ops, cx| ops.details(window, cx)),
+            DeleteProject => self.ops.update(cx, |ops, cx| ops.delete(window, cx)),
+            CleanXpaks => self.ops.update(cx, |ops, cx| ops.clean_xpaks(window, cx)),
+            ToggleFavorite => self.ops.update(cx, |ops, cx| ops.toggle_favorite(cx)),
             _ => self.pending(command, cx),
         }
     }

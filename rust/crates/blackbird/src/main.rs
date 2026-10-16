@@ -17,6 +17,8 @@ mod menus;
 mod palette;
 mod palette_score;
 mod presets;
+mod project_filter;
+mod project_ops;
 mod projects;
 mod settings_model;
 mod setup_doctor;

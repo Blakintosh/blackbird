@@ -31,7 +31,7 @@ T3 story, T5 manual smoke.
 | BB-SET-03 | Atomic write: temp file, flush, replace, keep `.bak` | `JsonSettingsService.cs` | T1 | ☐ |
 | BB-SET-04 | Debounced 400 ms. The snapshot is taken on change and written in the background, ordered by sequence. | same | T1 | ☐ |
 | BB-SET-05 | Corrupt file → `.corrupt-<ts>`, restore `.bak`. Locked file → writes blocked for the session, `LoadError` shown. | same | T1 + T3 | ☐ |
-| BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ☐ |
+| BB-SET-06 | Name-only keys migrate to `type:name` | `MWVM.MigrateNameOnlyProjectKeys` | T1 | ◐ |
 | BB-SET-07 | First Rust run reads the C# `settings.json` (v1) and migrates its stringly fields to enums (v2) without data loss | new | T1 golden | ☐ |
 | BB-SET-08 | Data files: `logs/<key>_last.log`, `icons/<sha16>.png`, `gdtdb-state.txt`, `updates.log`, `crash.log`. Outside the data folder: the component registry `blackbird.json` (BB-COMP-01/02). | `AppPaths.cs` | T1 | ☐ |
 
@@ -53,8 +53,8 @@ T3 story, T5 manual smoke.
 | BB-PROJ-01 | Map = `usermaps\<n>\zone_source\<n>.zone`. Mod = `mods\<n>\zone_source\{core,mp,cp,zm}_mod.zone` (at least one). | `FileSystemService.ScanMaps/ScanMods` | T1 golden | ☐ |
 | BB-PROJ-02 | The cached list paints first; a background rescan replaces it | `MWVM` | T2 + perf | ☐ |
 | BB-PROJ-03 | ~~Folder sizes~~ Dropped: the project tree doesn't show size (decision 15 Oct 2026). Remove the size walk and its cache. | `MWVM` | — | dropped |
-| BB-PROJ-04 | Published = any profile or `workshop.json` with a non-zero publisher ID | `MWVM` | T1 | ☐ |
-| BB-PROJ-05 | Filters: All, Recent, Favorites, ZM maps (`zm_`), MP maps, Mods, Published, Unpublished, custom categories | `MWVM` | T1 | ☐ |
+| BB-PROJ-04 | Published = any profile or `workshop.json` with a non-zero publisher ID | `MWVM` | T1 | ◐ |
+| BB-PROJ-05 | Filters: All, Recent, Favorites, ZM maps (`zm_`), MP maps, Mods, Published, Unpublished, custom categories | `MWVM` | T1 | ☑ |
 | BB-PROJ-06 | Grouping Maps, Mods, then the rest A–Z. Favourites first, then display name. Searching expands folded groups. | `MWVM` | T1 + T3 | ☐ |
 | BB-PROJ-07 | Search over name, display name, category, published label and notes. 150 ms debounce. Enter picks exact, then prefix, then first. | `MWVM` | T1 + T2 | ☐ |
 | BB-PROJ-08 | The project can't be switched during a build. The tree says why. | `MWVM` | T2 | ☐ |
@@ -141,7 +141,7 @@ projects, because zone checkboxes already mean "which zones of this mod".
 | BB-RUNMAP-02 | Picker, rebuilt on open: "Main menu" ("Loads the mod, no map"), then **Your maps** in the mod's modes (built: "Built d MMM"; unbuilt: "Not built", disabled, "m hasn't been built. Build it once to run into it."), then one group per mode ("Zombies", "Multiplayer") of built-ins minus `zm_levelcommon`; sorted by title else code name, case-insensitive; titles from `RunMaps.Titles`. | `RunMapPickerViewModel.cs`, `RunMaps.cs` | T1 golden + T3 | ☐ |
 | BB-RUNMAP-03 | Mode inference: `scripts\zm`/`scripts\mp`, `zm_`/`mp_` zone names, or `scripts/zm/` text in the first 64 KB of a zone; none or both means both, Zombies first. Footer "<Mode> maps · type to search every mode" or "Type to search maps". | `RunMaps.ModesOf` | T1 | ☐ |
 | BB-RUNMAP-04 | Search on code name or title substring; Main menu when "main menu" contains the query; other modes only while searching ("<Mode> · other mode"); an unlisted `^(zm\|mp)_[a-z0-9_]+$` adds "Use <name>" (enabled if it exists); no matches: "No map matches \"q\". Map names start with zm_ or mp_."; Enter picks the first selectable match, Down enters the list, headers and disabled rows can't be committed. | same + `MainWindow.axaml.cs` | T1 + T2 | ☐ |
-| BB-RUNMAP-05 | Stored in `ProjectSettings.QuickLaunchMap` ("" = main menu; maps always ""); a map rename rewrites references; Duplicate copies it; run command `+set fs_game <mod> [+devmap <map>]`. | f2f7e07 `MWVM` | T1 golden | ☐ |
+| BB-RUNMAP-05 | Stored in `ProjectSettings.QuickLaunchMap` ("" = main menu; maps always ""); a map rename rewrites references; Duplicate copies it; run command `+set fs_game <mod> [+devmap <map>]`. | f2f7e07 `MWVM` | T1 golden | ◐ |
 | BB-RUNMAP-06 | `RunMaps.Exists`: built-ins, then `usermaps\<n>`, then `<game>\zone\<n>.ff`; checked on mod switch, pick and rescan. Missing: warning glyph on the map half, Run and Build & run disabled with "<map> wasn't found. Pick another map to run.", never falls back. | f2f7e07 `MWVM` | T1 + T3 | ☐ |
 | BB-RUNMAP-07 | Palette "Run in map…" (`run-in-map`, mods only) opens the picker. | f2f7e07 `MainWindow.axaml.cs` | T2 | ☐ |
 
@@ -175,12 +175,12 @@ projects, because zone checkboxes already mean "which zones of this mod".
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-OPS-01 | New map from `rex\templates\<T>\usermaps\template`: replace whole-word `template`, regenerate `guid`s, keep encoding, refuse to overwrite, roll back on failure | `Services/TemplateService.cs` | T1 golden | ☐ |
-| BB-OPS-02 | New mod: chosen zones, with a fallback zone header when the template is missing | same | T1 | ☐ |
-| BB-OPS-03 | Name rules: `^[a-z][a-z0-9_]*$`, ≤ 64, maps need `zm_`/`mp_` per template, reserved built-ins, unique | `Models/ProjectNameRules.cs` | T1 property | ☐ |
-| BB-OPS-04 | Rename: token replacement in text-like files and names (case-only via a temp name), moves `map_source\<pfx>\<n>.map` after a conflict check, keeps Workshop identity, updates profiles, reports partial renames | `MWVM` ~2152–2660 | T1 golden | ☐ |
-| BB-OPS-05 | Duplicate: skips `.xpak`, `.log`, the profiles file and `workshop_media`; resets Workshop identity | same | T1 golden | ☐ |
-| BB-OPS-06 | Delete and Clean XPaks → Recycle Bin, no confirmation. A declined permanent-delete warning = nothing deleted. | `RecycleBin` | T5 | ☐ |
+| BB-OPS-01 | New map from `rex\templates\<T>\usermaps\template`: replace whole-word `template`, regenerate `guid`s, keep encoding, refuse to overwrite, roll back on failure | `Services/TemplateService.cs` | T1 golden | ◐ |
+| BB-OPS-02 | New mod: chosen zones, with a fallback zone header when the template is missing | same | T1 | ◐ |
+| BB-OPS-03 | Name rules: `^[a-z][a-z0-9_]*$`, ≤ 64, maps need `zm_`/`mp_` per template, reserved built-ins, unique | `Models/ProjectNameRules.cs` | T1 property | ◐ |
+| BB-OPS-04 | Rename: token replacement in text-like files and names (case-only via a temp name), moves `map_source\<pfx>\<n>.map` after a conflict check, keeps Workshop identity, updates profiles, reports partial renames | `MWVM` ~2152–2660 | T1 golden | ◐ |
+| BB-OPS-05 | Duplicate: skips `.xpak`, `.log`, the profiles file and `workshop_media`; resets Workshop identity | same | T1 golden | ◐ |
+| BB-OPS-06 | Delete and Clean XPaks → Recycle Bin, no confirmation. A declined permanent-delete warning = nothing deleted. | `RecycleBin` | T5 | ◐ |
 | BB-OPS-07 | Analyze: zone includes, script/asset refs, `#using`, map source, generated XPaks, duplicate GDT assets (legacy and JSON); clean identical later duplicates via the Recycle Bin, keeping line endings; open in VS Code `--goto` | `Services/ProjectAnalysisService.cs` | T1 golden + T3 | ☐ |
 | BB-OPS-08 | Export2Rust: modeless, single instance, job queue, drag-drop, stop | `Views/Export2Rust*` | T2 + T3 | ☐ |
 | BB-OPS-09 | One text-extension list and one safe-filename function (the C# code has two of each) | `TemplateService`, `MWVM` | T1 | ☐ |

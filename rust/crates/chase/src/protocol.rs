@@ -14,6 +14,9 @@ pub enum Request {
     },
     Click {
         selector: String,
+        /// A right click (context menus).
+        #[serde(default)]
+        right: bool,
     },
     /// A keystroke in GPUI syntax, e.g. `ctrl-b`, `escape`.
     Key {

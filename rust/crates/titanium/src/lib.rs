@@ -57,7 +57,7 @@ pub mod prelude {
     pub use crate::checklist::{CheckStatus, ChecklistRow, StatusGlyph};
     pub use crate::controls::{Badge, Checkbox, EmptyState, FilterChip, Kbd, ProgressLine, Segmented, StatusPill};
     pub use crate::dialog::{DialogSpec, Field, Verb};
-    pub use crate::field::{SearchField, TextField, TextInput, TextInputEvent, text_input};
+    pub use crate::field::{SearchField, TextArea, TextAreaInput, TextField, TextInput, TextInputEvent, text_area, text_input};
     pub use crate::icon::Icon;
     pub use crate::list::{ListHeight, VirtualList};
     pub use crate::logview::{LogSource, LogTone, LogView};

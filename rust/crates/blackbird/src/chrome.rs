@@ -16,12 +16,18 @@ pub fn title_bar(file: Vec<MenuEntry>, tools: Vec<MenuEntry>) -> impl IntoElemen
         .left(menu("menu-help", "Help", Vec::new()))
 }
 
-pub fn toolbar() -> impl IntoElement {
+/// `run` runs a toolbar button's command.
+pub fn toolbar(run: impl Fn(crate::commands::Command, &mut Window, &mut App) + 'static) -> impl IntoElement {
     let tool = |id: &'static str, label: &'static str, icon: Icon| {
         Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).into_any_element()
     };
+    let new_item = Button::new("new", "New…")
+        .kind(ButtonKind::Ghost)
+        .icon(Icon::Plus)
+        .on_click(move |_, window, cx| run(crate::commands::Command::NewMap, window, cx))
+        .into_any_element();
     Toolbar::new()
-        .group(vec![tool("new", "New…", Icon::Plus), tool("publish", "Publish…", Icon::Upload)])
+        .group(vec![new_item, tool("publish", "Publish…", Icon::Upload)])
         .group(vec![
             tool("asset-editor", "Asset Editor", Icon::Folder),
             tool("radiant", "Radiant", Icon::Sun),

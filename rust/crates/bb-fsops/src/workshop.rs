@@ -297,6 +297,13 @@ fn parse<T: for<'de> Deserialize<'de>>(path: &Path) -> Parsed<T> {
     }
 }
 
+/// Whether the project has any Workshop metadata: `zone\workshop.json` or a versions file (Project info shows "Not
+/// published to the Workshop." without either).
+#[must_use]
+pub fn has_metadata(zone: &Path) -> bool {
+    zone.join(WORKSHOP_JSON_NAME).is_file() || existing_profiles_path(zone).is_some()
+}
+
 /// `zone\workshop.json`, or `None` when it's missing, unreadable or not valid JSON. Reading never writes.
 #[must_use]
 pub fn read_workshop_json(zone: &Path) -> Option<WorkshopItem> {

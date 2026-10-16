@@ -133,8 +133,11 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             .child(text(Text::Title, spec.title.clone()))
             .children(spec.subtitle.clone().map(|s| text(Text::Body, s).fg(Fg::Muted)));
         let cancel_kind = if spec.informational { ButtonKind::Primary } else { ButtonKind::Secondary };
-        let cancel =
+        let mut cancel =
             Button::new("dialog-cancel", spec.cancel.clone()).kind(cancel_kind).on_click(|_, window, cx| window.close_dialog(cx));
+        if spec.busy && !spec.informational {
+            cancel = cancel.disabled("Wait for it to finish.");
+        }
         let primary = (!spec.informational).then(|| {
             let action = spec.on_primary.clone();
             let mut b = Button::new("dialog-primary", spec.primary.0.clone())
@@ -198,11 +201,12 @@ pub struct Field {
     control: AnyElement,
     error: Option<SharedString>,
     hint: Option<SharedString>,
+    action: Option<AnyElement>,
 }
 
 impl Field {
     pub fn new(label: impl Into<SharedString>, control: impl IntoElement) -> Self {
-        Field { label: label.into(), control: control.into_any_element(), error: None, hint: None }
+        Field { label: label.into(), control: control.into_any_element(), error: None, hint: None, action: None }
     }
     pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
         self.error = error.map(Into::into);
@@ -210,6 +214,11 @@ impl Field {
     }
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+    /// A fix at the end of the message line ("Use zm_my_map").
+    pub fn action(mut self, action: Option<impl IntoElement>) -> Self {
+        self.action = action.map(IntoElement::into_any_element);
         self
     }
 }
@@ -229,6 +238,16 @@ impl gpui_kit::RenderOnce for Field {
             .gap(Space::S2.px())
             .child(text(Text::BodyStrong, self.label))
             .child(self.control)
-            .child(note.min_h(px(16.)).text_size(size).line_height(line).font_family(face.family()).mt(px(-4.)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(Space::S2.px())
+                    .min_h(px(16.))
+                    .mt(px(-4.))
+                    .child(note.flex_1().min_w_0().text_size(size).line_height(line).font_family(face.family()))
+                    // A compact button is 24 px; the line reserves 16, so the fix appearing never moves the form.
+                    .children(self.action.map(|action| div().my(px(-4.)).child(action))),
+            )
     }
 }
