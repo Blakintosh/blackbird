@@ -1,0 +1,207 @@
+use super::*;
+use crate::build::steps::{LightQuality, Zone};
+
+const GAME: &str = "C:\\BO3";
+const TOOLS: &str = "C:\\BO3";
+const DRAGON: &str = "C:\\BO3\\bin\\dragon.exe";
+
+fn map(compile: bool, mode: CompileMode, light: bool, quality: LightQuality, link: bool) -> ProjectSteps {
+    ProjectSteps::Map {
+        name: "zm_castle_redux".into(),
+        steps: MapSteps { compile, compile_mode: mode, light, light_quality: quality, link },
+    }
+}
+
+fn weapons_mod() -> ProjectSteps {
+    let zone = |name: &str, checked| Zone { mod_name: "castle_weapons".into(), name: name.into(), checked };
+    ProjectSteps::Mod { name: "castle_weapons".into(), link: true, zones: vec![zone("core", true), zone("extra", false), zone("guns", true)] }
+}
+
+fn none(_: &str, _: &str) -> Option<StockDependency> {
+    None
+}
+
+fn carry(_: &str, _: &str) -> Option<StockDependency> {
+    Some(StockDependency { marker: "m".into(), assets: 3, sound_aliases: 0 })
+}
+
+fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
+    PlanInputs { game_path: GAME, tools_path: TOOLS, project, purpose, dragon, stock_carry, link_stock_anyway: false }
+}
+
+fn build(language: &str) -> Purpose {
+    Purpose::Build { language: language.into(), run: None }
+}
+
+fn lines(plan: &BuildPlan) -> Vec<String> {
+    plan.steps.iter().map(|s| s.command.to_command_line()).collect()
+}
+
+const DRAGON_ON: DragonSetup<'static> = DragonSetup { use_dragon: true, exe: Some(DRAGON) };
+const NO_DRAGON: DragonSetup<'static> = DragonSetup { use_dragon: false, exe: None };
+
+#[test]
+fn bb_build_01_02_03_map_steps() {
+    let project = map(true, CompileMode::Full, true, LightQuality::High, true);
+    let plan = plan(&inputs(&project, build("english"), NO_DRAGON, &none));
+    assert_eq!(
+        lines(&plan),
+        vec![
+            "C:\\BO3\\gdtdb\\gdtdb.exe /update",
+            "C:\\BO3\\bin\\cod2map64.exe -platform pc -navmesh -navvolume -loadFrom C:\\BO3\\map_source\\zm\\zm_castle_redux.map C:\\BO3\\share\\raw\\maps\\zm\\zm_castle_redux.d3dbsp",
+            "C:\\BO3\\bin\\radiant_modtools.exe -ledSilent +high +localprobes +forceclean +recompute C:\\BO3\\map_source\\zm\\zm_castle_redux.map",
+            "C:\\BO3\\bin\\linker_modtools.exe -language english -modsource zm_castle_redux",
+        ]
+    );
+    let descriptions: Vec<&str> = plan.steps.iter().map(|s| s.command.description.as_str()).collect();
+    assert_eq!(descriptions, vec!["Update GDT Database", "Compile zm_castle_redux", "Light zm_castle_redux", "Link zm_castle_redux"]);
+    assert_eq!(plan.steps[0].kind, StepKind::GdtDb);
+    let link = plan.steps[3].link().unwrap();
+    assert_eq!(link.header.as_deref(), Some("[launcher] Linking with the stock linker (linker_modtools.exe)."));
+    assert_eq!(link.project, "zm_castle_redux");
+
+    let ents = map(true, CompileMode::Ents, true, LightQuality::Low, false);
+    let plan = super::plan(&inputs(&ents, build("english"), NO_DRAGON, &none));
+    assert!(lines(&plan)[1].contains(" -platform pc -onlyents -loadFrom "));
+    assert!(lines(&plan)[2].contains(" -ledSilent +low +localprobes"));
+    let medium = map(false, CompileMode::Full, true, LightQuality::Medium, false);
+    assert!(lines(&super::plan(&inputs(&medium, build("english"), NO_DRAGON, &none)))[1].contains(" +medium "));
+    // Nothing ticked: no gdtdb either.
+    let nothing = map(false, CompileMode::Full, false, LightQuality::Medium, false);
+    assert!(super::plan(&inputs(&nothing, build("english"), NO_DRAGON, &none)).is_empty());
+}
+
+#[test]
+fn bb_build_03_05_mod_links_each_ticked_zone_in_one_command() {
+    let project = weapons_mod();
+    let plan = plan(&inputs(&project, build("All"), NO_DRAGON, &none));
+    let all = "-language english -language french -language italian -language spanish -language german -language portuguese -language russian -language polish -language japanese -language traditionalchinese -language simplifiedchinese -language englisharabic";
+    assert_eq!(
+        lines(&plan),
+        vec![
+            "C:\\BO3\\gdtdb\\gdtdb.exe /update".to_string(),
+            format!("C:\\BO3\\bin\\linker_modtools.exe {all} -fs_game castle_weapons -modsource core"),
+            format!("C:\\BO3\\bin\\linker_modtools.exe {all} -fs_game castle_weapons -modsource guns"),
+        ]
+    );
+    assert_eq!(plan.steps[1].command.description, "Link castle_weapons/core");
+    // Only the first stock link of a build names the linker.
+    assert!(plan.steps[1].link().unwrap().header.is_some());
+    assert!(plan.steps[2].link().unwrap().header.is_none());
+    assert!(plan.steps.iter().all(|s| !s.command.args.iter().any(|a| a == "-skiploc" || a == "-spawnedchild")));
+    // Link unticked: nothing.
+    let ProjectSteps::Mod { name, zones, .. } = weapons_mod() else { unreachable!() };
+    let off = ProjectSteps::Mod { name, link: false, zones };
+    assert!(super::plan(&inputs(&off, build("All"), NO_DRAGON, &none)).is_empty());
+}
+
+#[test]
+fn bb_build_08_dragon_link_and_fallback() {
+    let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
+    let plan = plan(&inputs(&project, build("german"), DRAGON_ON, &none));
+    let step = &plan.steps[1];
+    assert_eq!(step.command.to_command_line(), "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux");
+    assert_eq!(step.command.description, "Link zm_castle_redux (Dragon)");
+    assert!(step.reports_progress());
+    assert_eq!(
+        step.environment(),
+        vec![
+            ("TA_GAME_PATH".to_string(), "C:\\BO3\\".to_string()),
+            ("TA_TOOLS_PATH".to_string(), "C:\\BO3\\".to_string()),
+            ("BBL_REAL_BUILD".to_string(), "1".to_string()),
+            ("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string()),
+        ]
+    );
+    let link = step.link().unwrap();
+    assert!(link.header.is_none() && link.carry.is_none());
+    let fallback = link.fallback.as_ref().unwrap();
+    assert_eq!(fallback.command.to_command_line(), "C:\\BO3\\bin\\linker_modtools.exe -language german -modsource zm_castle_redux");
+    assert_eq!(fallback.command.description, "Link zm_castle_redux");
+    let fb = fallback.link().unwrap();
+    assert!(fb.fell_back && fb.header.is_none() && fb.linker == Linker::Stock);
+    assert_eq!(fallback.environment(), vec![("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string())]);
+
+    // Dragon there but switched off: the stock header says so.
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let plan = super::plan(&inputs(&project, build("german"), off, &none));
+    assert_eq!(
+        plan.steps[1].link().unwrap().header.as_deref(),
+        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but Tools > Link with Dragon is off.")
+    );
+    // Switched on but missing: plain stock.
+    let missing = DragonSetup { use_dragon: true, exe: None };
+    let plan = super::plan(&inputs(&project, build("german"), missing, &none));
+    assert_eq!(plan.steps[1].link().unwrap().header.as_deref(), Some("[launcher] Linking with the stock linker (linker_modtools.exe)."));
+}
+
+#[test]
+fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
+    let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let ask = inputs(&project, build("english"), off, &carry);
+    let PlanDecision::AskStockAnyway(q) = decide(&ask) else { unreachable!("expected a question") };
+    assert_eq!(q.title, "Link without Dragon?");
+    assert_eq!(q.action, "Link with stock linker anyway");
+    assert_eq!(
+        q.message,
+        "This map uses stock assets carried by Dragon. Install Dragon or switch it on; linking with the stock linker will leave those assets out."
+    );
+    let refused = plan(&ask);
+    let link = refused.steps[1].link().unwrap();
+    assert_eq!(
+        link.blocked.as_deref(),
+        Some("This project uses stock assets that only Dragon can link, and Link with Dragon is off, so the stock linker would drop them. Create a local copy in Apex, or turn on Link with Dragon.")
+    );
+    assert!(link.header.is_none());
+    assert_eq!(STOCK_ANYWAY_DECLINED, "Build not started. This map needs Dragon for its stock assets.");
+
+    let anyway = PlanInputs { link_stock_anyway: true, ..inputs(&project, build("english"), off, &carry) };
+    let PlanDecision::Ready(plan) = decide(&anyway) else { unreachable!("expected a plan") };
+    let link = plan.steps[1].link().unwrap();
+    assert_eq!(
+        link.header.as_deref(),
+        Some("^3[launcher] Linking with the stock linker (linker_modtools.exe) anyway: the stock assets Dragon carried for this map are left out.")
+    );
+    assert!(link.blocked.is_none() && link.carry.is_none());
+
+    // With Dragon on, a carry project links with Dragon and keeps its marker for the fallback rule.
+    let plan = super::plan(&inputs(&project, build("english"), DRAGON_ON, &carry));
+    let link = plan.steps[1].link().unwrap();
+    assert_eq!(link.linker, Linker::Dragon);
+    assert!(link.carry.is_some() && link.blocked.is_none());
+}
+
+#[test]
+fn bb_drag_04_prepare_for_publish_links_with_stock_unless_carry_and_dragon() {
+    let project = map(true, CompileMode::Full, true, LightQuality::Medium, false);
+    let plan = plan(&inputs(&project, Purpose::PreparePublish, DRAGON_ON, &none));
+    assert_eq!(plan.steps.len(), 2);
+    assert!(plan.run.is_none());
+    let link = &plan.steps[1];
+    assert!(link.command.to_command_line().starts_with("C:\\BO3\\bin\\linker_modtools.exe -language english -language french "));
+    assert_eq!(
+        link.link().unwrap().header.as_deref(),
+        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Prepare for publish always links with it.")
+    );
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let plan = super::plan(&inputs(&project, Purpose::PreparePublish, off, &none));
+    assert!(plan.steps[1].link().unwrap().header.as_deref().unwrap().ends_with("Link with Dragon is off."));
+    // A carry project with Dragon on links with Dragon.
+    let plan = super::plan(&inputs(&project, Purpose::PreparePublish, DRAGON_ON, &carry));
+    assert_eq!(plan.steps[1].link().unwrap().linker, Linker::Dragon);
+    // A carry project without Dragon is refused (publish doesn't ask).
+    let plan = super::plan(&inputs(&project, Purpose::PreparePublish, off, &carry));
+    let link = plan.steps[1].link().unwrap();
+    assert!(link.blocked.is_some() && link.header.is_none() && link.carry.is_some());
+}
+
+#[test]
+fn bb_build_14_copy_build_commands_text() {
+    let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
+    let run = Command::new("C:\\BO3\\BlackOps3.exe", vec!["+set".into(), "fs_game".into(), "zm_castle_redux".into()], "Run game");
+    let plan = plan(&inputs(&project, Purpose::Build { language: "english".into(), run: Some(run) }, NO_DRAGON, &none));
+    assert_eq!(
+        plan.commands_text(),
+        "# Update GDT Database\r\nC:\\BO3\\gdtdb\\gdtdb.exe /update\r\n\r\n# Link zm_castle_redux\r\nC:\\BO3\\bin\\linker_modtools.exe -language english -modsource zm_castle_redux\r\n\r\n# Run game\r\nC:\\BO3\\BlackOps3.exe +set fs_game zm_castle_redux"
+    );
+}
