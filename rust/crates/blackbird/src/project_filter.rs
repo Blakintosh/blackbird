@@ -5,7 +5,8 @@ use bb_settings::Settings;
 use bo3::project::{Project, ProjectKind};
 
 /// The built-in scopes, in the C# menu's order (`BuiltInProjectFilters`).
-pub const BUILT_IN: [&str; 8] = ["All", "Recent", "Favorites", "ZM maps", "MP maps", "Mods", "Published", "Unpublished"];
+pub const BUILT_IN: [&str; 8] =
+    ["All", "Recent", "Favorites", "ZM maps", "MP maps", "Mods", "Published", "Unpublished"];
 
 /// The categories every project starts in; they never become filters of their own.
 const DEFAULT_CATEGORIES: [&str; 2] = ["Maps", "Mods"];
@@ -56,7 +57,9 @@ impl ProjectScope {
     pub fn keeps(&self, project: &Project, published: bool, settings: &Settings) -> bool {
         let key = project.key();
         let ps = settings.project(key.as_str());
-        let starts = |prefix: &str| project.name.len() >= prefix.len() && project.name[..prefix.len()].eq_ignore_ascii_case(prefix);
+        let starts = |prefix: &str| {
+            project.name.len() >= prefix.len() && project.name[..prefix.len()].eq_ignore_ascii_case(prefix)
+        };
         match self {
             ProjectScope::All => true,
             ProjectScope::Recent => recent_rank(settings, key.as_str()).is_some(),
@@ -135,8 +138,11 @@ mod tests {
     #[test]
     fn bb_proj_05_built_in_scopes() {
         let s = settings();
-        let (fav, town, weapons) =
-            (project(ProjectKind::Map, "zm_fav"), project(ProjectKind::Map, "mp_town"), project(ProjectKind::Mod, "weapons"));
+        let (fav, town, weapons) = (
+            project(ProjectKind::Map, "zm_fav"),
+            project(ProjectKind::Map, "mp_town"),
+            project(ProjectKind::Mod, "weapons"),
+        );
         assert!(ProjectScope::All.keeps(&town, false, &s));
         assert!(ProjectScope::Favorites.keeps(&fav, false, &s));
         assert!(!ProjectScope::Favorites.keeps(&town, false, &s));
@@ -166,6 +172,9 @@ mod tests {
         assert!(scope.keeps(&projects[2], false, &s));
         assert!(!scope.keeps(&projects[0], false, &s));
         assert_eq!(still_offered(scope, &[]), ProjectScope::All);
-        assert_eq!(still_offered(ProjectScope::Category("remakes".into()), &["Remakes".into()]), ProjectScope::Category("Remakes".into()));
+        assert_eq!(
+            still_offered(ProjectScope::Category("remakes".into()), &["Remakes".into()]),
+            ProjectScope::Category("Remakes".into())
+        );
     }
 }

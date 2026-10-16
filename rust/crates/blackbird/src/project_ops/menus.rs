@@ -15,7 +15,12 @@ pub type RunCommand = Rc<dyn Fn(Command, &mut Window, &mut App)>;
 
 /// The project actions: edit, open, Workshop, copy, delete. `favorite` is the toggle's current label and `blocked`
 /// why the files can't change now (a build is running), which disables Duplicate, Clean XPaks and Delete.
-pub fn project_actions(run: RunCommand, kind: ProjectKind, favorite: &'static str, blocked: Option<SharedString>) -> Vec<MenuEntry> {
+pub fn project_actions(
+    run: RunCommand,
+    kind: ProjectKind,
+    favorite: &'static str,
+    blocked: Option<SharedString>,
+) -> Vec<MenuEntry> {
     let item = |label: &'static str, command: Command| {
         let run = run.clone();
         MenuEntry::item(label, move |window, cx| run(command, window, cx))
@@ -33,7 +38,11 @@ pub fn project_actions(run: RunCommand, kind: ProjectKind, favorite: &'static st
             item("Sound zone config (SZC)", Command::OpenSzc),
         ]);
     }
-    open.extend([MenuEntry::Separator, item("Scripts in VS Code", Command::OpenScripts), item("LUI in VS Code", Command::OpenLui)]);
+    open.extend([
+        MenuEntry::Separator,
+        item("Scripts in VS Code", Command::OpenScripts),
+        item("LUI in VS Code", Command::OpenLui),
+    ]);
     vec![
         item("Project info…", Command::ProjectDetails),
         guarded("Duplicate…", Command::DuplicateProject),
@@ -77,7 +86,10 @@ pub fn filter_entries(projects: &Entity<Projects>, cx: &App) -> Vec<MenuEntry> {
     let entry = |scope: ProjectScope| {
         let projects = projects.clone();
         let checked = scope == current;
-        MenuEntry::item(scope.label().to_string(), move |_, cx| projects.update(cx, |p, cx| p.set_scope(scope.clone(), cx))).checked(checked)
+        MenuEntry::item(scope.label().to_string(), move |_, cx| {
+            projects.update(cx, |p, cx| p.set_scope(scope.clone(), cx))
+        })
+        .checked(checked)
     };
     let mut entries: Vec<MenuEntry> = ProjectScope::BUILT_IN.into_iter().map(entry).collect();
     if !custom.is_empty() {

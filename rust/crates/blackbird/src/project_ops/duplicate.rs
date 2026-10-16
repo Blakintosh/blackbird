@@ -34,7 +34,9 @@ fn suggested_name(source: &str) -> String {
 }
 
 pub(super) fn open(ops: Entity<ProjectOps>, window: &mut Window, cx: &mut App) {
-    let (Some(target), Some((game, _)), None) = (ops.read(cx).active(cx), ops.read(cx).install(cx), ops.read(cx).blocked(cx)) else {
+    let (Some(target), Some((game, _)), None) =
+        (ops.read(cx).active(cx), ops.read(cx).install(cx), ops.read(cx).blocked(cx))
+    else {
         return;
     };
     let existing = ops.read(cx).existing_names(cx);
@@ -48,22 +50,23 @@ pub(super) fn open(ops: Entity<ProjectOps>, window: &mut Window, cx: &mut App) {
         let name = form::input_with("", &new_name, window, cx);
         let display = form::input_with(new_name.clone(), &display, window, cx);
         let category = form::input_with(settings_edits::default_category(target.kind), &category, window, cx);
-        let subscriptions = vec![
-            cx.subscribe_in(&name, window, |this: &mut DuplicateForm, _, event: &TextInputEvent, window, cx| match event {
-                TextInputEvent::Change => {
-                    this.conflict = None;
-                    let name = form::value(&this.name, cx);
-                    this.display.update(cx, |i, cx| i.set_placeholder(name, window, cx));
-                    cx.notify();
+        let subscriptions =
+            vec![cx.subscribe_in(&name, window, |this: &mut DuplicateForm, _, event: &TextInputEvent, window, cx| {
+                match event {
+                    TextInputEvent::Change => {
+                        this.conflict = None;
+                        let name = form::value(&this.name, cx);
+                        this.display.update(cx, |i, cx| i.set_placeholder(name, window, cx));
+                        cx.notify();
+                    }
+                    TextInputEvent::Blur => {
+                        this.show_error = true;
+                        cx.notify();
+                    }
+                    // Enter runs the dialog's primary (titanium::dialog).
+                    TextInputEvent::PressEnter { .. } | TextInputEvent::Focus => {}
                 }
-                TextInputEvent::Blur => {
-                    this.show_error = true;
-                    cx.notify();
-                }
-                // Enter runs the dialog's primary (titanium::dialog).
-                TextInputEvent::PressEnter { .. } | TextInputEvent::Focus => {}
-            }),
-        ];
+            })];
         DuplicateForm {
             ops,
             target,
@@ -88,7 +91,6 @@ pub(super) fn open(ops: Entity<ProjectOps>, window: &mut Window, cx: &mut App) {
 }
 
 impl DuplicateForm {
-
     fn compute_error(&self, cx: &App) -> Option<String> {
         let kind = if self.target.kind == ProjectKind::Map { NameKind::Map } else { NameKind::Mod };
         let existing = self.existing.iter().map(|(k, n)| (*k, n.as_str()));
@@ -125,7 +127,8 @@ impl DuplicateForm {
         cx.notify();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = job.await;
-            this.update_in(cx, |this, window, cx| this.finished((new_name, display, category), result, window, cx)).ok();
+            this.update_in(cx, |this, window, cx| this.finished((new_name, display, category), result, window, cx))
+                .ok();
         }));
     }
 
@@ -142,7 +145,9 @@ impl DuplicateForm {
                 let source = self.target.clone();
                 self.ops.update(cx, |ops, cx| {
                     ops.settings.update(cx, |s, cx| {
-                        s.update(cx, |s| settings_edits::duplicated(s, source.kind, &source.name, &new_name, &display, &category))
+                        s.update(cx, |s| {
+                            settings_edits::duplicated(s, source.kind, &source.name, &new_name, &display, &category)
+                        })
                     });
                     ops.rescan_and_select(done.new_key.as_str().to_string(), cx);
                     ops.status_after_scan(format!("Duplicated {} as {new_name}.", source.name), cx);

@@ -8,8 +8,8 @@ mod form;
 mod menus;
 mod new_item;
 mod rename;
-mod workbench_ui;
 pub mod settings_edits;
+mod workbench_ui;
 
 use std::path::PathBuf;
 
@@ -126,7 +126,8 @@ impl ProjectOps {
     pub(crate) fn category_suggestions(&self, cx: &App) -> Vec<String> {
         let settings = &self.settings.read(cx).snapshot;
         let mut found: Vec<String> = Vec::new();
-        let all = self.projects.read(cx).projects.iter().map(|p| settings_edits::category_of(settings, p.kind, &p.name));
+        let all =
+            self.projects.read(cx).projects.iter().map(|p| settings_edits::category_of(settings, p.kind, &p.name));
         for category in all.chain(["Maps".to_string(), "Mods".to_string()]) {
             if !category.trim().is_empty() && !found.iter().any(|f| f.eq_ignore_ascii_case(&category)) {
                 found.push(category);
@@ -153,9 +154,11 @@ impl ProjectOps {
     pub fn toggle_favorite(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.active(cx) else { return };
         let key = target.key();
-        self.settings.update(cx, |s, cx| s.update(cx, |s| {
-            settings_edits::toggle_favorite(s, &key);
-        }));
+        self.settings.update(cx, |s, cx| {
+            s.update(cx, |s| {
+                settings_edits::toggle_favorite(s, &key);
+            })
+        });
         self.projects.update(cx, |p, cx| p.refresh(cx));
     }
 
@@ -181,11 +184,17 @@ impl ProjectOps {
             let outcome = task.await;
             this.update_in(cx, |this, window, cx| match outcome {
                 Ok(bb_fsops::recycle::RecycleOutcome::Recycled) => {
-                    this.settings.update(cx, |s, cx| s.update(cx, |s| settings_edits::deleted(s, target.kind, &target.name)));
+                    this.settings
+                        .update(cx, |s, cx| s.update(cx, |s| settings_edits::deleted(s, target.kind, &target.name)));
                     this.projects.update(cx, |p, cx| p.rescan(cx));
-                    this.status_after_scan(format!("Moved {shown} to the Recycle Bin. Restore it from there to bring it back."), cx);
+                    this.status_after_scan(
+                        format!("Moved {shown} to the Recycle Bin. Restore it from there to bring it back."),
+                        cx,
+                    );
                 }
-                Ok(bb_fsops::recycle::RecycleOutcome::Declined) => this.status(format!("Kept {shown}. Nothing was deleted."), cx),
+                Ok(bb_fsops::recycle::RecycleOutcome::Declined) => {
+                    this.status(format!("Kept {shown}. Nothing was deleted."), cx)
+                }
                 Err(error) => {
                     let text = format!("It couldn't be moved to the Recycle Bin. {error}");
                     message(window, cx, "Couldn't delete the project", text, None);
@@ -209,9 +218,8 @@ impl ProjectOps {
             this.update_in(cx, |this, window, cx| match outcome {
                 Ok(None) => this.status("Stopped cleaning XPaks. Nothing was deleted permanently.", cx),
                 Ok(Some(0)) => this.status(format!("{shown} has no XPaks to clean."), cx),
-                Ok(Some(moved)) => {
-                    this.status(format!("Moved {moved} XPak{} to the Recycle Bin.", if moved == 1 { "" } else { "s" }), cx)
-                }
+                Ok(Some(moved)) => this
+                    .status(format!("Moved {moved} XPak{} to the Recycle Bin.", if moved == 1 { "" } else { "s" }), cx),
                 Err(error) => {
                     let text = format!("Some XPaks couldn't be moved to the Recycle Bin. {error}");
                     message(window, cx, "Couldn't clean XPaks", text, None);

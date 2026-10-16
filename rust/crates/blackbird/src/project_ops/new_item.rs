@@ -60,8 +60,8 @@ impl NewItemForm {
         let name = form::input_with("zm_my_map", "", window, cx);
         let display = form::input_with("", "", window, cx);
         let category = form::input_with("", "Maps", window, cx);
-        let subscriptions = vec![
-            cx.subscribe_in(&name, window, |this, _, event: &TextInputEvent, window, cx| match event {
+        let subscriptions =
+            vec![cx.subscribe_in(&name, window, |this, _, event: &TextInputEvent, window, cx| match event {
                 TextInputEvent::Change => this.name_changed(window, cx),
                 TextInputEvent::Blur => {
                     if !this.name.read(cx).value().is_empty() {
@@ -71,12 +71,12 @@ impl NewItemForm {
                 }
                 // Enter runs the dialog's primary (titanium::dialog).
                 TextInputEvent::PressEnter { .. } | TextInputEvent::Focus => {}
-            }),
-        ];
+            })];
         let probe_tools = tools.to_string_lossy().into_owned();
-        let scan = cx.background_spawn(async move {
-            bo3::project::scan_map_templates(&probe_tools, &bo3::probe::FsProbe::new())
-        });
+        let scan =
+            cx.background_spawn(
+                async move { bo3::project::scan_map_templates(&probe_tools, &bo3::probe::FsProbe::new()) },
+            );
         let task = cx.spawn_in(window, async move |this, cx| {
             let templates = scan.await;
             this.update_in(cx, |this, window, cx| this.templates_loaded(templates, window, cx)).ok();
@@ -101,7 +101,6 @@ impl NewItemForm {
             _subscriptions: subscriptions,
         }
     }
-
 
     /// The zombies template comes first when there is one.
     fn templates_loaded(&mut self, templates: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -143,7 +142,8 @@ impl NewItemForm {
     }
 
     fn zone_error(&self) -> Option<&'static str> {
-        (self.show_zone_error && self.kind == ProjectKind::Mod && self.chosen_zones().is_empty()).then_some("Choose at least one zone.")
+        (self.show_zone_error && self.kind == ProjectKind::Mod && self.chosen_zones().is_empty())
+            .then_some("Choose at least one zone.")
     }
 
     /// The name with the template's prefix added or swapped in, when it's missing ("Use zm_castle").
@@ -163,7 +163,9 @@ impl NewItemForm {
     fn hint(&self) -> String {
         match self.kind {
             ProjectKind::Mod => "Lowercase letters, numbers and underscores.".to_string(),
-            ProjectKind::Map => format!("Maps from this template start with {}.", self.template_prefix().unwrap_or("zm_ or mp_")),
+            ProjectKind::Map => {
+                format!("Maps from this template start with {}.", self.template_prefix().unwrap_or("zm_ or mp_"))
+            }
         }
     }
 
@@ -214,7 +216,10 @@ impl NewItemForm {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.submission.busy() || self.templates_missing() || self.templates.is_none() && self.kind == ProjectKind::Map {
+        if self.submission.busy()
+            || self.templates_missing()
+            || self.templates.is_none() && self.kind == ProjectKind::Map
+        {
             return;
         }
         self.show_name_error = true;
@@ -255,11 +260,20 @@ impl NewItemForm {
     }
 
     /// Stores the details picked here, rescans and switches to the new project (C# `OpenCreatedProjectAsync`).
-    fn created(&mut self, kind: ProjectKind, name: String, display: String, category: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn created(
+        &mut self,
+        kind: ProjectKind,
+        name: String,
+        display: String,
+        category: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = ProjectKey::new(kind, &name).as_str().to_string();
         self.ops.update(cx, |ops, cx| {
             let opened = ops.blocked(cx).is_none();
-            ops.settings.update(cx, |s, cx| s.update(cx, |s| settings_edits::created(s, kind, &name, &display, &category)));
+            ops.settings
+                .update(cx, |s, cx| s.update(cx, |s| settings_edits::created(s, kind, &name, &display, &category)));
             ops.rescan_and_select(key, cx);
             let word = if kind == ProjectKind::Map { "map" } else { "mod" };
             ops.status_after_scan(
@@ -286,24 +300,29 @@ impl NewItemForm {
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| this.update(cx, |f, cx| f.apply_prefix_fix(window, cx)))
         });
-        let name_field = Field::new("Name", TextField::new(&self.name).locked(busy)).error(name_error).hint(self.hint()).action(fix_button);
+        let name_field = Field::new("Name", TextField::new(&self.name).locked(busy))
+            .error(name_error)
+            .hint(self.hint())
+            .action(fix_button);
 
         let kind_pick = {
             let this = this.clone();
-            Segmented::new("kind", "Type", vec!["Map".into(), "Mod".into()], if self.kind == ProjectKind::Map { 0 } else { 1 })
-                .on_pick(move |i, window, cx| {
-                    let kind = if i == 0 { ProjectKind::Map } else { ProjectKind::Mod };
-                    this.update(cx, |f, cx| f.set_kind(kind, window, cx))
-                })
+            Segmented::new(
+                "kind",
+                "Type",
+                vec!["Map".into(), "Mod".into()],
+                if self.kind == ProjectKind::Map { 0 } else { 1 },
+            )
+            .on_pick(move |i, window, cx| {
+                let kind = if i == 0 { ProjectKind::Map } else { ProjectKind::Mod };
+                this.update(cx, |f, cx| f.set_kind(kind, window, cx))
+            })
         };
         let second = match self.kind {
             ProjectKind::Map => self.template_field(this, busy),
             ProjectKind::Mod => self.zones_field(this),
         };
-        let row = hstack()
-            .gap(Space::S4)
-            .child(Field::new("Type", kind_pick))
-            .child(vstack().grow().child(second));
+        let row = hstack().gap(Space::S4).child(Field::new("Type", kind_pick)).child(vstack().grow().child(second));
         let details = hstack()
             .gap(Space::S4)
             .child(vstack().grow().child(Field::new("Display name", TextField::new(&self.display).locked(busy))))
@@ -340,10 +359,9 @@ impl NewItemForm {
                     hstack()
                         .gap(Space::S2)
                         .align(Align::Center)
-                        .child(
-                            Button::new("setup-doctor", "Setup Doctor…")
-                                .on_click(move |_, _, cx| ops.update(cx, |_, cx| cx.emit(OpsEvent::Run(Command::SetupDoctor)))),
-                        )
+                        .child(Button::new("setup-doctor", "Setup Doctor…").on_click(move |_, _, cx| {
+                            ops.update(cx, |_, cx| cx.emit(OpsEvent::Run(Command::SetupDoctor)))
+                        }))
                         .child(text(Text::Caption, folder).fg(Fg::Subtle).truncate()),
                 )
                 .error(Some("No map templates found."))
@@ -354,8 +372,10 @@ impl NewItemForm {
                     .enumerate()
                     .map(|(i, t)| {
                         let this = this.clone();
-                        MenuEntry::item(t.clone(), move |window, cx| this.update(cx, |f, cx| f.set_template(i, window, cx)))
-                            .checked(i == self.template)
+                        MenuEntry::item(t.clone(), move |window, cx| {
+                            this.update(cx, |f, cx| f.set_template(i, window, cx))
+                        })
+                        .checked(i == self.template)
                     })
                     .collect();
                 // While Create runs the menu has nothing to pick, like the other inputs.
@@ -377,8 +397,7 @@ impl NewItemForm {
                 })
             })
         });
-        Field::new("Zones", hstack().gap(Space::S4).align(Align::Center).children(boxes))
-            .error(self.zone_error())
+        Field::new("Zones", hstack().gap(Space::S4).align(Align::Center).children(boxes)).error(self.zone_error())
     }
 }
 

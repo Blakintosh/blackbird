@@ -33,11 +33,20 @@ pub(crate) struct RenameForm {
 }
 
 pub(crate) fn open(ops: Entity<ProjectOps>, on_renamed: Option<OnRenamed>, window: &mut Window, cx: &mut App) {
-    let (Some(target), Some((game, _)), None) = (ops.read(cx).active(cx), ops.read(cx).install(cx), ops.read(cx).blocked(cx)) else {
+    let (Some(target), Some((game, _)), None) =
+        (ops.read(cx).active(cx), ops.read(cx).install(cx), ops.read(cx).blocked(cx))
+    else {
         return;
     };
     let existing = ops.read(cx).existing_names(cx);
-    let display = ops.read(cx).settings.read(cx).snapshot.project(&target.key()).map(|p| p.display_name.clone()).unwrap_or_default();
+    let display = ops
+        .read(cx)
+        .settings
+        .read(cx)
+        .snapshot
+        .project(&target.key())
+        .map(|p| p.display_name.clone())
+        .unwrap_or_default();
     let seed = Seed { target, game, display, existing, on_renamed };
     let form = cx.new(|cx| RenameForm::new(ops, seed, window, cx));
     let name = form.read(cx).name.clone();
@@ -97,8 +106,14 @@ impl RenameForm {
         }
         let kind = if self.target.kind == ProjectKind::Map { NameKind::Map } else { NameKind::Mod };
         let existing = self.existing.iter().map(|(k, n)| (*k, n.as_str()));
-        names::validate(&form::value(&self.name, cx), kind, names::map_prefix_of(&self.target.name), existing, Some(&self.target.name))
-            .or_else(|| self.conflict.clone())
+        names::validate(
+            &form::value(&self.name, cx),
+            kind,
+            names::map_prefix_of(&self.target.name),
+            existing,
+            Some(&self.target.name),
+        )
+        .or_else(|| self.conflict.clone())
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -132,7 +147,13 @@ impl RenameForm {
         }));
     }
 
-    fn finished(&mut self, new_name: String, result: Result<RenameOutcome, ChangeError>, window: &mut Window, cx: &mut Context<Self>) {
+    fn finished(
+        &mut self,
+        new_name: String,
+        result: Result<RenameOutcome, ChangeError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.submission = Submission::Editing;
         let renamed = match result {
             Ok(outcome) => outcome.renamed(),
@@ -152,7 +173,8 @@ impl RenameForm {
         if let Some(renamed) = &renamed {
             let (old_key, new_key) = (renamed.old_key.as_str().to_string(), renamed.new_key.as_str().to_string());
             self.ops.update(cx, |ops, cx| {
-                ops.settings.update(cx, |s, cx| s.update(cx, |s| settings_edits::renamed(s, old.kind, &old.name, &new_name)));
+                ops.settings
+                    .update(cx, |s, cx| s.update(cx, |s| settings_edits::renamed(s, old.kind, &old.name, &new_name)));
                 ops.move_build_log(old_key, new_key.clone(), cx);
                 ops.rescan_and_select(new_key, cx);
                 ops.status_after_scan(format!("Renamed {} to {new_name}.", old.name), cx);

@@ -112,7 +112,14 @@ pub fn duplicated(
 }
 
 /// Project info's Save. `notes: None` leaves them as they are.
-pub fn edit_info(settings: &mut Settings, kind: ProjectKind, name: &str, display_name: &str, category: &str, notes: Option<&str>) {
+pub fn edit_info(
+    settings: &mut Settings,
+    kind: ProjectKind,
+    name: &str,
+    display_name: &str,
+    category: &str,
+    notes: Option<&str>,
+) {
     let ps = settings.projects.entry(ProjectKey::new(kind, name).as_str().to_string()).or_default();
     ps.display_name = display_name_for_storage(display_name, name);
     ps.category = category_for_storage(category, default_category(kind));
@@ -159,9 +166,14 @@ mod tests {
     #[test]
     fn bb_runmap_05_rename_moves_settings_history_and_quick_launch_maps() {
         let mut s = Settings::default();
-        s.projects.insert("map:zm_old".into(), ProjectSettings { notes: "keep".into(), category: "Maps".into(), ..Default::default() });
-        s.projects.insert("mod:weapons".into(), ProjectSettings { quick_launch_map: "ZM_OLD".into(), ..Default::default() });
-        s.projects.insert("mod:other".into(), ProjectSettings { quick_launch_map: "zm_older".into(), ..Default::default() });
+        s.projects.insert(
+            "map:zm_old".into(),
+            ProjectSettings { notes: "keep".into(), category: "Maps".into(), ..Default::default() },
+        );
+        s.projects
+            .insert("mod:weapons".into(), ProjectSettings { quick_launch_map: "ZM_OLD".into(), ..Default::default() });
+        s.projects
+            .insert("mod:other".into(), ProjectSettings { quick_launch_map: "zm_older".into(), ..Default::default() });
         s.last_active_project = "zm_old".into();
         s.last_active_project_type = ProjectTypeTag::Map;
         s.recent_projects = vec!["mod:weapons".into(), "map:zm_old".into()];

@@ -74,7 +74,13 @@ pub(crate) struct InfoForm {
     submission: Submission,
 }
 
-fn open(ops: Entity<ProjectOps>, target: Target, (summary, versions): (String, Vec<Version>), window: &mut Window, cx: &mut App) {
+fn open(
+    ops: Entity<ProjectOps>,
+    target: Target,
+    (summary, versions): (String, Vec<Version>),
+    window: &mut Window,
+    cx: &mut App,
+) {
     let settings = ops.read(cx).settings.read(cx).snapshot.clone();
     let ps = settings.project_or_default(&target.key());
     let header = settings_edits::shown_name(&settings, target.kind, &target.name);
@@ -85,7 +91,9 @@ fn open(ops: Entity<ProjectOps>, target: Target, (summary, versions): (String, V
         let display = form::input_with(target.name.clone(), &display_value, window, cx);
         let category = form::input_with(settings_edits::default_category(target.kind), &category, window, cx);
         let notes_text = SharedString::from(ps.notes.trim().to_string());
-        let notes = cx.new(|cx| text_area("Reminders, publish to-dos, where you left off", 4, window, cx).default_value(notes_text));
+        let notes = cx.new(|cx| {
+            text_area("Reminders, publish to-dos, where you left off", 4, window, cx).default_value(notes_text)
+        });
         InfoForm {
             ops,
             target,
@@ -107,7 +115,6 @@ fn open(ops: Entity<ProjectOps>, target: Target, (summary, versions): (String, V
 }
 
 impl InfoForm {
-
     /// Display name and category go back to the project's own. Notes stay.
     fn restore_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let default = settings_edits::default_category(self.target.kind);
@@ -132,7 +139,9 @@ impl InfoForm {
         let target = self.target.clone();
         self.ops.update(cx, |ops, cx| {
             ops.settings.update(cx, |s, cx| {
-                s.update(cx, |s| settings_edits::edit_info(s, target.kind, &target.name, &display, &category, Some(&notes)))
+                s.update(cx, |s| {
+                    settings_edits::edit_info(s, target.kind, &target.name, &display, &category, Some(&notes))
+                })
             });
             ops.projects.update(cx, |p, cx| p.refresh(cx));
         });
@@ -164,11 +173,14 @@ impl InfoForm {
                 })
             }
         };
-        let folder = hstack()
-            .gap(Space::S2)
-            .align(Align::Center)
-            .child(vstack().grow().child(text(Text::Mono, self.target.folder.to_string_lossy().into_owned()).fg(Fg::Muted).truncate()))
-            .child(rename_button);
+        let folder =
+            hstack()
+                .gap(Space::S2)
+                .align(Align::Center)
+                .child(vstack().grow().child(
+                    text(Text::Mono, self.target.folder.to_string_lossy().into_owned()).fg(Fg::Muted).truncate(),
+                ))
+                .child(rename_button);
 
         let body = vstack()
             .gap(Space::S4)
@@ -179,17 +191,19 @@ impl InfoForm {
 
         let (save, restore) = (this.clone(), this.clone());
         let kind = if self.target.kind == ProjectKind::Map { "Map" } else { "Mod" };
-        DialogSpec::new(self.header.clone(), body, Verb::new("Save"), move |window, cx| save.update(cx, |f, cx| f.save(window, cx)))
-            .subtitle(format!("{kind} · {}", self.target.name))
-            .width(Width::Dialog560)
-            .busy(busy)
-            .error(self.submission.error())
-            .status(self.status.clone())
-            .footer_action(
-                Button::new("restore-defaults", "Restore defaults")
-                    .kind(ButtonKind::Ghost)
-                    .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
-            )
+        DialogSpec::new(self.header.clone(), body, Verb::new("Save"), move |window, cx| {
+            save.update(cx, |f, cx| f.save(window, cx))
+        })
+        .subtitle(format!("{kind} · {}", self.target.name))
+        .width(Width::Dialog560)
+        .busy(busy)
+        .error(self.submission.error())
+        .status(self.status.clone())
+        .footer_action(
+            Button::new("restore-defaults", "Restore defaults")
+                .kind(ButtonKind::Ghost)
+                .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
+        )
     }
 
     fn workshop(&self) -> Stack {
@@ -202,19 +216,17 @@ impl InfoForm {
             } else {
                 text(Text::Mono, v.publisher_id.clone()).fg(Fg::Subtle)
             };
-            vstack()
-                .children((i > 0).then(divider))
-                .child(
-                    hstack()
-                        .gap(Space::S2)
-                        .align(Align::Center)
-                        .pad_x(Space::S3)
-                        .pad_y(Space::S2)
-                        .child(text(Text::Body, v.name.clone()).truncate())
-                        .children(v.active.then(|| Badge::new("Active")))
-                        .child(spacer())
-                        .child(id),
-                )
+            vstack().children((i > 0).then(divider)).child(
+                hstack()
+                    .gap(Space::S2)
+                    .align(Align::Center)
+                    .pad_x(Space::S3)
+                    .pad_y(Space::S2)
+                    .child(text(Text::Body, v.name.clone()).truncate())
+                    .children(v.active.then(|| Badge::new("Active")))
+                    .child(spacer())
+                    .child(id),
+            )
         });
         vstack().border(Border::Default).radius(Radius::Md).children(rows)
     }
