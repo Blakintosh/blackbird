@@ -1,0 +1,339 @@
+//! The main window in the familiar layout (CLAUDE.md "Where things go"): project tree on the left, steps
+//! column on the right, the log full width below, toolbar and status bar around them.
+
+use bb_core::log::Severity;
+use bo3::project::ProjectKind;
+use titanium::actions::{FocusHandle, Focusable};
+use titanium::prelude::*;
+
+use crate::commands::Command;
+use crate::keys;
+use crate::log_model::LogModel;
+use crate::palette::PaletteModel;
+use crate::projects::{InstallState, Projects, ProjectsEvent};
+use crate::settings_model::SettingsModel;
+
+/// Per-project step choices, read from and written to `ProjectSettings` (BB-SET-02).
+#[derive(Clone, Debug)]
+pub struct Steps {
+    pub compile: bool,
+    pub compile_full: bool,
+    pub light: bool,
+    pub light_quality: usize,
+    pub link: bool,
+}
+
+impl Default for Steps {
+    fn default() -> Self {
+        Steps { compile: true, compile_full: true, light: true, light_quality: 1, link: true }
+    }
+}
+
+/// Build button modes (BB-BUILD-14), in the C# order of `BuildModeIndex`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BuildMode {
+    #[default]
+    BuildAndRun,
+    Build,
+    BuildAndRunIgnoringErrors,
+}
+
+impl BuildMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            BuildMode::BuildAndRun => "Build & run",
+            BuildMode::Build => "Build",
+            BuildMode::BuildAndRunIgnoringErrors => "Build & run (ignore errors)",
+        }
+    }
+
+    /// What F5 runs in this mode (BB-KEY-01).
+    pub fn f5(self) -> Command {
+        match self {
+            BuildMode::Build => Command::Run,
+            BuildMode::BuildAndRun => Command::BuildRunOnce,
+            BuildMode::BuildAndRunIgnoringErrors => Command::BuildRunIgnoreErrorsOnce,
+        }
+    }
+}
+
+pub struct Workbench {
+    pub(crate) settings: Entity<SettingsModel>,
+    pub(crate) focus: FocusHandle,
+    pub(crate) palette: Entity<PaletteModel>,
+    pub(crate) projects: Entity<Projects>,
+    pub(crate) log: Entity<LogModel>,
+    tree_scroll: UniformListScrollHandle,
+    pub(crate) filter_input: Entity<TextInput>,
+    pub(crate) find_input: Entity<TextInput>,
+    pub(crate) mode: BuildMode,
+    pub(crate) status: Option<SharedString>,
+    _subscriptions: Vec<Subscription>,
+    debounce: Option<Task<()>>,
+}
+
+impl Workbench {
+    pub fn new(settings: SettingsModel, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = cx.new(|_| settings);
+        let projects = cx.new(|cx| Projects::new(settings.clone(), cx));
+        let log = cx.new(|_| LogModel::new());
+        let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
+        let find_input = cx.new(|cx| text_input("Find in log", window, cx));
+        let subscriptions = vec![
+            cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
+                ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
+            }),
+            cx.subscribe(&filter_input, |this, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Change) {
+                    let value = input.read(cx).value().to_string();
+                    this.debounced(cx, move |this, cx| this.projects.update(cx, |p, cx| p.set_filter(value, cx)));
+                }
+            }),
+            cx.subscribe(&find_input, |this, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Change) {
+                    let value = input.read(cx).value().to_string();
+                    this.debounced(cx, move |this, cx| this.log.update(cx, |l, cx| l.set_query(value, cx)));
+                }
+            }),
+        ];
+        let weak = cx.entity().downgrade();
+        let palette = cx.new(|_| PaletteModel::new(weak));
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Workbench {
+            settings,
+            focus,
+            palette,
+            projects,
+            log,
+            tree_scroll: UniformListScrollHandle::new(),
+            filter_input,
+            find_input,
+            mode: BuildMode::default(),
+            status: None,
+            _subscriptions: subscriptions,
+            debounce: None,
+        }
+    }
+
+    /// Typing drives work through a 150 ms debounce (blackbird-craft); replacing the task cancels the last one.
+    fn debounced(&mut self, cx: &mut Context<Self>, apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static) {
+        self.debounce = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+            this.update(cx, |this, cx| apply(this, cx)).ok();
+        }));
+    }
+
+    fn selection_changed(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        let key = self.projects.read(cx).active().map(|p| p.key().to_string());
+        self.status = None;
+        if let Some(key) = &key {
+            self.mode = match self.settings.read(cx).snapshot.project_or_default(key).build_mode {
+                bb_settings::BuildMode::Build => BuildMode::Build,
+                bb_settings::BuildMode::BuildAndRunIgnoreErrors => BuildMode::BuildAndRunIgnoringErrors,
+                _ => BuildMode::BuildAndRun,
+            };
+        }
+        self.log.update(cx, |log, cx| log.load_saved(key, cx));
+        // Bring the selection into view when it changed from outside the tree (restore, palette).
+        let projects = self.projects.read(cx);
+        if reveal && let Some(row) = projects.selected.first().and_then(|k| projects.row_of(k)) {
+            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
+        cx.notify();
+    }
+
+    fn active_steps(&self, cx: &App) -> Option<(String, ProjectKind, Steps)> {
+        let project = self.projects.read(cx).active()?;
+        let key = project.key().to_string();
+        let ps = self.settings.read(cx).snapshot.project_or_default(&key);
+        let steps = Steps {
+            compile: ps.is_compile_checked,
+            compile_full: ps.compile_mode == bb_settings::CompileMode::Full,
+            light: ps.is_light_checked,
+            light_quality: match ps.light_quality {
+                bb_settings::LightQuality::Low => 0,
+                bb_settings::LightQuality::High => 2,
+                _ => 1,
+            },
+            link: ps.is_link_checked,
+        };
+        Some((key, project.kind, steps))
+    }
+
+    pub(crate) fn set_steps(&mut self, key: &str, cx: &mut Context<Self>, f: impl FnOnce(&mut Steps)) {
+        let Some((_, _, mut steps)) = self.active_steps(cx) else { return };
+        f(&mut steps);
+        self.settings.update(cx, |s, cx| {
+            s.update_project(key, cx, |p| {
+                p.is_compile_checked = steps.compile;
+                p.compile_mode = if steps.compile_full { bb_settings::CompileMode::Full } else { bb_settings::CompileMode::EntsOnly };
+                p.is_light_checked = steps.light;
+                p.light_quality = match steps.light_quality {
+                    0 => bb_settings::LightQuality::Low,
+                    2 => bb_settings::LightQuality::High,
+                    _ => bb_settings::LightQuality::Medium,
+                };
+                p.is_link_checked = steps.link;
+            })
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn set_mode(&mut self, mode: BuildMode, cx: &mut Context<Self>) {
+        self.mode = mode;
+        if let Some(key) = self.projects.read(cx).active().map(|p| p.key().to_string()) {
+            let saved = match mode {
+                BuildMode::Build => bb_settings::BuildMode::Build,
+                BuildMode::BuildAndRun => bb_settings::BuildMode::BuildAndRun,
+                BuildMode::BuildAndRunIgnoringErrors => bb_settings::BuildMode::BuildAndRunIgnoreErrors,
+            };
+            self.settings.update(cx, |s, cx| s.update_project(&key, cx, |p| p.build_mode = saved));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn mode_label(mode: BuildMode) -> &'static str {
+        mode.label()
+    }
+}
+
+impl Focusable for Workbench {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Workbench {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let install = self.projects.read(cx).install.clone();
+        let body = match install {
+            InstallState::Searching => panel(Surface::Base).fill().into_any_element(),
+            InstallState::NotFound => Card::new()
+                .grow()
+                .child(
+                    EmptyState::new("no-install", "Blackbird needs your Black Ops III folder")
+                        .message("It wasn't in your Steam libraries. Point Blackbird at the folder with BlackOps3.exe and the Mod Tools installed.")
+                        .action(Button::new("find-install", "Find Black Ops III…").kind(ButtonKind::Primary).icon(Icon::Folder)),
+                )
+                .into_any_element(),
+            InstallState::Ready { .. } => {
+                let top = hstack().gap(Space::S2).fill().child(self.render_tree(cx)).child(self.render_steps(cx));
+                VerticalSplit::new("main-split", top, self.render_log(cx), 330.).into_any_element()
+            }
+        };
+        let content = panel(Surface::Base)
+            .fill()
+            .child(crate::chrome::title_bar())
+            .child(crate::chrome::toolbar())
+            .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
+            .child(crate::chrome::status_bar(&self.log, self.status.clone(), cx));
+        let this = cx.entity();
+        let run = move |command: Command| {
+            let this = this.clone();
+            move |window: &mut Window, cx: &mut App| this.update(cx, |b, cx| b.run_command(command, window, cx))
+        };
+        let f5 = run(self.mode.f5());
+        let (build, palette, picker, find, new_item, ape, radiant, publish, dismiss) = (
+            run(Command::Build),
+            run(Command::Palette),
+            run(Command::ProjectPicker),
+            run(Command::FindInLog),
+            run(Command::NewMap),
+            run(Command::AssetEditor),
+            run(Command::Radiant),
+            run(Command::Publish),
+            {
+                let this = cx.entity();
+                move |window: &mut Window, cx: &mut App| this.update(cx, |b, cx| b.dismiss(window, cx))
+            },
+        );
+        key_scope("Workbench", &self.focus)
+            .on_action(move |_: &keys::Build, w, cx| build(w, cx))
+            .on_action(move |_: &keys::BuildByMode, w, cx| f5(w, cx))
+            .on_action(move |_: &keys::Palette, w, cx| palette(w, cx))
+            .on_action(move |_: &keys::ProjectPicker, w, cx| picker(w, cx))
+            .on_action(move |_: &keys::FindInLog, w, cx| find(w, cx))
+            .on_action(move |_: &keys::NewItem, w, cx| new_item(w, cx))
+            .on_action(move |_: &keys::AssetEditor, w, cx| ape(w, cx))
+            .on_action(move |_: &keys::Radiant, w, cx| radiant(w, cx))
+            .on_action(move |_: &keys::Publish, w, cx| publish(w, cx))
+            .on_action(move |_: &keys::Dismiss, w, cx| dismiss(w, cx))
+            .child(content)
+    }
+}
+
+impl Workbench {
+    fn render_tree(&mut self, _: &mut Context<Self>) -> impl IntoElement {
+        let projects = self.projects.clone();
+        Card::new()
+            .grow()
+            .child(
+                hstack()
+                    .gap(Space::S1_5)
+                    .pad(Space::S2)
+                    .child(vstack().grow().child(SearchField::new(&self.filter_input).shortcut("Ctrl P")))
+                    .child(MenuButton::new("filter", "Filter: All", Vec::new()).icon(Icon::Filter)),
+            )
+            .child(
+                TreeTable::new(
+                    "projects",
+                    "Projects",
+                    &self.projects,
+                    &self.tree_scroll,
+                    Columns { first: "Project".into(), rest: vec![("Workshop".into(), 130.), ("Last build".into(), 150.)] },
+                )
+                .on_event(move |event, _, cx| projects.update(cx, |p, cx| p.handle(event, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn render_steps(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.projects.read(cx).selected.len();
+        if selected > 1 {
+            return crate::steps::batch_column(&self.projects, selected, cx).into_any_element();
+        }
+        let Some((key, kind, steps)) = self.active_steps(cx) else {
+            return Card::new().width(Width::StepsColumn).into_any_element();
+        };
+        let mode = self.mode;
+        crate::steps::column(cx.entity(), key, kind, steps, mode).into_any_element()
+    }
+
+    fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let log = self.log.read(cx);
+        let summary = log.store.summary();
+        let errors = log.store.errors();
+        let warnings = log.store.warnings();
+        let severity = log.store.filter().severity;
+        let toggle = |severity: Severity, log: Entity<LogModel>| {
+            move |_: &mut Window, cx: &mut App| log.update(cx, |l, cx| l.toggle_severity(severity, cx))
+        };
+        Card::new()
+            .grow()
+            .child(
+                hstack()
+                    .gap(Space::S1_5)
+                    .pad_x(Space::S3)
+                    .pad_y(Space::S2)
+                    .align(Align::Center)
+                    .child(
+                        FilterChip::new("errors", summary.errors, Intent::Danger)
+                            .active(severity == Severity::Errors)
+                            .enabled(errors > 0 || severity == Severity::Errors)
+                            .on_toggle(toggle(Severity::Errors, self.log.clone())),
+                    )
+                    .child(
+                        FilterChip::new("warnings", summary.warnings, Intent::Caution)
+                            .active(severity == Severity::Warnings)
+                            .enabled(warnings > 0 || severity == Severity::Warnings)
+                            .on_toggle(toggle(Severity::Warnings, self.log.clone())),
+                    )
+                    .children(summary.matches.map(|m| text(Text::Caption, m).fg(Fg::Subtle)))
+                    .child(spacer())
+                    .child(SearchField::new(&self.find_input).shortcut("Ctrl F").width(Width::FieldMedium))
+                    .child(Button::new("save-log", "Save log…").kind(ButtonKind::Ghost).size(ControlSize::Compact)),
+            )
+            .child(LogView::new("log", &self.log, &self.log.read(cx).scroll))
+    }
+}

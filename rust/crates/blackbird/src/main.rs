@@ -1,25 +1,42 @@
-//! Blackbird (modlauncher.exe). Phase 0: an empty shell on Titanium, proving the app tier builds and
-//! lints clean. The real screens arrive in Phase 2 (docs/rust/plan.md).
+//! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/plan.md and architecture.md.
+
+mod chrome;
+mod commands;
+mod dispatch;
+mod keys;
+mod log_model;
+mod palette;
+mod palette_score;
+mod projects;
+mod settings_model;
+mod steps;
+mod workbench;
 
 use titanium::prelude::*;
-
-struct Shell;
-
-impl Render for Shell {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        panel(Surface::Base)
-            .fill()
-            .pad(Space::S6)
-            .gap(Space::S4)
-            .child(text(Text::Title, "Blackbird"))
-            .child(text(Text::Body, "The Rust port is in Phase 0.").fg(Fg::Muted))
-            .child(hstack().gap(Space::S2).child(Button::new("build", "Build").kind(ButtonKind::Primary)))
-    }
-}
 
 fn main() {
     titanium::app::application().run(|cx: &mut App| {
         titanium::init(ThemeId::default(), cx);
-        titanium::app::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Shell)).ok();
+        keys::bind(cx);
+        let settings = settings_model::SettingsModel::load();
+        let opened = titanium::app::open_window(window_options(), cx, |window, cx| {
+            cx.new(|cx| workbench::Workbench::new(settings, window, cx))
+        });
+        #[cfg(feature = "chase")]
+        if let Ok((window, _)) = opened {
+            let host = chase::probe::Host {
+                set: Box::new(|key, value, _, cx| match key {
+                    "theme" => {
+                        let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;
+                        Theme::set(id, cx);
+                        Ok(format!("theme {value}"))
+                    }
+                    _ => Err(format!("unknown setting {key}; try theme")),
+                }),
+            };
+            chase::probe::start(window, "app", host, cx).ok();
+        }
+        #[cfg(not(feature = "chase"))]
+        let _ = opened;
     });
 }

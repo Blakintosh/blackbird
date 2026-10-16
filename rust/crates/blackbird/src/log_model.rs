@@ -1,0 +1,112 @@
+//! The log the main window shows: one `LogStore` per project, loaded off the UI thread (BB-LOG-*).
+
+use bb_core::log::{Filter, LogColor, LogStore, Severity};
+use titanium::prelude::*;
+
+pub struct LogModel {
+    pub store: LogStore,
+    pub scroll: UniformListScrollHandle,
+    /// True while a saved log is being read, so the view stays blank instead of showing the empty state.
+    pub loading: bool,
+    load: Option<Task<()>>,
+}
+
+impl LogModel {
+    pub fn new() -> Self {
+        LogModel { store: LogStore::new(), scroll: UniformListScrollHandle::new(), loading: false, load: None }
+    }
+
+    /// Loads `key`'s saved log in the background and swaps it in (BB-LOG-08). Replacing the task cancels a
+    /// load that's still running, so a stale log can't overwrite a newer selection.
+    pub fn load_saved(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.loading = key.is_some();
+        self.store = LogStore::new();
+        let Some(key) = key else {
+            self.load = None;
+            cx.notify();
+            return;
+        };
+        let filter = self.store.filter().clone();
+        let parse = cx.background_spawn(async move {
+            let text = bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default();
+            let mut store = LogStore::from_text(&text);
+            store.set_filter(filter);
+            store
+        });
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let store = parse.await;
+            this.update(cx, |this, cx| {
+                this.store = store;
+                this.loading = false;
+                this.scroll.scroll_to_bottom();
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Appends streamed output; follows the tail only while the view is already at the bottom (BB-LOG-06).
+    pub fn append(&mut self, chunk: &str, cx: &mut Context<Self>) {
+        let pinned = self.scroll.is_scrolled_to_end().unwrap_or(true);
+        self.store.append(chunk);
+        if pinned {
+            self.scroll.scroll_to_bottom();
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_severity(&mut self, severity: Severity, cx: &mut Context<Self>) {
+        let mut filter = self.store.filter().clone();
+        filter.severity = if filter.severity == severity { Severity::All } else { severity };
+        self.store.set_filter(filter);
+        cx.notify();
+    }
+
+    pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
+        let filter = Filter { query, ..self.store.filter().clone() };
+        self.store.set_filter(filter);
+        cx.notify();
+    }
+}
+
+fn tone(color: LogColor) -> LogTone {
+    match color {
+        LogColor::C1 => LogTone::Danger,
+        LogColor::C2 => LogTone::Positive,
+        LogColor::C3 => LogTone::Caution,
+        LogColor::C4 => LogTone::Blue,
+        LogColor::C5 => LogTone::Accent,
+        LogColor::C6 => LogTone::Magenta,
+        LogColor::C7 => LogTone::Bright,
+    }
+}
+
+impl LogSource for LogModel {
+    fn row_count(&self) -> usize {
+        if self.loading { 0 } else { self.store.visible_total() }
+    }
+
+    fn row(&self, row: usize) -> Option<(usize, SharedString, Vec<(std::ops::Range<usize>, LogTone)>)> {
+        let visible = self.store.visible();
+        if let Some(&line) = visible.get(row) {
+            let line = line as usize;
+            let runs = self
+                .store
+                .line_runs(line)
+                .iter()
+                .map(|r| (r.start as usize..r.end as usize, tone(r.color)))
+                .collect();
+            return Some((line + 1, SharedString::from(self.store.line_text(line).to_string()), runs));
+        }
+        // The provisional partial line.
+        (row == visible.len()).then(|| (self.store.line_count() + 1, SharedString::from(self.store.pending_text()), Vec::new()))
+    }
+
+    fn placeholder(&self) -> Option<SharedString> {
+        if self.loading {
+            return None;
+        }
+        self.store.summary().placeholder.map(SharedString::from)
+    }
+}

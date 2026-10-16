@@ -11,6 +11,15 @@ path = "src/main.rs"
 
 [dependencies]
 titanium.workspace = true
+bo3 = { path = "../bo3" }
+bb-core = { path = "../bb-core" }
+bb-services = { path = "../bb-services" }
+bb-settings = { path = "../bb-settings" }
+chase = { workspace = true, optional = true, features = ["inspect"] }
+
+[features]
+# Debug builds for agents: the Chase probe with tree, shots and input.
+chase = ["dep:chase"]
 
 [lints]
 workspace = true
