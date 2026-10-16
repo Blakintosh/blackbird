@@ -384,7 +384,8 @@ impl Workbench {
         let menus = self.column_menus(cx);
         let build = self.build_button(cx);
         let run = self.run_button(cx);
-        crate::steps::column(cx.entity(), key, kind, steps, mode, menus, build, run).into_any_element()
+        let run_map = self.mod_run_map(cx);
+        crate::steps::column(cx.entity(), key, kind, steps, mode, menus, build, run, run_map).into_any_element()
     }
 
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

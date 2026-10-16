@@ -101,6 +101,7 @@ impl PaletteSource for PaletteModel {
                         detail: s.detail.into(),
                         badge: None,
                         shortcut: (!s.shortcut.is_empty()).then(|| s.shortcut.replace('+', " ").into()),
+                        ..Default::default()
                     }
                 }
                 Entry::Extra(id) => {
@@ -110,15 +111,16 @@ impl PaletteSource for PaletteModel {
                         detail: e.map(|e| e.detail.clone()).unwrap_or_default().into(),
                         badge: None,
                         shortcut: None,
+                        ..Default::default()
                     }
                 }
                 Entry::Project(key) => {
                     let (_, name, kind) = projects.iter().find(|(k, _, _)| k == key).cloned().unwrap_or_default();
-                    PaletteItem { title: name.into(), detail: key.clone().into(), badge: Some(kind.into()), shortcut: None }
+                    PaletteItem { title: name.into(), detail: key.clone().into(), badge: Some(kind.into()), shortcut: None, ..Default::default() }
                 }
                 Entry::Tool(exe) => {
                     let (_, name, detail, _) = tools.iter().find(|(e, _, _, _)| e == exe).cloned().unwrap_or_default();
-                    PaletteItem { title: name.into(), detail: detail.into(), badge: Some("TOOL".into()), shortcut: None }
+                    PaletteItem { title: name.into(), detail: detail.into(), badge: Some("TOOL".into()), shortcut: None, ..Default::default() }
                 }
             };
             items.push(item);

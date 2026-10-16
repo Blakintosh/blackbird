@@ -39,7 +39,8 @@ pub struct LaunchEnv {
     pub run_maps: HashMap<String, RunMapState>,
 }
 
-struct DiskMapFiles;
+/// The run-map rules' view of the disk.
+pub struct DiskMapFiles;
 impl MapFiles for DiskMapFiles {
     fn is_dir(&self, path: &str) -> bool {
         Path::new(path).is_dir()
@@ -73,6 +74,37 @@ impl LaunchEnv {
             LaunchVia::Offline { game_path: install.game.clone() }
         }
     }
+}
+
+/// The modes a mod plays in (BB-RUNMAP-03): its `scripts\zm`/`scripts\mp` folders and the first 64 KB of each zone.
+pub fn mod_modes(mod_path: &Path) -> Vec<bb_core::runmap::MapMode> {
+    let zones: Vec<bb_core::runmap::ZoneHead> = std::fs::read_dir(mod_path.join("zone_source"))
+        .map(|dir| {
+            dir.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("zone")))
+                .map(|e| {
+                    let path = e.path();
+                    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    let bytes = std::fs::read(&path).unwrap_or_default();
+                    let head: String = String::from_utf8_lossy(&bytes).chars().take(bb_core::runmap::ZONE_HEAD_CHARS).collect();
+                    bb_core::runmap::ZoneHead { name, head }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let scripts = mod_path.join("scripts");
+    bb_core::runmap::modes_of(scripts.join("zm").is_dir(), scripts.join("mp").is_dir(), &zones)
+}
+
+/// The user's maps for the picker: (code name, display name), each with when its fastfile was last built.
+pub fn user_maps(install: &Install, maps: &[(String, String)]) -> Vec<bb_core::runmap::picker::UserMap> {
+    maps.iter()
+        .map(|(name, display)| {
+            let ff = bb_core::runmap::user_map_fastfile(&install.game, name);
+            let built = std::fs::metadata(&ff).and_then(|m| m.modified()).ok().map(crate::dragon_probe::local_stamp);
+            bb_core::runmap::picker::UserMap { name: name.clone(), display_name: display.clone(), built }
+        })
+        .collect()
 }
 
 /// The steps a project builds, from its saved choices.

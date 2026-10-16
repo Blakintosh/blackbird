@@ -24,6 +24,7 @@ mod presets;
 mod project_filter;
 mod project_ops;
 mod projects;
+mod run_map;
 mod publish;
 mod settings_model;
 mod setup_doctor;

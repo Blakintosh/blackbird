@@ -128,6 +128,7 @@ impl Workbench {
                     cx.open_with_system(std::path::Path::new(&tools));
                 }
             }
+            RunInMap => self.open_run_map_picker(window, cx),
             Build => self.build(Trigger::BuildOnly, window, cx),
             BuildRunOnce => self.build(Trigger::BuildAndRun, window, cx),
             BuildRunIgnoreErrorsOnce => self.build(Trigger::BuildAndRunIgnoringErrors, window, cx),

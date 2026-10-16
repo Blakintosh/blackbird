@@ -44,6 +44,7 @@ pub struct Button {
     disabled: Option<SharedString>,
     busy: bool,
     full_width: bool,
+    tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }
 
@@ -58,6 +59,7 @@ impl Button {
             disabled: None,
             busy: false,
             full_width: false,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -86,6 +88,11 @@ impl Button {
         self.disabled = Some(reason.into());
         self
     }
+    /// Explains what the button does when that isn't obvious from its label (a disabled reason still wins).
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
     /// Work is running: the button ignores clicks and says so.
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
@@ -106,7 +113,9 @@ impl RenderOnce for Button {
             .children(self.icon.map(|icon| icon.small()))
             .child(self.label.clone());
         let grow = self.full_width;
-        chrome(self.id, self.label, self.kind, self.size, false, grow, self.disabled, self.busy, self.on_click, content, cx)
+        let disabled = self.disabled;
+        let tip = disabled.clone().or(self.tooltip);
+        chrome(self.id, self.label, self.kind, self.size, false, grow, disabled, tip, self.busy, self.on_click, content, cx)
     }
 }
 
@@ -164,7 +173,8 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let content = div().flex().items_center().justify_center().child(self.icon.small());
-        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, false, self.on_click, content, cx)
+        let tip = self.disabled.clone();
+        chrome(self.id, self.label, self.kind, self.size, true, false, self.disabled, tip, false, self.on_click, content, cx)
     }
 }
 
@@ -178,6 +188,7 @@ fn chrome(
     square: bool,
     grow: bool,
     disabled: Option<SharedString>,
+    tip: Option<SharedString>,
     busy: bool,
     on_click: Option<ClickHandler>,
     content: impl IntoElement,
@@ -224,7 +235,7 @@ fn chrome(
     }
 
     // A disabled control explains itself; an icon-only control names itself.
-    let tooltip = disabled.clone().or_else(|| square.then(|| label.clone()));
+    let tooltip = tip.or_else(|| square.then(|| label.clone()));
     if let Some(tip) = tooltip {
         el = el.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx));
     }

@@ -59,6 +59,7 @@ pub fn column(
     menus: ColumnMenus,
     build: BuildFace,
     run: RunFace,
+    run_map: Option<bb_core::runmap::RunMapState>,
 ) -> impl IntoElement {
     let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
@@ -114,11 +115,27 @@ pub fn column(
     body.child(spacer())
         .child(
             hstack()
+                .justify(Justify::Between)
+                .align(Align::Center)
+                .child(text(Text::Body, "Launch config").fg(Fg::Muted))
+                .child(MenuButton::new("launch-config", launch_label, launch_entries)),
+        )
+        .child(
+            hstack()
                 .gap(Space::S2)
                 .align(Align::Center)
                 .child(run_button(&bench, run, ControlSize::Default))
-                .child(spacer())
-                .child(MenuButton::new("launch-config", launch_label, launch_entries)),
+                // A mod's map half: the map it runs into, and the picker (BB-RUNMAP-01/06).
+                .children(run_map.map(|state| {
+                    let bench = bench.clone();
+                    let mut half = Button::new("run-map", state.face().to_string())
+                        .tooltip(state.tooltip())
+                        .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
+                    if state.is_missing() {
+                        half = half.icon(Icon::Warning);
+                    }
+                    half
+                })),
         )
         .child(SplitButton::new(
             build_button(&bench, build, mode),
