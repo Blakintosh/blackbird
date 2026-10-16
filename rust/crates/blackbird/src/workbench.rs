@@ -70,6 +70,8 @@ pub struct Workbench {
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
     pub(crate) status: Option<SharedString>,
+    /// The run target picked for a multi-selection (BB-GAME-08).
+    pub(crate) run_target: Option<bb_core::launch::RunTarget>,
     _subscriptions: Vec<Subscription>,
     debounce: Option<Task<()>>,
 }
@@ -120,6 +122,7 @@ impl Workbench {
             find_input,
             mode: BuildMode::default(),
             status: None,
+            run_target: None,
             _subscriptions: subscriptions,
             debounce: None,
         }
@@ -303,7 +306,10 @@ impl Workbench {
         let selected = self.projects.read(cx).selected.len();
         if selected > 1 {
             let build = self.build_button(cx);
-            return crate::steps::batch_column(cx.entity(), &self.projects, selected, build, cx).into_any_element();
+            let run = self.run_button(cx);
+            let targets = self.run_target_groups(cx);
+            let current = self.current_run_target(cx);
+            return crate::steps::batch_column(cx.entity(), &self.projects, selected, build, run, targets, current, cx).into_any_element();
         }
         let Some((key, kind, steps)) = self.active_steps(cx) else {
             return Card::new().width(Width::StepsColumn).into_any_element();

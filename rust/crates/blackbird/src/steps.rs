@@ -1,5 +1,6 @@
 //! The steps column: build preset, Compile / Light / Link, launch config, Run and the Build split button.
 
+use bb_core::launch::RunTarget;
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
@@ -112,7 +113,35 @@ pub fn column(bench: Entity<Workbench>, key: String, kind: ProjectKind, steps: S
 }
 
 /// More than one project selected: a read-only summary of what each will build (BB-BATCH-02).
-pub fn batch_column(bench: Entity<Workbench>, projects: &Entity<Projects>, count: usize, build: BuildFace, cx: &App) -> impl IntoElement {
+/// Run with its target menu, for a selection that offers more than one way to run (BB-GAME-08).
+fn run_split(bench: &Entity<Workbench>, run: RunFace, groups: Vec<(&'static str, Vec<RunTarget>)>, current: Option<RunTarget>) -> SplitButton {
+    let mut entries = Vec::new();
+    for (i, (heading, targets)) in groups.into_iter().enumerate() {
+        if i > 0 {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::Header(heading.into()));
+        for target in targets {
+            let bench = bench.clone();
+            let checked = current.as_ref() == Some(&target);
+            let label = target.label();
+            entries.push(MenuEntry::item(label, move |_, cx| bench.update(cx, |b, cx| b.pick_run_target(target.clone(), cx))).checked(checked));
+        }
+    }
+    SplitButton::new(run_button(bench, run, ControlSize::Large), "run-target", "Run target", entries)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn batch_column(
+    bench: Entity<Workbench>,
+    projects: &Entity<Projects>,
+    count: usize,
+    build: BuildFace,
+    run: RunFace,
+    targets: Vec<(&'static str, Vec<RunTarget>)>,
+    current: Option<RunTarget>,
+    cx: &App,
+) -> impl IntoElement {
     let names: Vec<String> = projects.read(cx).selected_projects().iter().map(|p| p.name.clone()).collect();
     vstack()
         .gap(Space::S2_5)
@@ -132,7 +161,7 @@ pub fn batch_column(bench: Entity<Workbench>, projects: &Entity<Projects>, count
         .child(
             hstack()
                 .gap(Space::S2)
-                .child(run_button(&bench, (false, "Select one project to run it.".to_string()), ControlSize::Large))
+                .child(run_split(&bench, run, targets, current))
                 .child(build_button(&bench, build, BuildMode::Build)),
         )
         .into_column()

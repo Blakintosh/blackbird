@@ -5,7 +5,7 @@ use bb_core::build::batch;
 use bb_core::build::mode::{self, BuildContext, Trigger};
 use bb_core::build::plan::{PlanDecision, Purpose};
 use bb_core::build::run::{BuildKind, ProjectPlan};
-use bb_core::launch::{self, RunContext};
+use bb_core::launch::{self, RunContext, RunTarget, Selected};
 use bb_core::runmap::RunMapState;
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
@@ -109,10 +109,47 @@ impl Workbench {
         (label, self.build_context(cx).blocked_reason(core_mode(mode)))
     }
 
+    /// What Run can start for the selection, grouped (BB-GAME-08).
+    pub(crate) fn run_target_groups(&self, cx: &App) -> Vec<(&'static str, Vec<RunTarget>)> {
+        let settings = &self.settings.read(cx).snapshot;
+        let selection: Vec<Selected> = self
+            .projects
+            .read(cx)
+            .selected_projects()
+            .iter()
+            .map(|p| match p.kind {
+                ProjectKind::Map => Selected::Map(p.name.clone()),
+                ProjectKind::Mod => Selected::Mod {
+                    name: p.name.clone(),
+                    run_map: settings.project_or_default(&p.key().to_string()).quick_launch_map,
+                },
+            })
+            .collect();
+        launch::run_targets(&selection)
+    }
+
+    /// The target Run starts for a multi-selection: the one picked from the menu while it's offered, else bb-core's
+    /// default.
+    pub(crate) fn current_run_target(&self, cx: &App) -> Option<RunTarget> {
+        launch::default_target(&self.run_target_groups(cx), self.run_target.as_ref())
+    }
+
+    pub(crate) fn pick_run_target(&mut self, target: RunTarget, cx: &mut Context<Self>) {
+        self.run_target = Some(target);
+        cx.notify();
+    }
+
     /// The Run button's tooltip and whether it can run.
     pub(crate) fn run_button(&self, cx: &App) -> (bool, String) {
         if self.projects.read(cx).selected.len() > 1 {
-            return (false, "Select one project to run it.".to_string());
+            let session = self.session.read(cx);
+            let target = self.current_run_target(cx);
+            return match target {
+                _ if session.game.is_running() => (false, "Black Ops III is already running. Close it from the status bar.".to_string()),
+                _ if session.is_running() => (false, "Wait for the build to finish.".to_string()),
+                Some(t) => (true, format!("Run {}", t.label())),
+                None => (false, "Select one project to run it.".to_string()),
+            };
         }
         let context = self.run_context(cx);
         (context.can_run(), context.tooltip(core_mode(self.mode)))
@@ -217,8 +254,25 @@ impl Workbench {
         });
     }
 
-    /// Run (BB-GAME-01/02): the selected project's default target, without building.
+    /// Run (BB-GAME-01/02/08): the selected project's default target, or the picked target of a multi-selection,
+    /// without building.
     pub(crate) fn run_game(&mut self, cx: &mut Context<Self>) {
+        if self.projects.read(cx).selected.len() > 1 {
+            let (can_run, reason) = self.run_button(cx);
+            let (Some(target), Some(install), true) = (self.current_run_target(cx), self.install(cx), can_run) else {
+                self.set_status(&reason, cx);
+                return;
+            };
+            // The launch config and run options are the target map's (or the mod's, for its run map).
+            let owner = match &target {
+                RunTarget::Map { map } | RunTarget::MapWithMod { map, .. } => format!("map:{map}"),
+                RunTarget::ModOnRunMap { mod_name, .. } => format!("mod:{mod_name}"),
+            };
+            let ps = self.settings.read(cx).snapshot.project_or_default(&owner);
+            let command = build_plan::launch_command(&install, &ps, &target);
+            self.session.update(cx, |s, cx| s.launch(command, None, cx));
+            return;
+        }
         let context = self.run_context(cx);
         if !context.can_run() {
             let reason = if context.game_running {
