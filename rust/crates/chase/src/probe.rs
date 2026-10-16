@@ -83,6 +83,8 @@ fn serve(stream: TcpStream, jobs: &Sender<Job>) {
 }
 
 async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut AsyncApp) -> Result<String, String> {
+    // The newest open window: a tool window the app opened (Export2Rust, Project analysis) until it closes.
+    let window = cx.update(|cx| cx.windows().into_iter().max_by_key(|w| w.window_id().as_u64())).unwrap_or(window);
     let on_window = |cx: &mut AsyncApp, f: &mut dyn FnMut(&mut Window, &mut App) -> Result<String, String>| {
         cx.update_window(window, |_, window, cx| f(window, cx)).map_err(|e| e.to_string())?
     };

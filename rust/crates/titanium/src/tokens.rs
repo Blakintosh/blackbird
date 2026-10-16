@@ -173,6 +173,8 @@ pub enum Width {
     /// The only wide dialog (Publish); listed in xtask/lint/exceptions.toml.
     Wide,
     StepsColumn,
+    /// 320: a side column in a tool window or the Publish dialog (Export2Rust output, Workshop images).
+    Aside,
 }
 
 impl Width {
@@ -186,6 +188,7 @@ impl Width {
             Width::Dialog560 => 560.,
             Width::Wide => 960.,
             Width::StepsColumn => 300.,
+            Width::Aside => 320.,
         }
     }
 }

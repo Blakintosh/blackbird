@@ -48,6 +48,7 @@ pub struct Stack {
     surface: Option<Surface>,
     border: Option<Border>,
     radius: Option<Radius>,
+    width: Option<crate::tokens::Width>,
     id: Option<ElementId>,
     children: Vec<AnyElement>,
 }
@@ -81,6 +82,7 @@ impl Stack {
             surface: None,
             border: None,
             radius: None,
+            width: None,
             id: None,
             children: Vec::new(),
         }
@@ -129,6 +131,11 @@ impl Stack {
         self.radius = Some(radius);
         self
     }
+    /// A fixed width from the `Width` scale (a side column, a field).
+    pub fn width(mut self, width: crate::tokens::Width) -> Self {
+        self.width = Some(width);
+        self
+    }
     /// Give the stack an id so Chase can find it (`#id`).
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
@@ -170,6 +177,9 @@ impl Stack {
         }
         if let Some(border) = self.border {
             d = d.border_1().border_color(Theme::hsla(palette.border(border)));
+        }
+        if let Some(width) = self.width {
+            d = d.flex_none().w(gpui_kit::px(width.px()));
         }
         if let Some(radius) = self.radius {
             d = d.rounded(radius.px());

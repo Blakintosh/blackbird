@@ -27,6 +27,8 @@ impl Verb {
 }
 
 pub type DialogAction = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Decides whether Cancel or Esc may close the dialog (true closes); see [`DialogSpec::guard_close`].
+pub type DialogGuard = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 
 /// What a dialog shows on this render.
 pub struct DialogSpec {
@@ -45,6 +47,14 @@ pub struct DialogSpec {
     /// The last failure, inline in the footer. The dialog stays open with the input intact.
     pub error: Option<SharedString>,
     pub cancel: SharedString,
+    /// Replaces the footer's status line (a progress line, a success line). An error still wins.
+    pub status: Option<AnyElement>,
+    /// Asked before Cancel or Esc closes the dialog (an upload in flight asks first).
+    pub guard: Option<DialogGuard>,
+    /// Runs whenever Cancel or Esc closes the dialog.
+    pub on_close: Option<DialogAction>,
+    /// Only Cancel shows (while the work can only be stopped).
+    pub hide_primary: bool,
 }
 
 impl DialogSpec {
@@ -61,6 +71,10 @@ impl DialogSpec {
             busy: false,
             error: None,
             cancel: "Cancel".into(),
+            status: None,
+            guard: None,
+            on_close: None,
+            hide_primary: false,
         }
     }
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
@@ -91,6 +105,23 @@ impl DialogSpec {
         self.cancel = label.into();
         self
     }
+    pub fn status(mut self, status: Option<AnyElement>) -> Self {
+        self.status = status;
+        self
+    }
+    /// Cancel and Esc ask `guard` first, and close only when it returns true.
+    pub fn guard_close(mut self, guard: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.guard = Some(Rc::new(guard));
+        self
+    }
+    pub fn on_close(mut self, on_close: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(Rc::new(on_close));
+        self
+    }
+    pub fn hide_primary(mut self, hide: bool) -> Self {
+        self.hide_primary = hide;
+        self
+    }
 }
 
 /// Opens a dialog whose content is rebuilt from `build` on every render, so busy/error/validation states stay live.
@@ -115,24 +146,40 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
             }
             b
         };
-        let cancel = Button::new("dialog-cancel", spec.cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx));
+        let guard = spec.guard.clone();
+        let closed = spec.on_close.clone();
+        let cancel = Button::new("dialog-cancel", spec.cancel.clone()).on_click(move |_, window, cx| {
+            if guard.as_ref().is_none_or(|g| g(window, cx)) {
+                window.close_dialog(cx);
+                if let Some(closed) = &closed {
+                    closed(window, cx);
+                }
+            }
+        });
+        let status = match (spec.error.clone(), spec.status) {
+            (Some(error), _) => div().text_color(p.danger.hsla()).child(error).into_any_element(),
+            (None, Some(status)) => status,
+            (None, None) => div().into_any_element(),
+        };
         let footer = div()
             .flex()
             .items_center()
             .gap(Space::S2.px())
             .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_color(if spec.error.is_some() { p.danger.hsla() } else { p.muted.hsla() })
-                    .children(spec.error.clone()),
-            )
+            .child(div().flex().items_center().gap(Space::S3.px()).flex_1().min_w_0().text_color(p.muted.hsla()).child(status))
             .child(cancel)
-            .child(primary);
+            .children((!spec.hide_primary).then_some(primary));
+        let guard = spec.guard.clone();
+        let closed = spec.on_close.clone();
         dialog
             .w(px(spec.width.px()))
             .close_button(false)
+            .on_cancel(move |_, window, cx| guard.as_ref().is_none_or(|g| g(window, cx)))
+            .on_close(move |_, window, cx| {
+                if let Some(closed) = &closed {
+                    closed(window, cx);
+                }
+            })
             .title(header)
             .child(div().flex().flex_col().gap(Space::S4.px()).child(spec.body))
             .footer(footer)
@@ -141,6 +188,39 @@ pub fn open(window: &mut Window, cx: &mut App, build: impl Fn(&mut Window, &mut 
 
 pub fn close(window: &mut Window, cx: &mut App) {
     window.close_dialog(cx);
+}
+
+/// The one shared confirmation: a title, one paragraph, a verb and Cancel. A destructive verb is drawn as Danger.
+/// `on_confirm` runs after the dialog closes. Use only for loss the Recycle Bin can't undo.
+pub fn confirm(
+    window: &mut Window,
+    cx: &mut App,
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    verb: Verb,
+    destructive: bool,
+    on_confirm: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let (title, message) = (title.into(), message.into());
+    let on_confirm: DialogAction = Rc::new(on_confirm);
+    open(window, cx, move |_, _| {
+        let on_confirm = on_confirm.clone();
+        let spec = DialogSpec::new(title.clone(), text(Text::Body, message.clone()), verb.clone(), move |window, cx| {
+            window.close_dialog(cx);
+            on_confirm(window, cx);
+        });
+        if destructive { spec.destructive() } else { spec }
+    });
+}
+
+/// The one shared message: a title, one paragraph and Close.
+pub fn message(window: &mut Window, cx: &mut App, title: impl Into<SharedString>, message: impl Into<SharedString>) {
+    let (title, message) = (title.into(), message.into());
+    open(window, cx, move |_, _| {
+        DialogSpec::new(title.clone(), text(Text::Body, message.clone()), Verb::new("Close"), |window, cx| window.close_dialog(cx))
+            .hide_primary(true)
+            .cancel("Close")
+    });
 }
 
 /// A labelled form field: label above, `S2`, the control, then a reserved line for its error or hint.
