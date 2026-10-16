@@ -64,23 +64,23 @@ T3 story, T5 manual smoke.
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-BUILD-01 | Compile: `cod2map64 -platform pc [-onlyents \| -navmesh -navvolume] -loadFrom <map_source\zm\x.map> <share\raw\maps\zm\x.d3dbsp>` | `MWVM.BuildCommandList` | T1 golden | ☐ |
-| BB-BUILD-02 | Light: `radiant_modtools -ledSilent +low\|+medium\|+high +localprobes +forceclean +recompute <map>` | same | T1 golden | ☐ |
-| BB-BUILD-03 | Link: `linker_modtools`. Mods link each ticked zone with `-fs_game <mod>`. | `MWVM.AddLinkCommands` | T1 golden | ☐ |
-| BB-BUILD-04 | Languages: one `-language` per language, or all 12. "Default" = game language for Dev, all for Ship. | same | T1 golden | ☐ |
-| BB-BUILD-05 | Every link, Dragon or stock, is one command: `<-language …> [-fs_game m] -modsource <zone>`. No `-skiploc` / `-spawnedchild -localized` split on main. | `MWVM.AddLinkCommands` ~3319-3430 | T1 golden | ☐ |
-| BB-BUILD-06 | `gdtdb /update` first, gated by SHA-256 over GDT and deffile inputs plus the `gdt.db`/WAL fingerprint | `Services/GdtDbGate` | T1 | ☐ |
+| BB-BUILD-01 | Compile: `cod2map64 -platform pc [-onlyents \| -navmesh -navvolume] -loadFrom <map_source\zm\x.map> <share\raw\maps\zm\x.d3dbsp>` | `MWVM.BuildCommandList` | T1 golden | ☑ |
+| BB-BUILD-02 | Light: `radiant_modtools -ledSilent +low\|+medium\|+high +localprobes +forceclean +recompute <map>` | same | T1 golden | ☑ |
+| BB-BUILD-03 | Link: `linker_modtools`. Mods link each ticked zone with `-fs_game <mod>`. | `MWVM.AddLinkCommands` | T1 golden | ☑ |
+| BB-BUILD-04 | Languages: one `-language` per language, or all 12. "Default" = game language for Dev, all for Ship. | same | T1 golden | ☑ |
+| BB-BUILD-05 | Every link, Dragon or stock, is one command: `<-language …> [-fs_game m] -modsource <zone>`. No `-skiploc` / `-spawnedchild -localized` split on main. | `MWVM.AddLinkCommands` ~3319-3430 | T1 golden | ☑ |
+| BB-BUILD-06 | `gdtdb /update` first, gated by SHA-256 over GDT and deffile inputs plus the `gdt.db`/WAL fingerprint | `Services/GdtDbGate` | T1 | ☑ |
 | BB-BUILD-07 | ~~Link stamps~~ Dropped: `LinkStamp.cs` was removed on main (1239fa1); Dragon skips unchanged work itself. | — | — | dropped |
-| BB-BUILD-08 | Dragon is found from `BLACKBIRD_DRAGON`, else `<tools>\bin\dragon.exe`. Tools > "Link with Dragon" is disabled with `MissingReason` when Dragon is missing, and checked only when installed and `UseDragon` is on. Dragon is looked for again on window activation and before each build. A Dragon step gets `TA_GAME_PATH`, `TA_TOOLS_PATH` (trailing `\`) and `BBL_REAL_BUILD=1`. | `Services/DragonLinker.cs:124-142`, `MWVM.RefreshDragon`, `PlanBuildAsync` | T1 | ☐ |
-| BB-BUILD-09 | Dragon exit codes: `0x0BB10001` (unsupported) and `0x0BB10002` (internal) insert the stock linker as the next step, unless the project has a stock-carry marker, in which case the build fails with `CarryFailureMessage`. `0x0BB10003` (stock carry) always fails. `0x0BB10004` (outputs held) is Dragon's own failed build and never falls back. | `DragonLinker.AfterStep:301`, `BuildService.cs:182-203` | T1 | ☐ |
-| BB-BUILD-10 | `-progress \\.\pipe\blackbird-link-…` JSON lines (`run`, `zone`, `progress`, `end`), passed only when supported. The usage-text probe is cached per (path, mtime) and `-capabilities` per (path, size, mtime). | `DragonLinker.SupportsAsync:351`, `Probe:235` | T1 | ☐ |
-| BB-BUILD-11 | Output flushed every 150 ms. Pipes drain for up to 1.5 s after exit. | `BuildService.cs` | T1 | ☐ |
-| BB-BUILD-12 | Cancel kills the whole process tree (job object) | same | T1 | ☐ |
-| BB-BUILD-13 | Outcome rules: non-zero exit after a final `done: XmY.Zs` line = completed with errors; exit 0 with any `^1` line = completed with errors | same | T1 golden | ☐ |
-| BB-BUILD-14 | Modes Build, Build & run, Build & run (ignore errors). Errors block the run unless ignoring. No steps ticked + Build & run = just run. | `MWVM` | T1 | ☐ |
-| BB-BUILD-15 | The result is saved against the project the build started on, even if the user switched after | `MWVM` | T1 | ☐ |
+| BB-BUILD-08 | Dragon is found from `BLACKBIRD_DRAGON`, else `<tools>\bin\dragon.exe`. Tools > "Link with Dragon" is disabled with `MissingReason` when Dragon is missing, and checked only when installed and `UseDragon` is on. Dragon is looked for again on window activation and before each build. A Dragon step gets `TA_GAME_PATH`, `TA_TOOLS_PATH` (trailing `\`) and `BBL_REAL_BUILD=1`. | `Services/DragonLinker.cs:124-142`, `MWVM.RefreshDragon`, `PlanBuildAsync` | T1 | ☑ |
+| BB-BUILD-09 | Dragon exit codes: `0x0BB10001` (unsupported) and `0x0BB10002` (internal) insert the stock linker as the next step, unless the project has a stock-carry marker, in which case the build fails with `CarryFailureMessage`. `0x0BB10003` (stock carry) always fails. `0x0BB10004` (outputs held) is Dragon's own failed build and never falls back. | `DragonLinker.AfterStep:301`, `BuildService.cs:182-203` | T1 | ☑ |
+| BB-BUILD-10 | `-progress \\.\pipe\blackbird-link-…` JSON lines (`run`, `zone`, `progress`, `end`), passed only when supported. The usage-text probe is cached per (path, mtime) and `-capabilities` per (path, size, mtime). | `DragonLinker.SupportsAsync:351`, `Probe:235` | T1 | ☑ |
+| BB-BUILD-11 | Output flushed every 150 ms. Pipes drain for up to 1.5 s after exit. | `BuildService.cs` | T1 | ☑ |
+| BB-BUILD-12 | Cancel kills the whole process tree (job object) | same | T1 | ☑ |
+| BB-BUILD-13 | Outcome rules: non-zero exit after a final `done: XmY.Zs` line = completed with errors; exit 0 with any `^1` line = completed with errors | same | T1 golden | ☑ |
+| BB-BUILD-14 | Modes Build, Build & run, Build & run (ignore errors). Errors block the run unless ignoring. No steps ticked + Build & run = just run. | `MWVM` | T1 | ☑ |
+| BB-BUILD-15 | The result is saved against the project the build started on, even if the user switched after | `MWVM` | T1 | ☑ |
 | BB-BUILD-16 | Presets: named step sets, plus "All steps" and "Custom" | `MWVM` | T1 + T3 | ☐ |
-| BB-BUILD-17 | The status line shows Dragon's progress: percent, stage, asset counts, zone and language, ETA, elapsed. | `MWVM` | T3 | ☐ |
+| BB-BUILD-17 | The status line shows Dragon's progress: percent, stage, asset counts, zone and language, ETA, elapsed. | `MWVM` | T3 | ☑ |
 | BB-BUILD-18 | ~~Umbra patch~~ Dropped: `LinkerUmbraPatch.cs` was removed on main (1239fa1). | — | — | dropped |
 
 ## Batch builds
@@ -93,23 +93,23 @@ projects, because zone checkboxes already mean "which zones of this mod".
 |---|---|---|---|---|
 | BB-BATCH-01 | Ctrl-click toggles a project in the selection. Shift-click and Shift+↑↓ extend a range, Ctrl+A selects every visible project. Plain click or arrows go back to a single project. Group headers and zone rows are never selected. | new; official `OnEditBuild` | T2 | ☐ |
 | BB-BATCH-02 | With one project selected, everything behaves as before. With N > 1, the steps column turns into a read-only summary: one line per project with the steps it will run from its own saved settings (steps, modes, preset, ticked zones, language). The column says "Each project builds with its own saved steps. Select one project to change them." | new | T2 + T3 | ☐ |
-| BB-BATCH-03 | The Build button reads "Build N projects". All three modes stay available. Build & run (and ignoring errors) builds the whole batch, then runs the current run target (BB-GAME-08). Without "ignoring errors", the run happens only if every project in the batch built without errors. | new | T1 + T2 | ☐ |
-| BB-BATCH-04 | Run stays enabled with a multi-selection. Its split menu lists the run targets the selection allows (BB-GAME-08), and the main half runs the checked one. Launch config applies to whichever target runs. | new | T2 + T3 | ☐ |
-| BB-BATCH-05 | Projects build in tree order, one after another, each through its own `BuildPlan`. The gdtdb gate and link stamps apply per project. A project that ends with errors or fails doesn't stop the batch. Cancel stops the current project and marks the rest "Not built". | new | T1 | ☐ |
-| BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ☐ |
-| BB-BATCH-07 | The batch log shows one section per project, with a header line "1 of 3 · zm_castle_redux". Error and warning chips and Find work across the whole batch. Selecting a single project afterwards shows only its own saved log. | new | T2 + T3 | ☐ |
-| BB-BATCH-08 | The status line reads "Building 2 of 3 · zm_cascade · …" with that project's Dragon progress. When the batch ends, it summarises: "Built 3 projects · 2 succeeded · 1 with errors". | new | T3 | ☐ |
-| BB-BATCH-09 | The selection is locked during a batch, extending BB-PROJ-08, and the tree says why. The selection itself is saved in settings and restored on launch. | new | T2 | ☐ |
+| BB-BATCH-03 | The Build button reads "Build N projects". All three modes stay available. Build & run (and ignoring errors) builds the whole batch, then runs the current run target (BB-GAME-08). Without "ignoring errors", the run happens only if every project in the batch built without errors. | new | T1 + T2 | ◐ |
+| BB-BATCH-04 | Run stays enabled with a multi-selection. Its split menu lists the run targets the selection allows (BB-GAME-08), and the main half runs the checked one. Launch config applies to whichever target runs. | new | T2 + T3 | ☑ |
+| BB-BATCH-05 | Projects build in tree order, one after another, each through its own `BuildPlan`. The gdtdb gate and link stamps apply per project. A project that ends with errors or fails doesn't stop the batch. Cancel stops the current project and marks the rest "Not built". | new | T1 | ☑ |
+| BB-BATCH-06 | Each project's result and log are saved against that project (BB-BUILD-15 per item). The tree's "Last build" cell updates as each one finishes, and queued projects show "Queued". | new | T1 + T2 | ◐ |
+| BB-BATCH-07 | The batch log shows one section per project, with a header line "1 of 3 · zm_castle_redux". Error and warning chips and Find work across the whole batch. Selecting a single project afterwards shows only its own saved log. | new | T2 + T3 | ◐ |
+| BB-BATCH-08 | The status line reads "Building 2 of 3 · zm_cascade · …" with that project's Dragon progress. When the batch ends, it summarises: "Built 3 projects · 2 succeeded · 1 with errors". | new | T3 | ☑ |
+| BB-BATCH-09 | The selection is locked during a batch, extending BB-PROJ-08, and the tree says why. The selection itself is saved in settings and restored on launch. | new | T2 | ◐ |
 
 ## Dragon and stock carry
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-DRAG-01 | Every link log names its linker. Dragon: `^4Dragon <ver> (dev build: <path>, <commit[..9]>, built <date>)`, falling back to the exe's write time as `d MMM yyyy HH:mm`. Stock: `[launcher] Linking with the stock linker (linker_modtools.exe).` plus "Dragon is installed, but Tools > Link with Dragon is off." or "Prepare for publish always links with it." | `DragonLinker.Header/StockHeader`, `BuildService.cs:61-65` | T1 golden | ☐ |
-| BB-DRAG-02 | Stock-carry marker `<project>\zone_source\<zone>.stockcarry.json` counts when `carried` is a non-empty array or `sound_aliases` > 0; an unreadable marker still counts. Sound-only (no assets, ≥ 1 alias) changes the wording and the hint. | `DragonLinker.StockDependencyOf:73` | T1 | ☐ |
-| BB-DRAG-03 | A carry project is never linked silently with the stock linker. With Dragon off or missing, Build asks "Link without Dragon?" (button "Link with stock linker anyway"). Declining sets "Build not started. This map needs Dragon for its stock assets."; accepting links with stock and a `^3` warning header. | `MWVM.PlanBuildAsync` ~2895-2927 | T1 + T3 | ☐ |
-| BB-DRAG-04 | Prepare for publish links with the stock linker, unless the project is a carry project and Dragon is in use. | `MWVM.AddLinkCommands` | T1 | ☐ |
-| BB-DRAG-05 | `-capabilities` JSON: `version`, `capabilities[]` (`stock-carry`, `stock-sound`), `commit`, `build_date`/`built`, `carry_contract` (expected 1). | `DragonLinker.ReadCapabilities:253` | T1 | ☐ |
+| BB-DRAG-01 | Every link log names its linker. Dragon: `^4Dragon <ver> (dev build: <path>, <commit[..9]>, built <date>)`, falling back to the exe's write time as `d MMM yyyy HH:mm`. Stock: `[launcher] Linking with the stock linker (linker_modtools.exe).` plus "Dragon is installed, but Tools > Link with Dragon is off." or "Prepare for publish always links with it." | `DragonLinker.Header/StockHeader`, `BuildService.cs:61-65` | T1 golden | ☑ |
+| BB-DRAG-02 | Stock-carry marker `<project>\zone_source\<zone>.stockcarry.json` counts when `carried` is a non-empty array or `sound_aliases` > 0; an unreadable marker still counts. Sound-only (no assets, ≥ 1 alias) changes the wording and the hint. | `DragonLinker.StockDependencyOf:73` | T1 | ☑ |
+| BB-DRAG-03 | A carry project is never linked silently with the stock linker. With Dragon off or missing, Build asks "Link without Dragon?" (button "Link with stock linker anyway"). Declining sets "Build not started. This map needs Dragon for its stock assets."; accepting links with stock and a `^3` warning header. | `MWVM.PlanBuildAsync` ~2895-2927 | T1 + T3 | ☑ |
+| BB-DRAG-04 | Prepare for publish links with the stock linker, unless the project is a carry project and Dragon is in use. | `MWVM.AddLinkCommands` | T1 | ☑ |
+| BB-DRAG-05 | `-capabilities` JSON: `version`, `capabilities[]` (`stock-carry`, `stock-sound`), `commit`, `build_date`/`built`, `carry_contract` (expected 1). | `DragonLinker.ReadCapabilities:253` | T1 | ☑ |
 | BB-DRAG-06 | Each link outcome (`linker` dragon/stock, `fell_back`, `exit`, `ran`, `time`) is recorded in the component registry. | `ComponentRegistry.RecordBuildAsync` | T1 | ☐ |
 
 ## Components and component updates
@@ -162,14 +162,14 @@ projects, because zone checkboxes already mean "which zones of this mod".
 
 | ID | Behaviour | Source | Tier | Status |
 |---|---|---|---|---|
-| BB-GAME-01 | Offline: `BlackOps3.exe [dvars] +set fs_game X [+devmap X] [run options]`, cwd = game folder | `MWVM.LaunchGameCommand` | T1 golden | ☐ |
-| BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s). C# polls; Rust waits on process creation. | `MWVM.TrackSteamLaunchAsync` | T1 | ☐ |
-| BB-GAME-03 | Close kills the tree. Close pressed before Steam started the game kills it when it appears. | same | T1 | ☐ |
+| BB-GAME-01 | Offline: `BlackOps3.exe [dvars] +set fs_game X [+devmap X] [run options]`, cwd = game folder | `MWVM.LaunchGameCommand` | T1 golden | ☑ |
+| BB-GAME-02 | Online: `steam.exe -applaunch 311210 …`, then find the game process (by start time, within 90 s). C# polls; Rust waits on process creation. | `MWVM.TrackSteamLaunchAsync` | T1 | ◐ |
+| BB-GAME-03 | Close kills the tree. Close pressed before Steam started the game kills it when it appears. | same | T1 | ☑ |
 | BB-GAME-04 | A mod's run map must exist: built-in, a `usermaps\<n>` folder, or `<game>\zone\<n>.ff` (see BB-RUNMAP-06). | `Models/RunMaps.cs` (f2f7e07) | T1 + T3 | ☐ |
-| BB-GAME-05 | Run options use quote-aware splitting | `MWVM` | T1 | ☐ |
-| BB-GAME-06 | Dvars: Dev/Ship presets from the embedded zip catalogue. False bools and int 0 omitted. `isCmd` → `+name value`. | `Data/*.zip`, `Dvar.cs` | T1 golden | ☐ |
+| BB-GAME-05 | Run options use quote-aware splitting | `MWVM` | T1 | ☑ |
+| BB-GAME-06 | Dvars: Dev/Ship presets from the embedded zip catalogue. False bools and int 0 omitted. `isCmd` → `+name value`. | `Data/*.zip`, `Dvar.cs` | T1 golden | ☑ |
 | BB-GAME-07 | A mod's Run carries its map, picked from a searchable map picker: see BB-RUNMAP-01..07. | f2f7e07 | — | see RUNMAP |
-| BB-GAME-08 | Run targets, built from the selection: **a map on its own**; **a map with a mod** (`+set fs_game <mod> +devmap <map>`, e.g. `+set fs_game castle_weapons +devmap zm_castle_redux`); or **a mod on its saved run map** (BB-GAME-07). One map selected: the map alone is the default, and the menu offers it with each selected mod. One mod selected: the existing run-map picker. Several selected: every map, every map × mod pair, and every mod on its run map, grouped as "Map with a mod", "Map only" and "Mod on its run map". The checked target is saved per selection and becomes the default next time. A target whose map is missing is listed with the warning and can't be run. | new (user request 16 Oct 2026) | T1 golden + T2 + T3 | ☐ |
+| BB-GAME-08 | Run targets, built from the selection: **a map on its own**; **a map with a mod** (`+set fs_game <mod> +devmap <map>`, e.g. `+set fs_game castle_weapons +devmap zm_castle_redux`); or **a mod on its saved run map** (BB-GAME-07). One map selected: the map alone is the default, and the menu offers it with each selected mod. One mod selected: the existing run-map picker. Several selected: every map, every map × mod pair, and every mod on its run map, grouped as "Map with a mod", "Map only" and "Mod on its run map". The checked target is saved per selection and becomes the default next time. A target whose map is missing is listed with the warning and can't be run. | new (user request 16 Oct 2026) | T1 golden + T2 + T3 | ◐ |
 
 ## Project operations
 
