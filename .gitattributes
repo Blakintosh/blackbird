@@ -61,3 +61,14 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+###############################################################################
+# The Rust port, its docs and shell scripts are LF in the working tree too, so
+# tools that write LF (agents, scripts) never trip autocrlf warnings or diffs.
+###############################################################################
+rust/** text=auto eol=lf
+docs/** text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.ico binary
+*.dll binary
