@@ -21,7 +21,10 @@ pub struct Listener {
 impl Listener {
     /// Creates the pipe and starts the reader. `sink` returns false when nobody is listening any more.
     pub fn start(sink: impl Fn(LinkerEvent) -> bool + Send + 'static) -> Result<Self, String> {
-        let target = progress_pipe_name(std::process::id(), &unique_hex());
+        let target = match stable_tag() {
+            Some(tag) => progress_pipe_name(0, &format!("{tag}{:04x}", next())),
+            None => progress_pipe_name(std::process::id(), &unique_hex()),
+        };
         let pipe = InboundPipe::create(&target).map_err(|e| e.to_string())?;
         let connected = Arc::new(AtomicBool::new(false));
         let flag = connected.clone();
@@ -59,9 +62,20 @@ impl Drop for Listener {
 }
 
 /// 32 hex digits, unique per call in this process (a GUID's "N" format in shape).
-fn unique_hex() -> String {
+/// `BLACKBIRD_STABLE_PIPE=<tag>` (screenshot comparisons): the name is the tag and a per-process counter instead
+/// of the pid and the clock, so the logged Dragon command line is the same on every run. The tag keeps it unique
+/// across worktrees (xtask/golden.sh derives it from the path); pipes are machine-wide.
+fn stable_tag() -> Option<String> {
+    std::env::var("BLACKBIRD_STABLE_PIPE").ok().filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+fn next() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+fn unique_hex() -> String {
+    let n = next();
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     #[allow(clippy::cast_possible_truncation)]
     let low = nanos as u64;
