@@ -53,17 +53,23 @@ impl PaletteSource for PaletteModel {
         let query = query.trim();
         let mut ranked: Vec<(usize, u8, String, Entry)> = Vec::new();
         if query.is_empty() {
-            let mut cmds = commands;
-            cmds.sort_by_key(|c| (c.spec().priority + 100, c.spec().label.to_lowercase()));
+            // Nothing typed: recently run actions first, then by priority; then recent projects, then the rest
+            // (C# `CommandPaletteDialogViewModel`, BB-PAL-02).
+            let settings = &bench.settings.read(cx).snapshot;
+            let recent = |id: &str| settings.recent_command_actions.iter().position(|r| r.eq_ignore_ascii_case(id));
+            let order = |id: &str, priority: u16| recent(id).map_or(priority + 100, |i| u16::try_from(i).unwrap_or(0));
             let mut browse: Vec<(u16, String, Entry)> =
-                cmds.into_iter().map(|c| (c.spec().priority, c.spec().label.to_lowercase(), Entry::Command(c))).collect();
-            browse.extend(extras.iter().map(|e| (e.priority, e.title.to_lowercase(), Entry::Extra(e.id.clone()))));
-            browse.extend(tools.iter().map(|(exe, name, _, _)| (35, name.to_lowercase(), Entry::Tool(exe.clone()))));
+                commands.into_iter().map(|c| (order(c.spec().id, c.spec().priority), c.spec().label.to_lowercase(), Entry::Command(c))).collect();
+            browse.extend(extras.iter().map(|e| (order(&e.id, e.priority), e.title.to_lowercase(), Entry::Extra(e.id.clone()))));
+            browse.extend(tools.iter().map(|(exe, name, _, _)| (135, name.to_lowercase(), Entry::Tool(exe.clone()))));
             browse.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
             for (_, _, entry) in browse {
                 ranked.push((0, 0, String::new(), entry));
             }
-            for (key, name, _) in &projects {
+            let recent_project = |key: &str| settings.recent_projects.iter().position(|r| r.eq_ignore_ascii_case(key)).unwrap_or(usize::MAX);
+            let mut listed: Vec<&(String, String, &'static str)> = projects.iter().collect();
+            listed.sort_by_key(|(key, name, _)| (recent_project(key), name.to_lowercase()));
+            for (key, name, _) in listed {
                 ranked.push((1, 0, name.to_lowercase(), Entry::Project(key.clone())));
             }
         } else {
@@ -134,6 +140,7 @@ impl PaletteSource for PaletteModel {
         match self.shown.get(index) {
             Some(Entry::Command(c)) => {
                 let c = *c;
+                record_recent(&bench, c.spec().id, cx);
                 bench.update(cx, |b, cx| b.run_command(c, window, cx));
             }
             Some(Entry::Project(key)) => {
@@ -146,9 +153,17 @@ impl PaletteSource for PaletteModel {
             }
             Some(Entry::Extra(id)) => {
                 let id = id.clone();
+                record_recent(&bench, &id, cx);
                 bench.update(cx, |b, cx| b.run_extra(&id, window, cx));
             }
             None => {}
         }
     }
+}
+
+/// An action run from the palette becomes its most recent (at most eight are kept, BB-PAL-02).
+fn record_recent(bench: &Entity<Workbench>, id: &str, cx: &mut App) {
+    let settings = bench.read(cx).settings.clone();
+    let id = id.to_string();
+    settings.update(cx, |s, cx| s.update(cx, |s| s.recent_command_actions = bb_settings::push_recent_command(&s.recent_command_actions, &id)));
 }
