@@ -21,8 +21,8 @@ deny = [
   { crate = "gpui-pre",           wrappers = ["titanium", "titanium-story", "chase", "blackbird",
                                               "gpui-kit", "gpui-kit-component", "gpui-kit-base"] },
   # Platform crates belong only in the effects layer.
-  { crate = "steamworks",         wrappers = ["bb-services"] },
-  { crate = "windows",            wrappers = ["winx", "bb-services", "bo3", "titanium"] },
+  { crate = "steamworks",         wrappers = ["bb-workshop"] },
+  { crate = "windows",            wrappers = ["winx", "bb-services", "bo3", "titanium", "bb-updates", "bb-workshop"] },
   { crate = "winreg",             wrappers = ["winx", "bo3"] },
   # The services layer is only for the app and the dev CLI.
   { crate = "bb-services",        wrappers = ["blackbird", "bbctl"] },
