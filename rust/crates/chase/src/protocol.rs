@@ -18,6 +18,15 @@ pub enum Request {
         #[serde(default)]
         right: bool,
     },
+    /// Move the pointer to the element's centre without pressing (hover states, menu bars).
+    Hover {
+        selector: String,
+    },
+    /// Press at `from` (an element's centre, or `x,y` in window pixels), move by `by` in steps, release.
+    Drag {
+        from: String,
+        by: [f32; 2],
+    },
     /// A keystroke in GPUI syntax, e.g. `ctrl-b`, `escape`.
     Key {
         keys: String,

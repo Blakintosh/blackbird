@@ -68,6 +68,11 @@ fn run(args: &[String]) -> anyhow::Result<String> {
         }
         "click" => send(Request::Click { selector: first().ok_or_else(|| anyhow!("click what?"))?, right: false }),
         "right" => send(Request::Click { selector: first().ok_or_else(|| anyhow!("right-click what?"))?, right: true }),
+        "hover" => send(Request::Hover { selector: first().ok_or_else(|| anyhow!("hover over what?"))? }),
+        "drag" => match positional.as_slice() {
+            [from, dx, dy] => send(Request::Drag { from: from.to_string(), by: [dx.parse().context("dx")?, dy.parse().context("dy")?] }),
+            _ => bail!("usage: chase drag <selector|x,y> <dx> <dy>"),
+        },
         "key" => send(Request::Key { keys: positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ") }),
         "type" => send(Request::Type { text: positional.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ") }),
         "set" => match positional.as_slice() {
@@ -84,7 +89,7 @@ fn run(args: &[String]) -> anyhow::Result<String> {
             let delta = flag("--delta").map(|s| s.parse()).transpose().context("--delta")?.unwrap_or(120.0);
             send(Request::Perf { selector: first(), steps, delta, keys: flag("--keys") })
         }
-        _ => Ok("usage: chase launch|tree|shot|click|right|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
+        _ => Ok("usage: chase launch|tree|shot|click|right|hover|drag|key|type|set|wait|scroll|perf (see docs/rust/chase.md)".into()),
     }
 }
 

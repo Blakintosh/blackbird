@@ -107,8 +107,31 @@ async fn handle(request: Request, window: AnyWindowHandle, host: &Host, cx: &mut
             click(window, point(px(x + w / 2.), px(y + h / 2.)), button, cx);
             Ok(format!("clicked {}", node.line()))
         }),
+        #[cfg(feature = "inspect")]
+        Request::Hover { selector } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+            let node = find(window, &selector)?;
+            let [x, y, w, h] = node.bounds;
+            let position = point(px(x + w / 2.), px(y + h / 2.));
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
+            Ok(format!("hovered {}", node.line()))
+        }),
+        #[cfg(feature = "inspect")]
+        Request::Drag { from, by } => on_window(cx, &mut |window: &mut Window, cx: &mut App| {
+            let start = match from.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
+                Some((x, y)) => point(px(x), px(y)),
+                None => {
+                    let [x, y, w, h] = find(window, &from)?.bounds;
+                    point(px(x + w / 2.), px(y + h / 2.))
+                }
+            };
+            drag(window, start, point(px(by[0]), px(by[1])), cx);
+            Ok(format!("dragged from {start:?} by {by:?}"))
+        }),
         #[cfg(not(feature = "inspect"))]
-        Request::Tree | Request::Shot { .. } | Request::Click { .. } => {
+        Request::Tree | Request::Shot { .. } | Request::Click { .. } | Request::Hover { .. } | Request::Drag { .. } => {
             Err("this build has the probe without `inspect`: tree, shot and click need it".into())
         }
         Request::Perf { selector, steps, delta, keys } => {
@@ -230,6 +253,25 @@ fn click(window: &mut Window, position: Point<gpui_kit::Pixels>, button: MouseBu
         PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
         cx,
     );
+}
+
+#[cfg(feature = "inspect")]
+fn drag(window: &mut Window, start: Point<gpui_kit::Pixels>, by: Point<gpui_kit::Pixels>, cx: &mut App) {
+    let modifiers = Modifiers::default();
+    let left = MouseButton::Left;
+    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: start, pressed_button: None, modifiers }), cx);
+    window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent { button: left, position: start, modifiers, click_count: 1, first_mouse: false }),
+        cx,
+    );
+    const STEPS: usize = 12;
+    let mut position = start;
+    for step in 1..=STEPS {
+        let t = step as f32 / STEPS as f32;
+        position = point(start.x + by.x * t, start.y + by.y * t);
+        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(left), modifiers }), cx);
+    }
+    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: left, position, modifiers, click_count: 1 }), cx);
 }
 
 #[cfg(feature = "inspect")]

@@ -57,6 +57,7 @@ context.
 | `chase tree [--root sel] [--depth n]` | Prints the semantic tree, capped at 120 lines with a "narrow with --root" hint | `Button#build "Build" [primary] (1532,62 168×36)` |
 | `chase shot [sel] [--out name]` | PNG of the window or one element; prints its path | `target/chase/shots/build-split.png (168×36)` |
 | `chase act <action> <sel> [args]` | `click`, `dblclick`, `right`, `hover`, `key ctrl+b`, `type "zm_"`, `scroll down 5`, `drag <sel> <sel>`. Input goes through GPUI's in-process event dispatch, never OS-level SendKeys. | `clicked Button#build → BuildSession: running` |
+| | Built so far as top-level verbs: `click`, `right`, `hover <sel>`, `drag <sel\|x,y> <dx> <dy>` (press, move in steps, release), `key`, `type`, `scroll`. | `dragged from Point { x: 700px, y: 394px } by [0.0, 60.0]` |
 | `chase cmd <Command>` | Runs a command from the catalogue directly | `ran Build (Ctrl+B)` |
 | `chase state [entity]` | JSON snapshot of app entities that implement `Inspect` | `{"build":{"status":"running","steps":["compile","link"]}}` |
 | `chase wait <cond> [--timeout]` | `idle`, `el:<sel>`, `gone:<sel>`, `text:"…"`, `state:<path>=<v>` | `waited 1.84 s for text:"Build completed"` |
