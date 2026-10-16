@@ -178,6 +178,7 @@ impl Command {
         }
     }
 
+    #[cfg(test)]
     pub fn from_id(id: &str) -> Option<Command> {
         Command::ALL.into_iter().find(|c| c.spec().id == id)
     }

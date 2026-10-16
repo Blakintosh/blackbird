@@ -39,6 +39,8 @@ mod workbench;
 mod workbench_tools;
 mod workshop;
 
+// Only the Chase host spawns here (its simulated background failure).
+#[cfg(feature = "chase")]
 use crate::guard::GuardedSpawn as _;
 use titanium::prelude::*;
 
