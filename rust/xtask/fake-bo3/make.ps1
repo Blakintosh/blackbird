@@ -1,14 +1,20 @@
 # Builds a fake BO3 install and a data folder pointing at it, for driving builds end to end with Chase.
 #   powershell -File xtask/fake-bo3/make.ps1
-# Then: $env:BLACKBIRD_DATA_DIR = "<rust>\target\fake-data"; chase launch app
+# Then: $env:BLACKBIRD_DATA_DIR = "<cargo target>\blackbird-fake\fake-data"; chase launch app
 # Nothing here touches a real install or %APPDATA%\Blackbird.
 #   -Data <folder>  writes the data folder there instead (Chase keeps a pristine copy there; see chase.toml).
 param([string]$Data)
 $ErrorActionPreference = 'Stop'
 $rust = Resolve-Path "$PSScriptRoot\..\.."
-$game = Join-Path $rust 'target\fake-bo3'
-$data = if ($Data) { $Data } else { Join-Path $rust 'target\fake-data' }
-$exe = Join-Path $rust 'target\fake-tool.exe'
+# The cargo target folder may be shared by every workspace (build.target-dir), so ask cargo and keep to a subfolder.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else {
+    (cargo metadata --format-version 1 --no-deps --offline --manifest-path (Join-Path $rust 'Cargo.toml') | ConvertFrom-Json).target_directory
+}
+$root = Join-Path $target 'blackbird-fake'
+New-Item -ItemType Directory -Force $root | Out-Null
+$game = Join-Path $root 'fake-bo3'
+$data = if ($Data) { $Data } else { Join-Path $root 'fake-data' }
+$exe = Join-Path $root 'fake-tool.exe'
 
 rustc -O --edition 2024 "$PSScriptRoot\fake_tool.rs" -o $exe
 

@@ -46,6 +46,27 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
+/// The workspace's cargo target folder: `CARGO_TARGET_DIR`, else `target_directory` from `cargo metadata` (a shared
+/// `build.target-dir` in a `.cargo/config.toml` above the repo), else `<root>/target`.
+fn target_dir(root: &Path) -> PathBuf {
+    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        return dir.into();
+    }
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
+    out.and_then(|o| {
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        let start = text.find("\"target_directory\":\"")? + "\"target_directory\":\"".len();
+        let end = start + text[start..].find('"')?;
+        Some(PathBuf::from(text[start..end].replace("\\\\", "\\")))
+    })
+    .unwrap_or_else(|| root.join("target"))
+}
+
 /// Runs clippy on the broken fixture and checks every expected rule fired.
 fn lint_selftest() -> anyhow::Result<String> {
     let root = workspace_root();
@@ -55,7 +76,7 @@ fn lint_selftest() -> anyhow::Result<String> {
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["clippy", "--quiet", "--manifest-path"])
         .arg(fixture.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", root.join("target"))
+        .env("CARGO_TARGET_DIR", target_dir(&root))
         .output()
         .context("running clippy on the fixture")?;
     let stderr = String::from_utf8_lossy(&output.stderr);

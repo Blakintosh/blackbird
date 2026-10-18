@@ -46,7 +46,7 @@ UI-thread time per frame: input dispatch plus a full draw. Budget: 16 ms (`budge
 ```
 cargo build --release -p blackbird
 powershell -File rust/xtask/bench/hotpaths.ps1 -Exe <modlauncher.exe> -Label new -Runs 5 -Project <a map> -DataDir <copy of the data folder>
-CARGO_TARGET_DIR=target/perf cargo build --release -p blackbird -p chase --features blackbird/chase
+cargo build --release -p blackbird -p chase --features blackbird/chase   # replaces the plain release exe in the shared target; rebuild it without the feature to ship
 chase launch app; chase perf 'role:log' --steps 240 --delta 600; chase perf --keys "down up" --steps 200; chase set stats switch
 cargo test -p bb-core --release -- --ignored log_append_slope --nocapture
 ```
