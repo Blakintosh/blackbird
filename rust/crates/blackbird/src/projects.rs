@@ -458,6 +458,19 @@ impl Projects {
 
     pub fn handle(&mut self, event: TreeEvent, cx: &mut Context<Self>) {
         match event {
+            // A right-click selects the row first unless it's already selected, as a Windows tree does, so the menu acts
+            // on what was clicked.
+            TreeEvent::Context { index } => {
+                let clicked = match self.rows.get(index) {
+                    Some(Row::Item(i)) => Some(self.projects[*i].key()),
+                    _ => None,
+                };
+                if let Some(key) = clicked
+                    && !self.selected.contains(&key)
+                {
+                    self.handle(TreeEvent::Select { index, toggle: false, range: false }, cx);
+                }
+            }
             TreeEvent::ToggleGroup { index } => {
                 if let Some(Row::Header(group)) = self.rows.get(index).cloned() {
                     let group = group.as_str();
