@@ -137,3 +137,11 @@ cargo xtask verify    # check + T2 + T3 for affected stories: before calling a c
 cargo xtask ci        # everything, all crates, all stories, plus perf smoke on fixtures
 cargo xtask gen-clippy  # regenerate tier files after a GPUI bump
 ```
+
+## Builds
+
+GPUI and the other dependencies are fixed inputs, compiled once into the one target folder every workspace on this
+machine shares (`J:\cargo-target`, set in `J:\Github\.cargo\config.toml`). Never set `CARGO_TARGET_DIR` or
+`--target-dir`, copy target folders, or make per-agent ones. Don't change dependencies, profiles or `RUSTFLAGS` during
+feature work: each recompiles GPUI. Tools ask cargo for the folder (`cargo metadata`) instead of assuming
+`rust/target`. The full rules are in Apex's `docs/rust/testing.md` ("Builds: what never changes").
