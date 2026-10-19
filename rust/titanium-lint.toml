@@ -1,0 +1,64 @@
+# titanium-lint's settings for Blackbird (titanium-kit's docs/titanium.md, "Lints"). `titanium-lint gen-clippy` writes
+# every clippy.toml listed here from the kit's tier sources; `titanium-lint lint` runs the syn rules
+# (docs/rust/rules.md, layer 4).
+
+[vars]
+# The crate that does the app's IO. The tier sources name it in their reasons.
+io = "bb-services"
+
+[[clippy.file]]
+path = "clippy.toml"
+tier = "app"
+crate = "blackbird"
+
+[[clippy.file]]
+path = "crates/bb-core/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
+path = "crates/bb-settings/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
+path = "crates/bb-fsops/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/bb-services/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/bb-updates/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/bb-workshop/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/bo3/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "xtask/clippy.toml"
+tier = "base"
+
+# Blackbird's own wording on top of the kit's app tier: the guard rule's ID.
+[[clippy.tier.app.methods]]
+note = "IO and blocking. The UI crate never touches the disk, processes or the network."
+ban = [
+  { path = "gpui::AppContext::background_spawn", reason = "use guard::GuardedSpawn::guarded_spawn: a panic in plain background work ends the app (BB-BOOT-04)" },
+  { path = "gpui::BackgroundExecutor::spawn",    reason = "use guard::GuardedSpawn::guarded_spawn (BB-BOOT-04)" },
+]
+
+[lint]
+proper-nouns = [
+  "Blackbird", "Black Ops III", "Workshop", "Steam", "Radiant", "Mod Tools", "Setup Doctor", "Asset Editor", "GSCode",
+  "VS Code", "Export2Rust", "Treyarch", "Dragon", "Stock Library", "Ultrasound",
+]
+services = ["bb_services"]
+
+# The one wrapper the rest of the app goes through may allow the API it wraps (TI-ARCH-03).
+[[lint.escape]]
+path = "crates/blackbird/src/guard.rs"
+reason = "GuardedSpawn is the one place plain background spawning is wrapped (BB-BOOT-04)"
