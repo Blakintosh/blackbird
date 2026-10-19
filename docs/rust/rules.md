@@ -106,7 +106,7 @@ A syn-based checker in `xtask/src/lint/`. One file per rule, each under 150 line
 | TI-TASK-02 | No manual generation counters (`*_version`, `*_generation` fields compared against captured copies) | One cancellation primitive |
 | TI-ARCH-01 | Workspace files ≤ 600 lines; `blackbird` screen files ≤ 400; `chase` probe ≤ 1,200 LOC and CLI ≤ 800 in total | No god objects, no second Shots |
 | TI-ARCH-02 | `blackbird` must not `impl gpui::Element`, `impl Styled` or `impl RenderOnce` for types outside `src/stories.rs` | Custom drawing belongs in Titanium |
-| TI-ARCH-03 | `#[allow(clippy::disallowed_*)]` and `#[allow(…)]` on rules in this file need a `// allow: <reason>` on the line above, and are forbidden outside `titanium`, `chase` and `winx` | Escape hatches stay visible |
+| TI-ARCH-03 | `#[allow(clippy::disallowed_*)]` and `#[allow(…)]` on rules in this file need a `// allow: <reason>` on the line above, and are forbidden outside `titanium`, `chase` and `winx`, build scripts, and the one-wrapper files listed under `[[lint.escape]]` in `rust/titanium-lint.toml` (each with its reason, such as `guard.rs`) | Escape hatches stay visible |
 | TI-ARCH-04 | `Width::Wide`, absolute overlay positioning and `Motion::Custom` are only used in allowlisted files (`xtask/lint/exceptions.toml`, which needs a reason per entry) | Exceptions are documented |
 | TI-ARCH-06 | `blackbird/src/**/entity.rs` contains no `match` on domain error variants or exit codes. Rules belong in `bb-core` reducers. | Entities are thin interpreters (architecture.md) |
 | TI-ARCH-07 | `std::process::Command::new` only in `bb-services/src/process/supervisor.rs` | Every child process is in a job object |
