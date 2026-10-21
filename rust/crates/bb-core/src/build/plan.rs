@@ -6,6 +6,7 @@ use super::dragon::{self, StockDependency};
 use super::lang::{ALL, language_args};
 use super::steps::{CompileMode, MapSteps, ProjectSteps};
 use super::text::{file_name, join};
+use crate::dvars::LaunchConfig;
 use crate::names::map_prefix_folder;
 
 /// Asked before a carry project is linked with the stock linker (BB-DRAG-03).
@@ -38,6 +39,9 @@ pub struct PlanInputs<'a> {
     pub tools_path: &'a str,
     pub project: &'a ProjectSteps,
     pub purpose: Purpose,
+    /// The project's launch config: Dev links get Dragon's `-debug -env dev`, Ship (and Prepare for publish) get
+    /// `-release -env ship`. Only Dragon is told; the stock linker doesn't know these flags.
+    pub config: LaunchConfig,
     pub dragon: DragonSetup<'a>,
     /// The zone's stock-carry dependency (`DragonLinker.StockDependencyOf(projectFolder, zone)`), given the
     /// project folder and zone name.
@@ -192,6 +196,14 @@ impl Planner<'_, '_> {
         }
     }
 
+    /// Dragon's build-info flags (`bb-linker/docs/buildinfo.md`): a ship build is `-release -env ship`, a dev build
+    /// `-debug -env dev`. Prepare for publish is always a ship build, whatever the project's launch config.
+    fn build_info_args(&self) -> [String; 3] {
+        let ship = self.link_only || self.inputs.config == LaunchConfig::Ship;
+        let (profile, env) = if ship { ("-release", "ship") } else { ("-debug", "dev") };
+        [profile.to_string(), "-env".to_string(), env.to_string()]
+    }
+
     /// `AddLinkCommands`: Dragon when installed and on, otherwise the stock linker; always one command per zone.
     fn add_link(&mut self, folder: &str, zone: &str, languages: &[String], extra: &[String], description: &str) {
         let inputs = self.inputs;
@@ -228,13 +240,16 @@ impl Planner<'_, '_> {
         } else if let (true, Some(dragon_exe)) = (use_dragon, inputs.dragon.exe) {
             let mut env = dragon::install_environment(inputs.game_path, inputs.tools_path);
             env.push(("BBL_REAL_BUILD".to_string(), "1".to_string()));
+            // The stock fallback gets the plain args: `linker_modtools.exe` doesn't know the build-info flags.
             let fallback = Step {
                 command: Command::new(&linker, args.clone(), description),
                 kind: StepKind::Link(LinkStep { fell_back: true, ..link(Linker::Stock, None, None, None) }),
                 env: Vec::new(),
             };
             let step = LinkStep { fallback: Some(Box::new(fallback)), ..link(Linker::Dragon, None, dependency.clone(), None) };
-            (Command::new(dragon_exe, args, format!("{description} (Dragon)")), step, env)
+            let mut dragon_args = args;
+            dragon_args.extend(self.build_info_args());
+            (Command::new(dragon_exe, dragon_args, format!("{description} (Dragon)")), step, env)
         } else if depends && inputs.link_stock_anyway {
             let header = Some(dragon::stock_anyway_header(&linker, dependency.as_ref()));
             (Command::new(&linker, args, description), link(Linker::Stock, header, None, None), Vec::new())

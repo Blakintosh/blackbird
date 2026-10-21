@@ -203,6 +203,7 @@ pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose
         tools_path: &install.tools,
         project: &steps,
         purpose,
+        config: launch_config(&ps),
         dragon: DragonSetup { use_dragon: settings.use_dragon, exe: exe.as_deref() },
         stock_carry: &stock_carry,
         link_stock_anyway,

@@ -2,6 +2,7 @@ use super::*;
 use crate::build::dragon::{EXIT_INTERNAL, EXIT_OUTPUTS_HELD, EXIT_STOCK_CARRY, EXIT_UNSUPPORTED, StockDependency};
 use crate::build::plan::{DragonSetup, PlanInputs, Purpose, plan};
 use crate::build::steps::{MapSteps, ProjectSteps};
+use crate::dvars::LaunchConfig;
 
 const RUN: RunId = RunId(7);
 
@@ -13,6 +14,7 @@ fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan
         tools_path: "C:\\BO3",
         project: &project,
         purpose: Purpose::Build { language: "english".into(), run: None },
+        config: LaunchConfig::Dev,
         dragon: DragonSetup { use_dragon: dragon, exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe") },
         stock_carry: &carry_of,
         link_stock_anyway: false,
@@ -133,7 +135,7 @@ fn bb_build_09_dragon_unsupported_inserts_the_stock_linker() {
         let info = crate::build::dragon::parse_capabilities(r#"{"version":"1.0.0","commit":"abc","build_date":"1 Oct 2026"}"#);
         let probe = DragonProbe { info, written: None, dev_build: false, supports_progress: true };
         sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe });
-        assert!(sim.log("map:zm_a").contains("\n^4Dragon 1.0.0 (abc, built 1 Oct 2026)\n\nC:\\BO3\\bin\\dragon.exe -language english -modsource zm_a\n"));
+        assert!(sim.log("map:zm_a").contains("\n^4Dragon 1.0.0 (abc, built 1 Oct 2026)\n\nC:\\BO3\\bin\\dragon.exe -language english -modsource zm_a -debug -env dev\n"));
         assert_eq!(sim.spawns(), vec![("C:\\BO3\\bin\\dragon.exe".to_string(), true)]);
         sim.exit(0, 1, code, &[]);
         assert!(sim.log("map:zm_a").contains(&format!(

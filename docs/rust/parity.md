@@ -83,6 +83,7 @@ T3 story, T5 manual smoke.
 | BB-BUILD-16 | Presets: named step sets, plus "All steps" and "Custom" | `MWVM` | T1 + T3 | ☑ |
 | BB-BUILD-17 | The status line shows Dragon's progress: percent, stage, asset counts, zone and language, ETA, elapsed. | `MWVM` | T3 | ☑ |
 | BB-BUILD-18 | ~~Umbra patch~~ Dropped: `LinkerUmbraPatch.cs` was removed on main (1239fa1). | — | — | dropped |
+| BB-BUILD-19 | New. A Dragon link ends with its build-info flags (`bb-linker/docs/buildinfo.md`): `-debug -env dev` for the Dev launch config, `-release -env ship` for Ship and Prepare for publish. The stock linker and the stock fallback never get them. | new | T1 | ☑ |
 
 ## Batch builds
 

@@ -1,5 +1,6 @@
 use super::*;
 use crate::build::steps::{LightQuality, Zone};
+use crate::dvars::LaunchConfig;
 
 const GAME: &str = "C:\\BO3";
 const TOOLS: &str = "C:\\BO3";
@@ -26,7 +27,7 @@ fn carry(_: &str, _: &str) -> Option<StockDependency> {
 }
 
 fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
-    PlanInputs { game_path: GAME, tools_path: TOOLS, project, purpose, dragon, stock_carry, link_stock_anyway: false }
+    PlanInputs { game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, stock_carry, link_stock_anyway: false }
 }
 
 fn build(language: &str) -> Purpose {
@@ -100,7 +101,7 @@ fn bb_build_08_dragon_link_and_fallback() {
     let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
     let plan = plan(&inputs(&project, build("german"), DRAGON_ON, &none));
     let step = &plan.steps[1];
-    assert_eq!(step.command.to_command_line(), "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux");
+    assert_eq!(step.command.to_command_line(), "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux -debug -env dev");
     assert_eq!(step.command.description, "Link zm_castle_redux (Dragon)");
     assert!(step.reports_progress());
     assert_eq!(
@@ -169,6 +170,26 @@ fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
     let link = plan.steps[1].link().unwrap();
     assert_eq!(link.linker, Linker::Dragon);
     assert!(link.carry.is_some() && link.blocked.is_none());
+}
+
+#[test]
+fn bb_build_19_dragon_gets_the_build_profile_and_the_stock_linker_does_not() {
+    let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
+    let dragon_line = |p: &PlanInputs| lines(&super::plan(p))[1].clone();
+    // Dev: Dragon links a debug build for the dev environment.
+    let dev = inputs(&project, build("english"), DRAGON_ON, &none);
+    assert_eq!(dragon_line(&dev), "C:\\BO3\\bin\\dragon.exe -language english -modsource zm_castle_redux -debug -env dev");
+    // Ship, and Prepare for publish whatever the config: a release build for ship.
+    let ship = PlanInputs { config: LaunchConfig::Ship, ..inputs(&project, build("english"), DRAGON_ON, &none) };
+    assert!(dragon_line(&ship).ends_with(" -release -env ship"));
+    let publish = inputs(&project, Purpose::PreparePublish, DRAGON_ON, &carry);
+    assert!(dragon_line(&publish).ends_with(" -release -env ship"));
+    // The stock fallback, and a plain stock link, never get them.
+    let fallback = super::plan(&ship).steps[1].link().unwrap().fallback.clone().unwrap();
+    assert!(!fallback.command.to_command_line().contains("-release") && !fallback.command.to_command_line().contains("-env"));
+    for line in lines(&super::plan(&inputs(&project, build("english"), NO_DRAGON, &none))) {
+        assert!(!line.contains("-debug") && !line.contains("-release") && !line.contains("-env"), "{line}");
+    }
 }
 
 #[test]
