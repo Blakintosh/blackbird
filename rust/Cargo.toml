@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
   "crates/blackbird", "crates/bo3", "crates/bb-core", "crates/bb-settings", "crates/bb-services",
-  "crates/bb-fsops", "crates/bb-updates", "crates/bb-workshop", "xtask",
+  "crates/bb-fsops", "crates/bb-updates", "crates/bb-workshop", "crates/bb-export2rust", "xtask",
 ]
 default-members = ["crates/blackbird"]
 
@@ -14,7 +14,7 @@ license = "MIT"
 
 [workspace.dependencies]
 # GPUI Kit pins the exact gpui-pre snapshot it was built against (=0.3.9). Bump them together, in one PR.
-gpui-kit = { version = "=0.7.3", default-features = false, features = ["component", "assets"] }
+gpui-kit = { version = "=0.8.1", default-features = false, features = ["assets"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,9 +23,9 @@ tracing = "0.1"
 # The design system, the harness and the Win32 helpers Blackbird shares with Apex live in titanium-kit. To work on
 # them alongside Blackbird, patch these to a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c3f4ec7dbea4968e6edd037fe8c3f413941ab6cf" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c3f4ec7dbea4968e6edd037fe8c3f413941ab6cf" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "c3f4ec7dbea4968e6edd037fe8c3f413941ab6cf" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "03aa98e36bca30a8aa2b539e7c3dff8b36517fa7" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "03aa98e36bca30a8aa2b539e7c3dff8b36517fa7" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "03aa98e36bca30a8aa2b539e7c3dff8b36517fa7" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
