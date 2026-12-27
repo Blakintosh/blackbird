@@ -78,6 +78,7 @@ fn from_core(p: &CorePreset) -> BuildPreset {
         light_quality: bb_settings::LightQuality::from_index(p.light_quality_index),
         is_link_checked: p.is_link_checked,
         checked_zones: p.checked_zones.clone(),
+        module_settings: Default::default(),
         extra: Default::default(),
     }
 }
@@ -86,9 +87,17 @@ pub fn presets_of(ps: &ProjectSettings) -> Vec<CorePreset> {
     ps.build_presets.iter().map(to_core).collect()
 }
 
+fn matching_candidates(ps: &ProjectSettings) -> Vec<CorePreset> {
+    ps.build_presets.iter().filter(|p| {
+        p.module_settings.iter().all(|(id, values)| values.iter().all(|(key, value)| {
+            ps.module_settings.get(id).and_then(|m| m.get(key)).is_none_or(|current| current == value)
+        }))
+    }).map(to_core).collect()
+}
+
 /// The preset button's face: a matching preset's name, "All steps", or "Custom".
 pub fn label(project: &Project, ps: &ProjectSettings) -> String {
-    preset::label(&presets_of(ps), &steps_of(project, ps))
+    preset::label(&matching_candidates(ps), &steps_of(project, ps))
 }
 
 impl Workbench {
@@ -117,6 +126,16 @@ impl Workbench {
 
     pub(crate) fn apply_build_preset(&mut self, name: &str, cx: &mut Context<Self>) {
         let name = name.to_string();
+        if let Some(project) = self.projects.read(cx).active() {
+            let key = project.key().to_string();
+            self.settings.update(cx, |s, cx| s.update_project(&key, cx, |ps| {
+                if let Some(preset) = ps.build_presets.iter().find(|p| p.name.eq_ignore_ascii_case(&name)) {
+                    for (id, values) in &preset.module_settings {
+                        ps.module_settings.entry(id.clone()).or_default().extend(values.clone());
+                    }
+                }
+            }));
+        }
         self.edit_steps(cx, move |presets, steps| {
             presets
                 .iter()
@@ -130,10 +149,19 @@ impl Workbench {
         let key = project.key().to_string();
         let name = name.trim().to_string();
         let saved = name.clone();
+        let catalogue = self.launch_env.as_ref().map(|env| env.modules.clone()).unwrap_or_default();
         self.settings.update(cx, |s, cx| {
             s.update_project(&key, cx, |ps| {
                 let next = preset::save(&presets_of(ps), &saved, &steps_of(&project, ps));
-                ps.build_presets = next.iter().map(from_core).collect();
+                ps.build_presets = next.iter().map(|p| {
+                    if p.name.eq_ignore_ascii_case(&saved) {
+                        let mut new = from_core(p);
+                        new.module_settings = catalogue.preset(&ps.module_settings);
+                        new
+                    } else {
+                        ps.build_presets.iter().find(|old| old.name == p.name).cloned().unwrap_or_else(|| from_core(p))
+                    }
+                }).collect();
             })
         });
         self.status = Some(format!("Saved build preset “{name}”.").into());
@@ -152,7 +180,7 @@ impl Workbench {
         let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
         let suggested =
-            preset::matching(&presets_of(&ps), &steps_of(&project, &ps)).map(|p| p.name.clone()).unwrap_or_default();
+            preset::matching(&matching_candidates(&ps), &steps_of(&project, &ps)).map(|p| p.name.clone()).unwrap_or_default();
         let bench = cx.entity();
         window.defer(cx, move |window, cx| open_save_prompt(bench, suggested, window, cx));
     }
@@ -200,13 +228,14 @@ fn open_save_prompt(bench: Entity<Workbench>, suggested: String, window: &mut Wi
 pub fn menu(bench: &Entity<Workbench>, project: &Project, ps: &ProjectSettings) -> Vec<MenuEntry> {
     let presets = presets_of(ps);
     let steps = steps_of(project, ps);
-    let matching = preset::matching(&presets, &steps).map(|p| p.name.clone());
+    let matching = preset::matching(&matching_candidates(ps), &steps).map(|p| p.name.clone());
     let mut entries: Vec<MenuEntry> = presets
         .iter()
         .map(|p| {
             let bench = bench.clone();
             let name = p.name.clone();
             MenuEntry::item(p.name.clone(), move |_, cx| bench.update(cx, |b, cx| b.apply_build_preset(&name, cx)))
+                .detail(p.summary())
                 .checked(matching.as_deref() == Some(p.name.as_str()))
         })
         .collect();

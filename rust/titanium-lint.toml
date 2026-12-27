@@ -20,6 +20,10 @@ path = "crates/bb-settings/clippy.toml"
 tier = "core"
 
 [[clippy.file]]
+path = "crates/bb-export2rust/clippy.toml"
+tier = "core"
+
+[[clippy.file]]
 path = "crates/bb-fsops/clippy.toml"
 tier = "platform"
 
@@ -29,6 +33,10 @@ tier = "platform"
 
 [[clippy.file]]
 path = "crates/bb-updates/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
+path = "crates/bb-modules/clippy.toml"
 tier = "platform"
 
 [[clippy.file]]

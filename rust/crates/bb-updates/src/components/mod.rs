@@ -22,7 +22,7 @@ pub use spec::{ComponentFile, ComponentSpec, specs};
 pub use watch::{ComponentEffect, ComponentEvent, ComponentPhase, ComponentUpdates, ItemState, PollIntervals, ProbePurpose, UpdateItem};
 
 /// The ecosystem rule for who updates what: a host that manages updates sets this in the environment of every
-/// process it starts (builds, links, gdtdb, Export2Rust converts), and products with an updater of their own defer
+/// process it starts (builds, links, gdtdb), and products with an updater of their own defer
 /// to it (BB-COMP-15).
 pub const UPDATES_MANAGED_BY: &str = "BO3MT_UPDATES_MANAGED_BY";
 /// The value Blackbird sets.

@@ -30,8 +30,6 @@ pub enum SetupCheckKind {
     GdtDatabaseUpdater,
     /// `rex\templates`.
     MapTemplates,
-    /// `bin\export2rust.exe` (optional).
-    Export2Rust,
 }
 
 /// Which folder a check is relative to, what it looks for, and whether it is a file.
@@ -43,7 +41,7 @@ struct CheckSpec {
     required: bool,
 }
 
-const CHECKS: [CheckSpec; 12] = [
+const CHECKS: [CheckSpec; 11] = [
     spec(SetupCheckKind::GameFolder, false, &[], false, true),
     spec(SetupCheckKind::GameExe, false, &["BlackOps3.exe"], true, true),
     spec(SetupCheckKind::UsermapsFolder, false, &["usermaps"], false, false),
@@ -55,7 +53,6 @@ const CHECKS: [CheckSpec; 12] = [
     spec(SetupCheckKind::Linker, true, &["bin", "linker_modtools.exe"], true, true),
     spec(SetupCheckKind::GdtDatabaseUpdater, true, &["gdtdb", "gdtdb.exe"], true, true),
     spec(SetupCheckKind::MapTemplates, true, &["rex", "templates"], false, true),
-    spec(SetupCheckKind::Export2Rust, true, &["bin", "export2rust.exe"], true, false),
 ];
 
 const fn spec(
@@ -84,7 +81,6 @@ impl SetupCheckKind {
             Self::Linker => "Linker",
             Self::GdtDatabaseUpdater => "GDT database updater",
             Self::MapTemplates => "Map templates",
-            Self::Export2Rust => "Export2Rust",
         }
     }
 }

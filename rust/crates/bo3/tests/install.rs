@@ -236,12 +236,11 @@ fn bb_inst_05_setup_checks_in_order_with_optional_ones() {
             "Linker",
             "GDT database updater",
             "Map templates",
-            "Export2Rust",
         ]
     );
-    // usermaps, mods and Export2Rust are missing but optional.
+    // usermaps and mods are missing but optional.
     let failed: Vec<_> = result.checks.iter().filter(|c| !c.passed).map(|c| c.kind).collect();
-    assert_eq!(failed, [SetupCheckKind::UsermapsFolder, SetupCheckKind::ModsFolder, SetupCheckKind::Export2Rust]);
+    assert_eq!(failed, [SetupCheckKind::UsermapsFolder, SetupCheckKind::ModsFolder]);
     assert!(result.is_healthy());
     assert_eq!(result.checks[1].detail(), s(&install.join("BlackOps3.exe")));
 }

@@ -27,6 +27,11 @@ pub fn build_button_text(selected: usize, mode: BuildMode) -> String {
 /// One line of the read-only summary (BB-BATCH-02): "zm_castle_redux · Compile · Light (high) · Link ·
 /// English". `effective_language` is the project's own saved language, resolved for its launch config.
 pub fn summary_line(name: &str, steps: &ProjectSteps, effective_language: &str) -> String {
+    format!("{name} · {}", step_summary(steps, effective_language))
+}
+
+/// The requested steps and language, independent of any later edits to a project's name or presets.
+pub fn step_summary(steps: &ProjectSteps, effective_language: &str) -> String {
     let what = match steps {
         _ if !steps.has_steps() => "No steps".to_string(),
         ProjectSteps::Mod { zones, .. } => {
@@ -35,7 +40,7 @@ pub fn summary_line(name: &str, steps: &ProjectSteps, effective_language: &str) 
         }
         ProjectSteps::Map { .. } => BuildPreset::from_steps("", steps).summary(),
     };
-    format!("{name} · {what} · {}", label_of(effective_language))
+    format!("{what} · {}", label_of(effective_language))
 }
 
 #[cfg(test)]

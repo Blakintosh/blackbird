@@ -1,0 +1,23 @@
+[package]
+name = "bb-modules"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bb-core = { path = "../bb-core" }
+bb-settings = { path = "../bb-settings" }
+bb-updates = { path = "../bb-updates" }
+gsi-manifest = { path = "../../../../gscode-installer/rust/crates/gsi-manifest" }
+gsi-engine = { path = "../../../../gscode-installer/rust/crates/gsi-engine" }
+gsi-resolve = { path = "../../../../gscode-installer/rust/crates/gsi-resolve" }
+gsi-facts = { path = "../../../../gscode-installer/rust/crates/gsi-facts" }
+tempfile = "3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

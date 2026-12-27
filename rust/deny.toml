@@ -18,8 +18,11 @@ deny = [
   { crate = "gpui-kit-component", wrappers = ["titanium", "titanium-story", "chase", "gpui-kit"] },
   { crate = "gpui-kit-base",      wrappers = ["titanium", "titanium-story", "chase", "gpui-kit", "gpui-kit-component"] },
   # GPUI itself: the design system, the harness, and the app (for App, Context, Entity and actions via titanium::prelude).
-  { crate = "gpui-pre",           wrappers = ["titanium", "titanium-story", "chase", "blackbird",
-                                              "gpui-kit", "gpui-kit-component", "gpui-kit-base"] },
+  { crate = "gpui",               wrappers = ["titanium", "titanium-story", "chase", "blackbird",
+                                              "gpui-kit", "gpui-kit-assets", "gpui-component", "gpui-base",
+                                              "gpui_platform", "gpui_platform_windows", "gpui_platform_macos",
+                                              "gpui_platform_linux", "gpui_platform_apple", "gpui_platform_ios",
+                                              "gpui_platform_web", "gpui_renderer_d3d11", "gpui_renderer_wgpu"] },
   # Platform crates belong only in the effects layer.
   { crate = "steamworks",         wrappers = ["bb-workshop"] },
   { crate = "windows",            wrappers = ["winx", "bb-services", "bo3", "titanium", "bb-updates", "bb-workshop"] },

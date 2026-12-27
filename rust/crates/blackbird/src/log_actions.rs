@@ -157,6 +157,7 @@ impl Workbench {
                 p.last_build_error_count = 0;
                 p.last_build_warning_count = 0;
                 p.last_build_duration_ms = 0;
+                p.last_build_steps = None;
             })
         });
         self.status = None;

@@ -90,7 +90,7 @@ pub fn read_field(output: &str, field: &str) -> Option<String> {
     Some(value.split('+').next().unwrap_or(value).to_string())
 }
 
-/// The feed for a component: `GSCODE_UPDATE_FEED` with `{id}` replaced, or GitHub's latest release.
+/// The feed for a component: `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`) with `{id}` replaced, or GitHub's latest release.
 pub fn feed_for(spec: &ComponentSpec, feed_override: Option<&str>) -> String {
     match feed_override {
         Some(custom) if !custom.is_empty() => custom.replace("{id}", spec.id),
@@ -98,10 +98,11 @@ pub fn feed_for(spec: &ComponentSpec, feed_override: Option<&str>) -> String {
     }
 }
 
-/// The CLI's environment plus, when a test feed is set, `GSCODE_UPDATE_FEED` for this component.
+/// The CLI's environment plus, when a test feed is set, `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`) for this component.
 pub fn with_feed(mut env: Vec<(String, String)>, spec: &ComponentSpec, feed_override: Option<&str>) -> Vec<(String, String)> {
     if feed_override.is_some_and(|f| !f.is_empty()) {
-        env.retain(|(k, _)| k != FEED_VARIABLE);
+        env.retain(|(k, _)| k != FEED_VARIABLE && k != crate::feed::LEGACY_FEED_VARIABLE);
+        env.push((crate::feed::LEGACY_FEED_VARIABLE.to_string(), feed_for(spec, feed_override)));
         env.push((FEED_VARIABLE.to_string(), feed_for(spec, feed_override)));
     }
     env
@@ -196,6 +197,7 @@ mod tests {
         assert_eq!(feed_for(&DRAGON, None), "https://api.github.com/repos/Blakintosh/dragon-releases/releases/latest");
         assert_eq!(feed_for(&STOCK_LIBRARY, Some("file:///C:/feeds/{id}.json")), "file:///C:/feeds/stocklib.json");
         let env = with_feed(vec![("TA_GAME_PATH".into(), "C:\\BO3\\".into())], &DRAGON, Some("http://localhost/{id}"));
+        assert_eq!(env[2], ("BO3MT_UPDATE_FEED".to_string(), "http://localhost/dragon".to_string()));
         assert_eq!(env[1], ("GSCODE_UPDATE_FEED".to_string(), "http://localhost/dragon".to_string()));
         assert_eq!(with_feed(vec![], &DRAGON, None), vec![]);
 

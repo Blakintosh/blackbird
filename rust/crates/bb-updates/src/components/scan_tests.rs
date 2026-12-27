@@ -47,7 +47,7 @@ fn carrying(_: &Path, args: &[String]) -> CliResult {
         "-capabilities" => CliResult {
             started: true,
             exit_code: 0,
-            stdout: "{\"version\":\"1.0.0\",\"capabilities\":[\"stock-carry\"],\"carry_contract\":1}".into(),
+            stdout: "{\"version\":\"1.0.0\",\"capabilities\":[\"stock-carry\",\"runtime-modules\",\"hotpatch\"],\"carry_contract\":1}".into(),
             stderr: String::new(),
         },
         _ => CliResult::not_started(),
@@ -83,6 +83,8 @@ fn bb_comp_04_detection() {
     std::fs::create_dir_all(apex_entry.parent().unwrap()).unwrap();
     std::fs::write(&apex_entry, "{\"version\":\"0.9.0\"}").unwrap();
     let report = io.scan(true, "0.4.4");
+    assert!(report.module_capabilities.iter().any(|c| c == "link.runtime-modules@1"));
+    assert!(report.module_capabilities.iter().any(|c| c == "link.hotpatch@1"));
     assert_eq!(row(&report, "apex").state_text, "0.9.0 · installed");
     assert_eq!(row(&report, "dragon").state_text, "1.0.0 · installed · stock-carry");
     assert_eq!(row(&report, "dragon").detail, "Blackbird links with Dragon, so stock assets can be used directly with no copies.");
@@ -166,7 +168,7 @@ fn bb_comp_05_stock_library_verdict_wins() {
 
 #[test]
 fn bb_comp_05_local_rules() {
-    let carrying = DragonFacts { found: true, can_carry: true, dev_build: false, carry_contract: Some(1) };
+    let carrying = DragonFacts { module_capabilities: Vec::new(), found: true, can_carry: true, dev_build: false, carry_contract: Some(1) };
     let stock = StockFacts { installed: true, has_index: true, exe: None };
     assert_eq!(
         use_directly(&carrying, &StockFacts::default(), true).1,

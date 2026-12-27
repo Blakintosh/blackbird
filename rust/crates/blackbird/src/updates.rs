@@ -79,11 +79,17 @@ pub struct Updates {
     install: Option<(String, String)>,
     pub busy: ToolsBusy,
     registry: Option<Task<()>>,
-    /// Tools > Components… is reading the install; a second open waits for it.
+    /// Tools > Components… is reading the install; its dialog shows a loader until `components_report` lands.
     pub(crate) components_scan: Option<Task<()>>,
+    pub(crate) components_report: Option<std::rc::Rc<bb_updates::components::scan::ComponentsReport>>,
 }
 
 impl Updates {
+    /// The game folder Tools > Components reads, before its scan answers.
+    pub(crate) fn install_game(&self) -> Option<&str> {
+        self.install.as_ref().map(|(game, _)| game.as_str())
+    }
+
     pub fn new(settings: Entity<SettingsModel>) -> Self {
         let data = bb_services::logs::data_dir();
         let io = AppUpdateIo::new(AppUpdateOptions::blackbird(APP_VERSION, &data));
@@ -105,6 +111,7 @@ impl Updates {
             busy: ToolsBusy::default(),
             registry: None,
             components_scan: None,
+            components_report: None,
         }
     }
 
@@ -120,7 +127,7 @@ impl Updates {
             registry: RegistryPaths::from_env(),
             download_folder: std::env::temp_dir().join("gscode-updates"),
             log_file: Some(bb_services::logs::data_dir().join("updates.log")),
-            feed_override: std::env::var(bb_updates::feed::FEED_VARIABLE).ok().filter(|v| !v.is_empty()),
+            feed_override: bb_updates::feed::feed_override(),
             dragon_override: std::env::var(bb_core::build::dragon::OVERRIDE_VARIABLE).ok().filter(|v| !v.is_empty()),
             user_agent: format!("blackbird/{APP_VERSION}"),
             runner: Arc::new(bb_updates::runner::StdToolRunner),
@@ -139,9 +146,9 @@ impl Updates {
     /// Once a day, after the first frame, both checks run together (BB-BOOT-08).
     pub fn boot_check(&mut self, cx: &mut Context<Self>) {
         // A dev or test copy (its own data folder) never reaches the real feed by itself: it checks only a test feed
-        // (`GSCODE_UPDATE_FEED`), and Check now still works by hand.
+        // (`BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`)), and Check now still works by hand.
         let overridden = std::env::var_os("BLACKBIRD_DATA_DIR").is_some_and(|d| !d.is_empty());
-        let test_feed = std::env::var_os(bb_updates::feed::FEED_VARIABLE).is_some_and(|f| !f.is_empty());
+        let test_feed = bb_updates::feed::feed_override().is_some();
         if overridden && !test_feed {
             return;
         }

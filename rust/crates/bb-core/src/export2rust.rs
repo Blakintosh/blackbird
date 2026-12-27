@@ -1,14 +1,11 @@
 //! Export2Rust's queue (BB-OPS-08, C# `Export2RustDialogViewModel`): which files a run takes, how each one ends,
-//! and the footer line. Pure: the host checks the disk, runs `export2rust.exe` and feeds the answers back.
+//! and the footer line. Pure: the host checks the disk, converts each file (`bb_export2rust`, built in) and feeds
+//! the answers back.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::log::group;
-
-/// One `export2rust.exe` run takes at most this many characters of arguments, so a very large drop never passes
-/// Windows' 32K command-line limit.
-pub const MAX_COMMAND_LINE: usize = 30_000;
 
 /// Where a queued file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,18 +40,17 @@ pub struct Job {
     /// The file's size when it was queued.
     pub size: Option<u64>,
     pub status: JobStatus,
-    /// What went wrong ("Exit code 2", "File not found"); empty otherwise.
+    /// What went wrong ("line 12: invalid float", "File not found"); empty otherwise.
     pub detail: String,
-    pub exit_code: Option<i32>,
     pub duration: Option<Duration>,
-    /// What export2rust printed for this file, or the run's whole output.
+    /// What converting this file said: `<input> -> <output>`, or why it failed.
     pub output: String,
 }
 
 impl Job {
     #[must_use]
     pub fn new(path: PathBuf, size: Option<u64>) -> Self {
-        Job { path, size, status: JobStatus::Queued, detail: String::new(), exit_code: None, duration: None, output: String::new() }
+        Job { path, size, status: JobStatus::Queued, detail: String::new(), duration: None, output: String::new() }
     }
 
     #[must_use]
@@ -91,7 +87,6 @@ impl Job {
     }
 
     fn reset_for_run(&mut self) {
-        self.exit_code = None;
         self.duration = None;
         self.output.clear();
         self.detail.clear();
@@ -183,8 +178,8 @@ impl Queue {
     }
 
     #[must_use]
-    pub fn can_run(&self, exporter_found: bool) -> bool {
-        !self.running && exporter_found && self.jobs.iter().any(|j| j.status != JobStatus::Complete)
+    pub fn can_run(&self) -> bool {
+        !self.running && self.jobs.iter().any(|j| j.status != JobStatus::Complete)
     }
 
     #[must_use]
@@ -194,12 +189,10 @@ impl Queue {
 
     /// Why Export is disabled, for its tooltip; `None` when it can run.
     #[must_use]
-    pub fn run_disabled_reason(&self, exporter_found: bool) -> Option<&'static str> {
-        if !exporter_found {
-            Some("export2rust.exe wasn't found")
-        } else if self.jobs.is_empty() {
+    pub fn run_disabled_reason(&self) -> Option<&'static str> {
+        if self.jobs.is_empty() {
             Some("Add files to export")
-        } else if !self.can_run(exporter_found) && !self.running {
+        } else if !self.can_run() && !self.running {
             Some("Every file is already exported")
         } else {
             None
@@ -216,15 +209,11 @@ impl Queue {
         done as f32 / self.batch.len() as f32
     }
 
-    /// The footer line: what is queued, running, or how the last run went. `exporter_folder` is where
-    /// export2rust.exe should be when it's missing.
+    /// The footer line: what is queued, running, or how the last run went.
     #[must_use]
-    pub fn status_text(&self, exporter_found: bool, exporter_folder: &str) -> String {
+    pub fn status_text(&self) -> String {
         if let Some(problem) = &self.problem {
             return problem.clone();
-        }
-        if !exporter_found {
-            return format!("export2rust.exe isn't in {exporter_folder}.");
         }
         if self.stopping {
             return "Stopping…".into();
@@ -258,9 +247,9 @@ impl Queue {
     }
 
     /// Starts a run over [`Self::pending_paths`]; `exists[i]` says whether the i-th is still on disk. Missing files
-    /// are skipped. Returns the runs to make, each a list of paths that fits one command line, and the first job
-    /// to select. Empty when nothing is left to run (the run is then already over).
-    pub fn begin(&mut self, exists: &[bool], exporter: &Path) -> (Vec<Vec<PathBuf>>, Option<usize>) {
+    /// are skipped. Returns the files to convert and the first job to select. Empty when nothing is left to run (the
+    /// run is then already over).
+    pub fn begin(&mut self, exists: &[bool]) -> (Vec<PathBuf>, Option<usize>) {
         self.problem = None;
         self.batch = (0..self.jobs.len()).filter(|&i| self.jobs[i].status != JobStatus::Complete).collect();
         let mut valid = Vec::new();
@@ -280,87 +269,37 @@ impl Queue {
             return (Vec::new(), None);
         }
         self.running = true;
-        let base = exporter.as_os_str().len() + 3;
-        let mut chunks: Vec<Vec<PathBuf>> = Vec::new();
-        let mut chunk = Vec::new();
-        let mut length = base;
-        for &i in &valid {
-            let path = self.jobs[i].path.clone();
-            let argument = path.as_os_str().len() + 3;
-            if !chunk.is_empty() && length + argument > MAX_COMMAND_LINE {
-                chunks.push(std::mem::take(&mut chunk));
-                length = base;
+        (valid.iter().map(|&i| self.jobs[i].path.clone()).collect(), valid.first().copied())
+    }
+
+    /// One file is done: `result` is the file written, or why it failed. A file that finishes after Stop still
+    /// counts, since its output was written.
+    pub fn file_done(&mut self, path: &Path, result: Result<&Path, &str>, duration: Duration) {
+        let text = path.to_string_lossy();
+        let Some(job) = self.jobs.iter_mut().find(|j| same_path(&j.path.to_string_lossy(), &text)) else { return };
+        job.duration = Some(duration);
+        match result {
+            Ok(output) => {
+                job.status = JobStatus::Complete;
+                job.output = format!("{} -> {}", path.display(), output.display());
             }
-            length += argument;
-            chunk.push(path);
-        }
-        chunks.push(chunk);
-        (chunks, valid.first().copied())
-    }
-
-    fn running_job(&mut self, path: &str) -> Option<&mut Job> {
-        self.jobs.iter_mut().find(|j| j.status == JobStatus::Running && same_path(&j.path.to_string_lossy(), path))
-    }
-
-    /// One line of stdout: export2rust prints `<input> -> <output>` per converted file.
-    pub fn line(&mut self, line: &str) {
-        let Some(arrow) = line.find(" -> ").filter(|&a| a > 0) else { return };
-        let input = line[..arrow].trim().to_owned();
-        if let Some(job) = self.running_job(&input) {
-            job.output = line.to_owned();
-            job.status = JobStatus::Complete;
-        }
-    }
-
-    /// A run over `paths` exited with `code` after `duration`; `output` is everything it printed.
-    pub fn chunk_exited(&mut self, paths: &[PathBuf], code: Option<i32>, duration: Duration, output: &str) {
-        let per_job = duration / u32::try_from(paths.len().max(1)).unwrap_or(u32::MAX);
-        let output = output.trim_end();
-        for path in paths {
-            let text = path.to_string_lossy().into_owned();
-            let Some(job) = self.jobs.iter_mut().find(|j| same_path(&j.path.to_string_lossy(), &text)) else { continue };
-            job.exit_code = code;
-            job.duration = Some(per_job);
-            if job.status == JobStatus::Running {
-                if code == Some(0) {
-                    job.status = JobStatus::Complete;
-                } else {
-                    job.status = JobStatus::Failed;
-                    job.detail = format!("Exit code {}", code.map_or_else(|| "unknown".into(), |c| c.to_string()));
-                }
-            }
-            if job.output.is_empty() {
-                job.output = output.to_owned();
-            }
-        }
-    }
-
-    /// A run over `paths` couldn't start.
-    pub fn chunk_failed(&mut self, paths: &[PathBuf], message: &str) {
-        for path in paths {
-            let text = path.to_string_lossy().into_owned();
-            if let Some(job) = self.running_job(&text) {
-                job.duration = Some(Duration::ZERO);
+            Err(message) => {
                 job.status = JobStatus::Failed;
-                job.detail = "Couldn't start export2rust".into();
-                if job.output.is_empty() {
-                    job.output = message.to_owned();
-                }
+                job.detail = message.lines().next().unwrap_or_default().to_owned();
+                job.output = message.to_owned();
             }
         }
     }
 
-    /// Stop (or closing the window): files still running go back to the queue as stopped, so nothing is lost.
-    pub fn stop(&mut self, duration: Duration, output: &str) {
+    /// Stop (or closing the window): files not converted yet go back to the queue as stopped, so nothing is lost.
+    pub fn stop(&mut self) {
         if !self.running {
             return;
         }
         self.stopping = true;
-        let output = output.trim_end();
         for job in self.jobs.iter_mut().filter(|j| j.status == JobStatus::Running) {
-            job.duration = Some(duration);
             job.status = JobStatus::Stopped;
-            job.output = if output.is_empty() { "Stopped before export2rust reported this file.".into() } else { output.to_owned() };
+            job.output = "Stopped before this file was converted.".into();
         }
     }
 
@@ -386,53 +325,48 @@ mod tests {
         let mut q = queue(&["C:\\a\\x.xmodel_bin"]);
         assert_eq!(q.add(vec![(PathBuf::from("c:/A/X.xmodel_bin"), None), (PathBuf::from("C:\\b.bin"), None)]), 1);
         assert_eq!(q.jobs.len(), 2);
-        assert_eq!(q.status_text(true, ""), "2 files queued");
+        assert_eq!(q.status_text(), "2 files queued");
     }
 
     #[test]
-    fn bb_ops_08_run_skips_missing_files_and_matches_output_lines() {
-        let mut q = queue(&["C:\\a.bin", "C:\\b.bin", "C:\\c.bin"]);
-        let (chunks, first) = q.begin(&[true, false, true], Path::new("C:\\tools\\bin\\export2rust.exe"));
-        assert_eq!(chunks, vec![vec![PathBuf::from("C:\\a.bin"), PathBuf::from("C:\\c.bin")]]);
+    fn bb_ops_08_run_skips_missing_files_and_records_each_answer() {
+        let mut q = queue(&["C:\\a.xmodel_export", "C:\\b.xmodel_export", "C:\\c.xmodel_export"]);
+        let (files, first) = q.begin(&[true, false, true]);
+        assert_eq!(files, vec![PathBuf::from("C:\\a.xmodel_export"), PathBuf::from("C:\\c.xmodel_export")]);
         assert_eq!(first, Some(0));
         assert_eq!(q.jobs[1].status, JobStatus::Skipped);
         assert_eq!(q.jobs[1].second_line(), "Skipped \u{00B7} File not found");
-        assert_eq!(q.status_text(true, ""), "Exporting 3 files…");
-        q.line("c:/a.bin -> C:\\out\\a.rust");
+        assert_eq!(q.status_text(), "Exporting 3 files\u{2026}");
+        q.file_done(Path::new("c:/a.xmodel_export"), Ok(Path::new("C:\\a.XMODEL_BIN")), Duration::from_millis(40));
         assert_eq!(q.jobs[0].status, JobStatus::Complete);
-        q.chunk_exited(&chunks[0], Some(3), Duration::from_secs(2), "all output\n");
+        assert_eq!(q.jobs[0].output, "c:/a.xmodel_export -> C:\\a.XMODEL_BIN");
+        q.file_done(Path::new("C:\\c.xmodel_export"), Err("line 3: invalid float \"x\""), Duration::from_secs(1));
         assert_eq!(q.jobs[2].status, JobStatus::Failed);
-        assert_eq!(q.jobs[2].detail, "Exit code 3");
-        assert_eq!(q.jobs[2].output, "all output");
-        assert_eq!(q.jobs[0].output, "c:/a.bin -> C:\\out\\a.rust");
+        assert_eq!(q.jobs[2].detail, "line 3: invalid float \"x\"");
         assert_eq!(q.jobs[2].duration_text(), "1.0 s");
         q.finish();
-        assert_eq!(q.status_text(true, ""), "1 exported, 1 failed, 1 skipped");
-        assert!(q.can_run(true));
+        assert_eq!(q.status_text(), "1 exported, 1 failed, 1 skipped");
+        assert!(q.can_run());
     }
 
     #[test]
     fn bb_ops_08_stop_keeps_unfinished_files_queued_as_stopped() {
         let mut q = queue(&["C:\\a.bin", "C:\\b.bin"]);
-        q.begin(&[true, true], Path::new("e.exe"));
-        q.stop(Duration::from_millis(500), "");
-        assert_eq!(q.status_text(true, ""), "Stopping…");
+        q.begin(&[true, true]);
+        q.stop();
+        assert_eq!(q.status_text(), "Stopping\u{2026}");
         assert!(q.jobs.iter().all(|j| j.status == JobStatus::Stopped));
-        assert_eq!(q.jobs[0].output, "Stopped before export2rust reported this file.");
+        assert_eq!(q.jobs[0].output, "Stopped before this file was converted.");
+        // The file in flight when Stop came still lands.
+        q.file_done(Path::new("C:\\a.bin"), Ok(Path::new("C:\\a.export")), Duration::ZERO);
         q.finish();
-        assert_eq!(q.status_text(true, ""), "2 stopped");
+        assert_eq!(q.status_text(), "1 exported, 1 stopped");
     }
 
     #[test]
-    fn bb_ops_08_reasons_and_chunking() {
+    fn bb_ops_08_reasons() {
         let q = Queue::new();
-        assert_eq!(q.run_disabled_reason(false), Some("export2rust.exe wasn't found"));
-        assert_eq!(q.run_disabled_reason(true), Some("Add files to export"));
-        assert_eq!(q.status_text(false, "C:\\tools\\bin"), "export2rust.exe isn't in C:\\tools\\bin.");
-        let long = "x".repeat(10_000);
-        let mut q = queue(&[&format!("C:\\{long}1"), &format!("C:\\{long}2"), &format!("C:\\{long}3")]);
-        let (chunks, _) = q.begin(&[true, true, true], Path::new("e.exe"));
-        assert_eq!(chunks.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 1]);
+        assert_eq!(q.run_disabled_reason(), Some("Add files to export"));
     }
 
     #[test]

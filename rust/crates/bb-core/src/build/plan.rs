@@ -35,6 +35,7 @@ pub struct DragonSetup<'a> {
 
 /// Everything the plan depends on; the caller read it from settings and disk.
 pub struct PlanInputs<'a> {
+    pub modules: ResolvedModuleEffects,
     pub game_path: &'a str,
     pub tools_path: &'a str,
     pub project: &'a ProjectSteps,
@@ -93,9 +94,17 @@ impl BuildPlan {
     pub fn commands_text(&self) -> String {
         self.steps
             .iter()
-            .map(|s| &s.command)
-            .chain(self.run.as_ref())
-            .map(|c| format!("# {}\r\n{}", c.description, c.to_command_line()))
+            .map(|s| (&s.command, &s.env))
+            .chain(self.run.iter().map(|c| (c, &c.env)))
+            .map(|(command, env)| {
+                let mut text = format!("# {}\r\n", command.description);
+                for (name, value) in env {
+                    if !matches!(name.as_str(), "TA_GAME_PATH" | "TA_TOOLS_PATH" | "BBL_REAL_BUILD") {
+                        text.push_str(&format!("# {name}={value:?}\r\n"));
+                    }
+                }
+                text + &command.to_command_line()
+            })
             .collect::<Vec<_>>()
             .join("\r\n\r\n")
     }
@@ -107,6 +116,22 @@ pub fn decide(inputs: &PlanInputs<'_>) -> PlanDecision {
     match plan.stock_anyway_question() {
         Some(question) if !inputs.link_stock_anyway => PlanDecision::AskStockAnyway(question),
         _ => PlanDecision::Ready(plan),
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResolvedModuleEffects {
+    pub modules: std::collections::BTreeMap<String, serde_json::Value>,
+    pub overlay_path: Option<String>,
+    pub compile_env: Vec<(String, String)>,
+    pub link_env: Vec<(String, String)>,
+    pub run_env: Vec<(String, String)>,
+    pub features: std::collections::BTreeMap<String, bool>,
+}
+
+impl ResolvedModuleEffects {
+    pub fn overlay(&self) -> Option<String> {
+        (!self.modules.is_empty()).then(|| serde_json::json!({"modules": self.modules}).to_string())
     }
 }
 
@@ -133,10 +158,13 @@ pub fn plan(inputs: &PlanInputs<'_>) -> BuildPlan {
             }
         }
     }
-    let run = match &inputs.purpose {
+    let mut run = match &inputs.purpose {
         Purpose::Build { run, .. } => run.clone(),
         Purpose::PreparePublish => None,
     };
+    if let Some(command) = &mut run {
+        command.env.clone_from(&inputs.modules.run_env);
+    }
     BuildPlan { steps: planner.steps, run }
 }
 
@@ -179,7 +207,7 @@ impl Planner<'_, '_> {
             args.push(map_source_path(game, name));
             args.push(join(&[game, "share", "raw", "maps", map_prefix_folder(name), &format!("{name}.d3dbsp")]));
             let exe = join(&[tools, "bin", "cod2map64.exe"]);
-            self.steps.push(Step { command: Command::new(exe, args, format!("Compile {name}")), kind: StepKind::Compile, env: Vec::new() });
+            self.steps.push(Step { command: Command::new(exe, args, format!("Compile {name}")), kind: StepKind::Compile, env: self.inputs.modules.compile_env.clone() });
         }
         if !self.link_only && steps.light {
             self.add_gdtdb();
@@ -233,7 +261,8 @@ impl Planner<'_, '_> {
             fallback: None,
         };
 
-        let (command, kind, env) = if self.link_only && !(depends && use_dragon) {
+        let needs_dragon = depends || !inputs.modules.modules.is_empty() || !inputs.modules.features.is_empty();
+        let (command, kind, mut env) = if self.link_only && !(needs_dragon && use_dragon) {
             let header = if depends { None } else { stock_header(if use_dragon { Some(dragon::PUBLISH_NOTE) } else { switched_off }) };
             let blocked = if depends { blocked() } else { None };
             (Command::new(&linker, args, description), link(Linker::Stock, header, dependency.clone(), blocked), Vec::new())
@@ -244,11 +273,26 @@ impl Planner<'_, '_> {
             let fallback = Step {
                 command: Command::new(&linker, args.clone(), description),
                 kind: StepKind::Link(LinkStep { fell_back: true, ..link(Linker::Stock, None, None, None) }),
-                env: Vec::new(),
+                env: inputs.modules.link_env.clone(),
             };
             let step = LinkStep { fallback: Some(Box::new(fallback)), ..link(Linker::Dragon, None, dependency.clone(), None) };
             let mut dragon_args = args;
             dragon_args.extend(self.build_info_args());
+            if let Some(path) = &inputs.modules.overlay_path {
+                dragon_args.extend(["-modules".into(), path.clone()]);
+            }
+            // Dragon switches are environment variables, not arbitrary CLI flags.
+            for (feature, enabled) in &inputs.modules.features {
+                let key = match feature.as_str() {
+                    "luadebug" => "BO3_LUA_DEBUG",
+                    "tessellation" => "BO3_TESSELLATION",
+                    "alphaCoverageMips" => "BO3_ALPHA_COVERAGE",
+                    "weapontech" => "BO3_WEAPONTECH",
+                    "devruntime" => "BO3_DEVRUNTIME",
+                    _ => continue,
+                };
+                env.push((key.into(), u8::from(*enabled).to_string()));
+            }
             (Command::new(dragon_exe, dragon_args, format!("{description} (Dragon)")), step, env)
         } else if depends && inputs.link_stock_anyway {
             let header = Some(dragon::stock_anyway_header(&linker, dependency.as_ref()));
@@ -258,6 +302,7 @@ impl Planner<'_, '_> {
         } else {
             (Command::new(&linker, args, description), link(Linker::Stock, stock_header(switched_off), None, None), Vec::new())
         };
+        env.extend(inputs.modules.link_env.clone());
         self.steps.push(Step { command, kind: StepKind::Link(kind), env });
     }
 }

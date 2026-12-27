@@ -85,7 +85,7 @@ pub fn local_short_time() -> String {
     chrono::Local::now().format("%-I:%M %p").to_string()
 }
 
-/// Measures how long a tool ran (Export2Rust's per-file durations). The UI crate has no clock of its own.
+/// Measures how long a tool ran. The UI crate has no clock of its own.
 #[derive(Clone, Copy, Debug)]
 pub struct Stopwatch(std::time::Instant);
 

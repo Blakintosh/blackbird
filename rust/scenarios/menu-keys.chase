@@ -7,7 +7,7 @@ expect "New map or mod…"
 expect role:menu | focused
 
 key right
-expect "Copy log"
+expect role:menuitem "Copy log"
 expect no "New map or mod…"
 key right
 expect "Open logs folder"
@@ -21,7 +21,7 @@ key escape
 expect no "About Blackbird"
 
 key alt-e
-expect "Copy log"
+expect role:menuitem "Copy log"
 key escape
 key alt-t
 expect "Open logs folder"

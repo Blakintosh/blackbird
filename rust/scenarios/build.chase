@@ -1,7 +1,7 @@
 # A build of the fake map runs its tools to success, its log overflows and scrolls, and a second build cancelled
 # part-way stops cleanly.
 
-click role:treeitem "map:zm_fake"
+click role:treeitem "zm_fake"
 expect role:status | value = Ready
 
 # A fresh data folder has no steps chosen, and says so instead of building.
@@ -19,12 +19,21 @@ timeout 3000
 expect role:button "Build"
 expect #log/scrollbar | not value = fits
 
+# Compare the submitted steps against edits made after this run.
+click #step-light
+click #compare-steps
+expect role:dialog "Build steps · zm_fake"
+key escape
+click #step-light
+
 # The log follows the end of the output; scrolling up leaves it there.
 scroll -100000 role:log
 expect #log/scrollbar | value ^= 0 of
 
 key ctrl-b
 expect role:status | value ^= Building
+click #expand-output
 click role:button "Cancel"
+key escape
 expect role:status | value ~ Build cancelled
 expect role:button "Build"

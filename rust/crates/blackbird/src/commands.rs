@@ -12,7 +12,6 @@ pub enum Command {
     Apex,
     Export2Rust,
     GscodeLibrary,
-    Bo3SourceExplorer,
     AddTool,
     OpenLogs,
     OpenGameRoot,
@@ -93,9 +92,9 @@ macro_rules! spec {
 }
 
 impl Command {
-    pub const ALL: [Command; 62] = [
+    pub const ALL: [Command; 61] = [
         Command::NewMap, Command::SetupDoctor, Command::Components, Command::AssetEditor, Command::Radiant, Command::Apex,
-        Command::Export2Rust, Command::GscodeLibrary, Command::Bo3SourceExplorer, Command::AddTool, Command::OpenLogs,
+        Command::Export2Rust, Command::GscodeLibrary, Command::AddTool, Command::OpenLogs,
         Command::OpenGameRoot, Command::OpenToolsRoot, Command::CheckUpdates, Command::CloseGame, Command::CopyLog,
         Command::CopyLogErrors, Command::CopyLogWarnings, Command::ExportLog, Command::ClearLog, Command::Build,
         Command::BuildRunOnce, Command::BuildRunIgnoreErrorsOnce, Command::Run, Command::RunInMap, Command::FindInLog,
@@ -121,7 +120,6 @@ impl Command {
             Apex => spec!("apex", "Apex", "Open the Apex asset editor", "apex asset property editor ape gdt tools", 31),
             Export2Rust => spec!("export2rust", "Export2Rust…", "Open the batch converter", "export rust converter batch convert", 32),
             GscodeLibrary => spec!("gscode-library", "GSCode Library", "Open the BO3 scripting reference", "gscode script reference library gsc csc docs api", 33),
-            Bo3SourceExplorer => spec!("bo3-source-explorer", "BO3 Source Explorer", "Open ZeRoY's BO3 script and function explorer", "bo3 source explorer zeroy script reference gsc functions cross reference", 34),
             AddTool => spec!("add-tool", "Add a tool…", "Pin a program to the title bar", "add custom tool shortcut executable exe toolbar pin external", 35),
             OpenLogs => spec!("open-logs", "Open logs folder", "Open the folder Blackbird saves build logs in", "logs build output folder explorer", 36),
             OpenGameRoot => spec!("open-game-root", "Open game folder", "Open the Black Ops III install folder", "root game folder blackops3 explorer", 37),

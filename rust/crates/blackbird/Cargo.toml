@@ -10,6 +10,7 @@ name = "modlauncher"
 path = "src/main.rs"
 
 [dependencies]
+bb-modules = { path = "../bb-modules" }
 titanium.workspace = true
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
@@ -27,13 +28,17 @@ anyhow.workspace = true
 async-channel = "2"
 chase = { workspace = true, optional = true, features = ["inspect"] }
 
+[dev-dependencies]
+tempfile = "3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
 [build-dependencies]
 # The exe's icon (resource 1), which GPUI also loads for the window's taskbar and title-bar icon.
 embed-resource = "3"
 
 [features]
 # Debug builds for agents: the Chase probe with tree, shots and input.
-chase = ["dep:chase"]
+chase = ["dep:chase", "titanium/test-support"]
 
 [lints]
 workspace = true

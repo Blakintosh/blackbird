@@ -205,6 +205,9 @@ impl crate::workbench::Workbench {
             crate::projects::InstallState::Ready { game, .. } => {
                 self.detect_game_language(&game, cx);
                 self.refresh_launch_env(cx);
+                // A ZIP setup handed over waits for the install; deferred so the updater has it too.
+                let bench = cx.entity();
+                window.defer(cx, move |window, cx| bench.update(cx, |b, cx| b.show_handoff(window, cx)));
             }
             _ => {}
         }

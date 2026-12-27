@@ -6,7 +6,7 @@ use crate::guard::GuardedSpawn as _;
 use std::path::{Path, PathBuf};
 
 use bb_services::process::{Launch, LaunchError, launch_detached};
-use bb_services::launchers::{ToolsProbe, VsCodeError, apex_exe, asset_editor_exe, radiant_exe};
+use bb_services::launchers::{ToolsProbe, VsCodeError, asset_editor_exe, radiant_exe};
 use bb_settings::ToolShortcut;
 use titanium::prelude::*;
 
@@ -41,6 +41,9 @@ pub struct Tools {
     /// None until the install has been checked once (the Setup Doctor chip waits for it).
     pub probe: Option<ToolsProbe>,
     pub icons: ToolIcons,
+    /// `asseteditor_modtools.exe` is Apex (installed in place of the Asset Editor): the Apex button starts it and
+    /// the Asset Editor's goes, since both would open the same program.
+    pub ape_is_apex: bool,
     pub pinned: Vec<Pinned>,
     install: Option<(String, String)>,
     check: Option<Task<()>>,
@@ -67,6 +70,7 @@ impl Tools {
             settings,
             probe: None,
             icons: ToolIcons::default(),
+            ape_is_apex: false,
             pinned,
             install: None,
             check: None,
@@ -76,42 +80,37 @@ impl Tools {
         this
     }
 
-    /// The install changed (or was found): check the tools again and extract their icons.
+    /// The install changed (or was found): check the tools again.
     pub fn set_install(&mut self, game: String, tools: String, cx: &mut Context<Self>) {
         if self.install.as_ref() == Some(&(game.clone(), tools.clone())) {
             return;
         }
         self.install = Some((game, tools));
-        self.recheck(true, cx);
+        self.recheck(cx);
     }
 
-    /// Looks again (after a launch found something missing, or a component install), without new icons.
-    pub fn recheck(&mut self, icons: bool, cx: &mut Context<Self>) {
+    /// Looks for the tools and their icons again: on every return to the window, after a launch found something
+    /// missing, after a component install. A tool installed or updated meanwhile shows with its own icon at once.
+    pub fn recheck(&mut self, cx: &mut Context<Self>) {
         let Some((game, tools)) = self.install.clone() else { return };
         let task = cx.guarded_spawn(async move {
-            let probe = bb_services::launchers::probe(&game, &tools);
+            let mut probe = bb_services::launchers::probe(&game, &tools);
+            let ape_is_apex = probe.asset_editor.as_deref().is_some_and(|exe| {
+                bb_updates::win32::version_info(exe).and_then(|v| v.product_name).is_some_and(|n| n.to_lowercase().contains("apex"))
+            });
+            if ape_is_apex && probe.apex.is_none() {
+                probe.apex.clone_from(&probe.asset_editor);
+            }
             let dir = icons_dir();
-            let icon = |p: &Option<PathBuf>| if icons { p.as_deref().and_then(|e| bb_services::launchers::icon_png(&dir, e)) } else { None };
+            let icon = |p: &Option<PathBuf>| p.as_deref().and_then(|e| bb_services::launchers::tool_icon_png(&dir, e));
             let found = ToolIcons { asset_editor: icon(&probe.asset_editor), radiant: icon(&probe.radiant), apex: icon(&probe.apex) };
-            (probe, found)
+            (probe, found, ape_is_apex)
         });
         self.check = Some(cx.spawn(async move |this, cx| {
-            let (probe, found) = task.await;
+            let (probe, found, ape_is_apex) = task.await;
             this.update(cx, |this, cx| {
-                if icons {
-                    this.icons = found;
-                } else {
-                    // A tool that went missing loses its icon; the others keep theirs.
-                    if probe.asset_editor.is_none() {
-                        this.icons.asset_editor = None;
-                    }
-                    if probe.radiant.is_none() {
-                        this.icons.radiant = None;
-                    }
-                    if probe.apex.is_none() {
-                        this.icons.apex = None;
-                    }
-                }
+                this.icons = found;
+                this.ape_is_apex = ape_is_apex;
                 this.probe = Some(probe);
                 cx.notify();
             })
@@ -163,7 +162,7 @@ impl Tools {
                     if let Some(missing) = missing {
                         this.status(missing, cx);
                     }
-                    this.recheck(false, cx);
+                    this.recheck(cx);
                 }
                 Err(LaunchError::Failed(error)) => this.status(format!("Couldn't open {label}: {error}"), cx),
             })
@@ -186,10 +185,11 @@ impl Tools {
         self.launch(Launch::in_own_folder(radiant_exe(tools), args), "Radiant".into(), Some(missing), cx);
     }
 
+    /// Apex.exe, or the Asset Editor's exe when Apex was installed in its place.
     pub fn open_apex(&mut self, cx: &mut Context<Self>) {
-        let Some((_, tools)) = &self.install else { return };
+        let Some(exe) = self.probe.as_ref().and_then(|p| p.apex.clone()) else { return };
         let missing = "Apex isn't in the Mod Tools' bin folder any more.".to_string();
-        self.launch(Launch::in_own_folder(apex_exe(tools), ""), "Apex".into(), Some(missing), cx);
+        self.launch(Launch::in_own_folder(exe, ""), "Apex".into(), Some(missing), cx);
     }
 
     pub fn launch_pinned(&mut self, exe: &Path, cx: &mut Context<Self>) {
@@ -212,7 +212,7 @@ impl Tools {
             };
             this.update(cx, |this, cx| {
                 this.status(text, cx);
-                this.recheck(false, cx);
+                this.recheck(cx);
             })
             .ok();
         })

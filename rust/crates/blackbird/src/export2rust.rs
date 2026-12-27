@@ -1,15 +1,12 @@
-//! Export2Rust (BB-OPS-08): a modeless, single-instance window that queues files (drop or Add files…) and runs
-//! `<Mod Tools>\bin\export2rust.exe` over them through the process supervisor. The queue's rules are
-//! `bb_core::export2rust`; this is the interpreter and the view. Words are the C# `Export2RustDialog`'s.
+//! Export2Rust (BB-OPS-08): a modeless, single-instance window that queues files (drop or Add files…) and converts
+//! them with the built-in converter (`bb_export2rust`, through `bb_services::export2rust`), several at once. The
+//! queue's rules are `bb_core::export2rust`; this is the interpreter and the view.
 
 use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
-use std::sync::mpsc;
 
 use bb_core::export2rust::{JobStatus, Queue};
 use bb_core::log::LogStore;
-use bb_services::process::{Output, Running, Spec};
-use bb_services::tools::Stopwatch;
 use titanium::actions::{FocusHandle, Focusable};
 use titanium::prelude::*;
 
@@ -36,19 +33,14 @@ impl LogSource for OutputPane {
     }
 }
 
+/// Files converted per background step: results show as they land, and Stop takes effect between steps.
+const STEP: usize = 16;
+
 pub struct Export2RustWindow {
     focus: FocusHandle,
-    exporter: PathBuf,
-    exporter_found: bool,
     queue: Queue,
     selected: Option<usize>,
     output: Entity<OutputPane>,
-    /// The process tree of the chunk running now; Stop kills it.
-    running: Option<Running>,
-    stopwatch: Option<Stopwatch>,
-    /// Everything the running chunk printed, and its last line while it's incomplete.
-    aggregate: String,
-    partial: String,
     /// The queue as the list draws it, rebuilt when it changes.
     jobs: std::rc::Rc<Vec<bb_core::export2rust::Job>>,
     /// The progress line shows once a run passes 150 ms.
@@ -57,21 +49,10 @@ pub struct Export2RustWindow {
     run_task: Option<Task<()>>,
     add_task: Option<Task<()>>,
     reveal: Option<Task<()>>,
-    _check: Option<Task<()>>,
 }
 
 impl Export2RustWindow {
-    pub fn new(tools: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let exporter = tools.join("bin").join("export2rust.exe");
-        let probe = exporter.clone();
-        let check = cx.spawn(async move |this, cx| {
-            let found = cx.guarded_spawn(async move { bb_services::tools::is_file(&probe) }).await;
-            this.update(cx, |this, cx| {
-                this.exporter_found = found;
-                cx.notify();
-            })
-            .ok();
-        });
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Closing while an export runs does what Stop does: unfinished files stay queued as stopped.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
@@ -88,27 +69,16 @@ impl Export2RustWindow {
         }
         Export2RustWindow {
             focus,
-            exporter,
-            exporter_found: true,
             queue: Queue::new(),
             selected: None,
             output: cx.new(|_| OutputPane { store: LogStore::new(), scroll: UniformListScrollHandle::new() }),
-            running: None,
-            stopwatch: None,
-            aggregate: String::new(),
-            partial: String::new(),
             jobs: std::rc::Rc::new(Vec::new()),
             show_progress: false,
             list_scroll: UniformListScrollHandle::new(),
             run_task: None,
             add_task: None,
             reveal: None,
-            _check: Some(check),
         }
-    }
-
-    fn exporter_folder(&self) -> String {
-        self.exporter.parent().map(|p| p.display().to_string()).unwrap_or_default()
     }
 
     fn refresh_output(&mut self, cx: &mut Context<Self>) {
@@ -169,13 +139,12 @@ impl Export2RustWindow {
         self.refresh_output(cx);
     }
 
-    /// Export: every file not exported yet, in as few export2rust runs as fit on a command line.
+    /// Export: every file not exported yet, converted in steps of [`STEP`], several files at once.
     fn run(&mut self, cx: &mut Context<Self>) {
-        if !self.queue.can_run(self.exporter_found) {
+        if !self.queue.can_run() {
             return;
         }
         let pending = self.queue.pending_paths();
-        let exporter = self.exporter.clone();
         self.show_progress = false;
         self.reveal = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
@@ -187,46 +156,32 @@ impl Export2RustWindow {
         }));
         self.run_task = Some(cx.spawn(async move |this, cx| {
             let exists = cx.guarded_spawn(async move { bb_services::tools::files_exist(&pending) }).await;
-            let Ok(chunks) = this.update(cx, |this, cx| {
-                let (chunks, first) = this.queue.begin(&exists, &exporter);
+            let Ok(files) = this.update(cx, |this, cx| {
+                let (files, first) = this.queue.begin(&exists);
                 if first.is_some() {
                     this.selected = first;
                 }
                 this.refresh_output(cx);
-                chunks
+                files
             }) else {
                 return;
             };
-            for chunk in chunks {
-                let stopping = this.update(cx, |this, _| this.queue.is_stopping()).unwrap_or(true);
-                if stopping {
+            for step in files.chunks(STEP) {
+                if this.update(cx, |this, _| this.queue.is_stopping()).unwrap_or(true) {
                     break;
                 }
-                let spec = Spec {
-                    program: exporter.clone(),
-                    args: chunk.iter().map(|p| p.display().to_string()).collect(),
-                    cwd: exporter.parent().map(PathBuf::from),
-                    env: [("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string())].into_iter().collect(),
-                };
-                let (tx, rx) = mpsc::channel();
-                let started = cx.guarded_spawn(async move { bb_services::process::spawn(&spec, tx) }).await;
-                let ok = this.update(cx, |this, cx| this.chunk_started(&chunk, started, cx)).unwrap_or(false);
-                if !ok {
-                    continue;
-                }
-                let mut rx = rx;
-                loop {
-                    let (next, back) = cx.guarded_spawn(async move { (rx.recv(), rx) }).await;
-                    rx = back;
-                    let done = this.update(cx, |this, cx| this.chunk_output(&chunk, next, cx)).unwrap_or(true);
-                    if done {
-                        break;
+                let step = step.to_vec();
+                let done = cx.guarded_spawn(async move { bb_services::export2rust::convert_files(&step) }).await;
+                this.update(cx, |this, cx| {
+                    for file in &done {
+                        this.queue.file_done(&file.input, file.result.as_deref().map_err(String::as_str), file.duration);
                     }
-                }
+                    this.refresh_output(cx);
+                })
+                .ok();
             }
             this.update(cx, |this, cx| {
                 this.queue.finish();
-                this.running = None;
                 this.show_progress = false;
                 this.reveal = None;
                 this.refresh_output(cx);
@@ -236,71 +191,12 @@ impl Export2RustWindow {
         cx.notify();
     }
 
-    /// Returns whether the chunk is running.
-    fn chunk_started(&mut self, chunk: &[PathBuf], started: Result<Running, String>, cx: &mut Context<Self>) -> bool {
-        self.aggregate.clear();
-        self.partial.clear();
-        match started {
-            Ok(running) => {
-                self.running = Some(running);
-                self.stopwatch = Some(Stopwatch::start());
-                true
-            }
-            Err(message) => {
-                self.queue.chunk_failed(chunk, &message);
-                self.refresh_output(cx);
-                false
-            }
-        }
-    }
-
-    /// Returns whether the chunk is over.
-    fn chunk_output(&mut self, chunk: &[PathBuf], next: Result<Output, mpsc::RecvError>, cx: &mut Context<Self>) -> bool {
-        let elapsed = self.stopwatch.map(|s| s.elapsed()).unwrap_or_default();
-        match next {
-            Ok(Output::Text(text)) => {
-                self.aggregate.push_str(&text);
-                self.partial.push_str(&text);
-                while let Some(end) = self.partial.find('\n') {
-                    let line: String = self.partial.drain(..=end).collect();
-                    self.queue.line(line.trim_end_matches(['\r', '\n']));
-                }
-                self.refresh_output(cx);
-                false
-            }
-            Ok(Output::Exited { code }) => {
-                let rest = std::mem::take(&mut self.partial);
-                self.queue.line(rest.trim_end());
-                if !self.queue.is_stopping() {
-                    self.queue.chunk_exited(chunk, code, elapsed, &self.aggregate);
-                }
-                self.running = None;
-                self.refresh_output(cx);
-                true
-            }
-            Ok(Output::Failed(message)) => {
-                self.queue.chunk_failed(chunk, &message);
-                self.running = None;
-                self.refresh_output(cx);
-                true
-            }
-            Err(_) => {
-                self.running = None;
-                true
-            }
-        }
-    }
-
-    /// Stop, and closing the window: the tree is killed and unfinished files stay queued as stopped.
+    /// Stop, and closing the window: the files in hand finish, and the rest stay queued as stopped.
     fn stop(&mut self, cx: &mut Context<Self>) {
         if !self.queue.is_running() || self.queue.is_stopping() {
             return;
         }
-        let elapsed = self.stopwatch.map(|s| s.elapsed()).unwrap_or_default();
-        self.queue.stop(elapsed, &self.aggregate);
-        if let Some(running) = &self.running {
-            running.kill();
-        }
+        self.queue.stop();
         self.refresh_output(cx);
     }
 
@@ -411,7 +307,7 @@ impl Render for Export2RustWindow {
             .on_action(move |_: &RemoveJob, _, cx| remove_key.update(cx, |v, cx| v.remove_selected(cx)))
             .child(
                 ToolShell::new("Export2Rust")
-                    .subtitle("Queued files are exported together in one export2rust run.")
+                    .subtitle("Converts XMODEL and XANIM EXPORT files to BIN, and BIN files back to EXPORT.")
                     .body(body)
                     .status(status)
                     .button(primary)
@@ -428,7 +324,7 @@ impl Export2RustWindow {
             let this = this.clone();
             move |_: &_, _: &mut Window, cx: &mut App| this.update(cx, f)
         };
-        let status_text = self.queue.status_text(self.exporter_found, &self.exporter_folder());
+        let status_text = self.queue.status_text();
         let status = hstack()
             .gap(Space::S3)
             .align(Align::Center)
@@ -437,7 +333,7 @@ impl Export2RustWindow {
                 let done = self.queue.progress();
                 vstack().width(Width::FieldShort).child(ProgressLine::new((done > 0.0).then_some(done)))
             }))
-            .child(text(Text::Caption, status_text).fg(if self.exporter_found { Fg::Muted } else { Fg::Default }));
+            .child(text(Text::Caption, status_text).fg(Fg::Muted));
 
         let primary = if running {
             let mut stop = Button::new("stop", "Stop");
@@ -445,7 +341,7 @@ impl Export2RustWindow {
             stop
         } else {
             let mut export = Button::new("export", "Export").kind(ButtonKind::Primary);
-            export = match self.queue.run_disabled_reason(self.exporter_found) {
+            export = match self.queue.run_disabled_reason() {
                 Some(reason) => export.disabled(reason),
                 None => export.on_click(on(Self::run)),
             };

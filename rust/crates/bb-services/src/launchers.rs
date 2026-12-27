@@ -12,7 +12,6 @@ pub struct ToolsProbe {
     pub asset_editor: Option<PathBuf>,
     pub radiant: Option<PathBuf>,
     pub apex: Option<PathBuf>,
-    pub export2rust: bool,
     pub game_exe: bool,
     /// VS Code's `code` command, found through PATH and PATHEXT.
     pub vscode: Option<PathBuf>,
@@ -64,7 +63,6 @@ pub fn probe(game: &str, tools: &str) -> ToolsProbe {
         asset_editor: present(asset_editor_exe(tools)),
         radiant: present(radiant_exe(tools)),
         apex: present(apex_exe(tools)),
-        export2rust: Path::new(tools).join("bin").join("export2rust.exe").is_file(),
         game_exe: Path::new(game).join("BlackOps3.exe").is_file(),
         vscode: find_on_path(
             "code",
@@ -151,6 +149,37 @@ pub fn icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
     Some(cache)
 }
 
+/// A Mod Tools program's icon (Asset Editor, Radiant, Apex), cached under a name that changes when the exe does, so
+/// an updated program shows its new icon at once (and the image cache, which goes by file name, can't hold the old
+/// one). Older copies are removed.
+pub fn tool_icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
+    let modified = exe.metadata().and_then(|m| m.modified()).ok()?;
+    let stamp = modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let base = icon_cache_path(icons_dir, exe);
+    let stem = base.file_stem()?.to_string_lossy().into_owned();
+    let cache = icons_dir.join(format!("{stem}-{stamp:x}.png"));
+    if cache.metadata().is_ok_and(|m| m.len() > 0) {
+        return Some(cache);
+    }
+    let image = winx::icons::extract_icon(exe).ok()??;
+    let png = encode_png(&image)?;
+    std::fs::create_dir_all(icons_dir).ok()?;
+    let temp = PathBuf::from(format!("{}.{}.tmp", cache.display(), std::process::id()));
+    std::fs::write(&temp, &png).ok()?;
+    if std::fs::rename(&temp, &cache).is_err() {
+        std::fs::remove_file(&temp).ok();
+        return None;
+    }
+    let older = format!("{stem}-");
+    for entry in std::fs::read_dir(icons_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&older) && name.ends_with(".png") && entry.path() != cache {
+            std::fs::remove_file(entry.path()).ok();
+        }
+    }
+    Some(cache)
+}
+
 /// Removes a pinned tool's cached icon (Remove).
 pub fn delete_icon(icons_dir: &Path, exe: &Path) {
     std::fs::remove_file(icon_cache_path(icons_dir, exe)).ok();
@@ -191,6 +220,23 @@ mod tests {
         assert_eq!(icon_png(dir.path(), &exe), Some(png.clone()), "the second look reads the cache");
         delete_icon(dir.path(), &exe);
         assert!(!png.exists());
+    }
+
+    #[test]
+    fn bb_tool_01_tool_icon_follows_the_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("tool.exe");
+        let notepad = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
+        std::fs::copy(&notepad, &exe).unwrap();
+        let icons = dir.path().join("icons");
+        let first = tool_icon_png(&icons, &exe).expect("notepad has an icon");
+        assert_eq!(tool_icon_png(&icons, &exe), Some(first.clone()), "an unchanged exe reads the cache");
+        let later = std::fs::File::options().write(true).open(&exe).unwrap();
+        later.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
+        drop(later);
+        let second = tool_icon_png(&icons, &exe).expect("still has an icon");
+        assert_ne!(first, second, "a changed exe gets a new name");
+        assert!(!first.exists(), "the old copy goes");
     }
 
     #[test]

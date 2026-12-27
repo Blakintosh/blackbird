@@ -72,6 +72,8 @@ pub struct BuildSession {
     gate: Option<Gate>,
     /// Each project's log text in this run, saved with its result.
     texts: HashMap<String, String>,
+    /// Planned with the request, saved only for projects that receive a result.
+    requested_steps: HashMap<String, String>,
     /// Whether the view has been cleared for this run yet.
     view_claimed: bool,
     step: Option<StepRun>,
@@ -100,6 +102,7 @@ impl BuildSession {
             install: None,
             gate: None,
             texts: HashMap::new(),
+            requested_steps: HashMap::new(),
             view_claimed: false,
             step: None,
             tasks: Vec::new(),
@@ -143,7 +146,15 @@ impl BuildSession {
     }
 
     /// Starts a build of `projects` (already planned), then `launch` when the build allows it.
-    pub fn start(&mut self, install: Install, kind: BuildKind, projects: Vec<ProjectPlan>, launch: Option<Command>, cx: &mut Context<Self>) {
+    pub fn start(
+        &mut self,
+        install: Install,
+        kind: BuildKind,
+        projects: Vec<ProjectPlan>,
+        launch: Option<Command>,
+        requested_steps: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
         let data = bb_services::logs::data_dir();
         self.gate = Some(Gate::new(&install.game, &install.tools, &data));
         self.install = Some(install);
@@ -151,6 +162,7 @@ impl BuildSession {
         self.next_run += 1;
         self.view_claimed = false;
         self.texts.clear();
+        self.requested_steps = requested_steps;
         self.started = Some(self.clock.now());
         let at_ms = self.now_ms();
         self.dispatch(BuildEvent::Start { run, kind, projects, launch, at_ms }, cx);
@@ -360,6 +372,7 @@ impl BuildSession {
         let status = bb_settings::BuildStatus::from_text(result.status.stored());
         let prep = result.status == BuildStatus::PublishPrepSucceeded;
         let (errors, warnings) = (i32::try_from(result.errors).unwrap_or(i32::MAX), i32::try_from(result.warnings).unwrap_or(i32::MAX));
+        let requested = self.requested_steps.remove(project);
         let duration = i64::try_from(result.duration_ms).unwrap_or(i64::MAX);
         self.settings.update(cx, |s, cx| {
             s.update_project(project, cx, |p| {
@@ -368,6 +381,7 @@ impl BuildSession {
                 p.last_build_warning_count = warnings;
                 p.last_build_timestamp = Some(stamp.clone());
                 p.last_build_duration_ms = duration;
+                p.last_build_steps = requested;
                 p.last_publish_prep_timestamp = prep.then_some(stamp);
             });
         });

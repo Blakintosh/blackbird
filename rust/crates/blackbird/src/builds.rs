@@ -2,11 +2,13 @@
 //! Build and Run buttons' state. The build itself runs in [`crate::build_session::BuildSession`]; planning reads
 //! disk, so it runs in a background task, and what launching depends on is cached in [`LaunchEnv`].
 
+use std::collections::HashMap;
+
 use crate::guard::GuardedSpawn as _;
+use bb_core::build::batch;
 use bb_core::build::mode::{self, BuildContext, Trigger};
 use bb_core::build::plan::StockAnywayQuestion;
 use bb_core::build::run::BuildKind;
-use bb_core::build::batch;
 use bb_core::launch::{self, RunContext, RunTarget, Selected};
 use bb_core::runmap::RunMapState;
 use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv};
@@ -45,6 +47,10 @@ enum Planned {
     Publish { plans: Vec<bb_core::build::run::ProjectPlan>, moved_xpaks: usize },
     /// Nothing ran; the status line says why.
     Refused(String),
+}
+
+fn step_summary(project: &Project, ps: &bb_settings::ProjectSettings, env: &LaunchEnv) -> String {
+    batch::step_summary(&build_inputs::project_steps(project, ps), &build_inputs::effective_language(env, ps))
 }
 
 impl Workbench {
@@ -169,12 +175,34 @@ impl Workbench {
             .into_iter()
             .map(|p| {
                 let ps = settings.project_or_default(&p.key().to_string());
-                let steps = build_inputs::project_steps(p, &ps);
-                let line = batch::summary_line(&p.name, &steps, &build_inputs::effective_language(&env, &ps));
-                let what = line.strip_prefix(&format!("{} · ", p.name)).unwrap_or(&line).to_string();
-                (p.name.clone(), what)
+                (p.name.clone(), step_summary(p, &ps, &env))
             })
             .collect()
+    }
+
+    pub(crate) fn compare_steps(&self, window: &mut Window, cx: &mut App) {
+        let Some(project) = self.projects.read(cx).active() else { return };
+        let ps = self.settings.read(cx).snapshot.project_or_default(project.key().as_str());
+        let next = step_summary(project, &ps, &self.env());
+        let heading = match ps.last_build_steps.as_ref() {
+            Some(last) if last == &next => "Next build · Same steps",
+            Some(_) => "Next build · Steps changed",
+            None => "Next build",
+        };
+        let previous = ps.last_build_steps.unwrap_or_else(|| "Steps were not recorded for this build.".into());
+        let title = format!("Build steps · {}", project.name);
+        window.defer(cx, move |window, cx| {
+            titanium::overlay::open_dialog(window, cx, move |_, _| {
+                let body = vstack()
+                    .gap(Space::S2)
+                    .child(text(Text::BodyStrong, "Last build · Requested steps"))
+                    .child(text(Text::Body, previous.clone()).fg(Fg::Muted))
+                    .child(divider())
+                    .child(text(Text::BodyStrong, heading))
+                    .child(text(Text::Body, next.clone()));
+                DialogSpec::message(title.clone(), body, "Close")
+            });
+        });
     }
 
     /// What Run can start for the selection, grouped (BB-GAME-08).
@@ -298,6 +326,38 @@ impl Workbench {
         self.plan_and_start(request, false, window, cx);
     }
 
+    /// Use the build planner for previews too, including the overlay path and batch ordering.
+    pub(crate) fn copy_build_commands(&mut self, cx: &mut Context<Self>) {
+        let Some(install) = self.install(cx) else { return };
+        let settings = self.settings.read(cx).snapshot.clone();
+        let projects = self.projects.read(cx);
+        let selected: Vec<Project> = projects.selected_projects().into_iter().cloned().collect();
+        let tree: Vec<String> = projects.projects.iter().map(|p| p.key().to_string()).collect();
+        let env = self.env();
+        let (run_after, _) = Trigger::Button(core_mode(self.mode)).request();
+        let launch = (run_after && selected.len() > 1).then(|| self.current_run_target(cx)).flatten()
+            .map(|t| self.target_command(&install, &t, cx));
+        let preview = cx.guarded_spawn(async move {
+            build_inputs::plan_selection(&install, &env, &settings, &selected, &tree, run_after, launch, false)
+        });
+        cx.spawn(async move |this, cx| {
+            let decision = preview.await;
+            this.update(cx, |b, cx| match decision {
+                BatchDecision::Ask(question) => b.set_status(&question.message, cx),
+                BatchDecision::Ready { plans, launch } => {
+                    let steps = plans.into_iter().flat_map(|p| p.steps).collect();
+                    let plan = bb_core::build::BuildPlan { steps, run: launch };
+                    if plan.is_empty() {
+                        b.set_status(launch::NO_BUILD_COMMANDS, cx);
+                    } else {
+                        cx.write_to_clipboard(ClipboardItem::new_string(plan.commands_text()));
+                        b.set_status(launch::COPIED_BUILD_COMMANDS, cx);
+                    }
+                }
+            }).ok();
+        }).detach();
+    }
+
     /// Plans in the background, then starts the build or asks about linking without Dragon.
     fn plan_and_start(&mut self, request: Request, link_stock_anyway: bool, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx).snapshot.clone();
@@ -307,6 +367,20 @@ impl Workbench {
             .then(|| self.current_run_target(cx))
             .flatten()
             .map(|t| self.target_command(&request.install, &t, cx));
+        // Capture the settings passed to the planner, even if the user edits them while it runs.
+        let summaries = request
+            .selected
+            .iter()
+            .map(|p| {
+                let key = p.key().to_string();
+                let summary = if request.publish {
+                    "Prepare for publish · Link all languages".to_string()
+                } else {
+                    step_summary(p, &settings.project_or_default(&key), &env)
+                };
+                (key, summary)
+            })
+            .collect();
         let planning = {
             let request = request.clone();
             cx.guarded_spawn(async move {
@@ -325,11 +399,15 @@ impl Workbench {
                 let Some(project) = request.selected.first() else { return Planned::Refused(String::new()) };
                 match build_inputs::plan_publish(&request.install, &settings, project, link_stock_anyway) {
                     Err(why) => Planned::Refused(why),
-                    Ok(BatchDecision::Ready { plans, .. }) => match bb_fsops::clean_xpaks(&project.path, &bb_fsops::ShellRecycleBin) {
-                        Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
-                        Ok(None) => Planned::Refused("The XPaks weren't cleaned, so nothing was built.".to_string()),
-                        Err(e) => Planned::Refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
-                    },
+                    Ok(BatchDecision::Ready { plans, .. }) => {
+                        match bb_fsops::clean_xpaks(&project.path, &bb_fsops::ShellRecycleBin) {
+                            Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
+                            Ok(None) => {
+                                Planned::Refused("The XPaks weren't cleaned, so nothing was built.".to_string())
+                            }
+                            Err(e) => Planned::Refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
+                        }
+                    }
                     Ok(ask) => Planned::Decision(ask),
                 }
             })
@@ -339,9 +417,9 @@ impl Workbench {
             let decision = planning.await;
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |this, cx| match decision {
-                    Planned::Decision(BatchDecision::Ready { plans, launch }) => this.start_planned(request, plans, launch, None, cx),
+                    Planned::Decision(BatchDecision::Ready { plans, launch }) => this.start_planned(request, plans, launch, None, summaries, cx),
                     Planned::Decision(BatchDecision::Ask(question)) => this.ask_stock_anyway(question, request, window, cx),
-                    Planned::Publish { plans, moved_xpaks } => this.start_planned(request, plans, None, Some(moved_xpaks), cx),
+                    Planned::Publish { plans, moved_xpaks } => this.start_planned(request, plans, None, Some(moved_xpaks), summaries, cx),
                     Planned::Refused(why) if !why.is_empty() => this.set_status(&why, cx),
                     Planned::Refused(_) => {}
                 })
@@ -357,6 +435,7 @@ impl Workbench {
         plans: Vec<bb_core::build::run::ProjectPlan>,
         launch: Option<Command>,
         moved_xpaks: Option<usize>,
+        summaries: HashMap<String, String>,
         cx: &mut Context<Self>,
     ) {
         if self.session.read(cx).is_running() {
@@ -371,7 +450,7 @@ impl Workbench {
             Some(moved_xpaks) => BuildKind::PreparePublish { moved_xpaks },
             None => BuildKind::Build { ignore_errors: request.ignore_errors },
         };
-        self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, cx));
+        self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, summaries, cx));
     }
 
     fn ask_stock_anyway(&mut self, question: StockAnywayQuestion, request: Request, window: &mut Window, cx: &mut Context<Self>) {

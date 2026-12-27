@@ -1,0 +1,52 @@
+# The title search opens the command palette, without changing the selection.
+click #title-search
+expect role:listitem "New map or mod…"
+key escape
+
+# The primary action follows Run after build in either direction.
+click #step-link
+click #run-after
+expect #run-after | checked
+expect role:button "Build & run"
+click #run-after
+expect role:button "Build"
+click #step-link
+
+# A row checkbox toggles just that project. Filtering never drops a build target.
+expect role:checkbox "zm_fake" | checked
+click role:checkbox "fake_mod"
+expect role:checkbox "fake_mod" | checked
+expect role:checkbox "zm_fake" | checked
+expect role:button "Build 2 projects"
+expect #run-target
+click role:textinput "Filter projects"
+type zm
+expect #show-selection
+click #show-selection
+expect role:treeitem "fake_mod" | selected
+expect role:treeitem "zm_fake" | selected
+expect no #show-selection
+click role:checkbox "fake_mod"
+expect role:button "Build"
+expect role:checkbox "fake_mod" | not checked
+expect role:checkbox "core_mod" | checked
+
+# Clear the last tick, pick it again and verify that clicking a name still selects only that row.
+click role:checkbox "zm_fake"
+expect no #build
+expect role:checkbox "zm_fake" | not checked
+click role:checkbox "zm_fake"
+click role:checkbox "fake_mod"
+click role:treeitem "zm_fake"
+expect role:checkbox "zm_fake" | checked
+expect role:checkbox "fake_mod" | not checked
+expect role:button "Build"
+
+# Output can take over the window. Escape or the project shortcut restores both panes.
+click #expand-output
+expect no role:tree "Projects"
+key escape
+expect role:tree "Projects"
+click #expand-output
+key ctrl-p
+expect role:textinput "Filter projects" | focused

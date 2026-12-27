@@ -46,7 +46,12 @@ fn workshop_details(folder: &Path) -> (String, Vec<Version>) {
 pub(super) fn load_and_open(ops: &mut ProjectOps, window: &mut Window, cx: &mut Context<ProjectOps>) {
     let Some(target) = ops.active(cx) else { return };
     let folder = target.folder.clone();
-    let load = cx.guarded_spawn(async move { workshop_details(&folder) });
+    let Some((_, tools)) = ops.install(cx) else { return };
+    let load = cx.guarded_spawn(async move {
+        let modules = std::env::var_os("LOCALAPPDATA").map(|local|
+            bb_modules::ContributionCatalogue::load(Path::new(&local), &tools)).unwrap_or_default();
+        (workshop_details(&folder), modules)
+    });
     ops.details_load = Some(cx.spawn_in(window, async move |this, cx| {
         let details = load.await;
         this.update_in(cx, |ops, window, cx| {
@@ -73,12 +78,13 @@ pub(crate) struct InfoForm {
     suggestions: Vec<String>,
     status: Option<SharedString>,
     submission: Submission,
+    modules: Vec<(bb_modules::Control, Entity<TextInput>)>,
 }
 
 fn open(
     ops: Entity<ProjectOps>,
     target: Target,
-    (summary, versions): (String, Vec<Version>),
+    ((summary, versions), catalogue): ((String, Vec<Version>), bb_modules::ContributionCatalogue),
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -97,7 +103,7 @@ fn open(
         });
         InfoForm {
             ops,
-            target,
+            target: target.clone(),
             header,
             display,
             category,
@@ -107,6 +113,12 @@ fn open(
             suggestions,
             status: None,
             submission: Submission::Editing,
+            modules: catalogue.controls(bb_services::build_inputs::module_context(target.kind, &ps), false)
+                .into_iter().map(|c| {
+                    let value = c.value.as_str().map(str::to_owned).unwrap_or_else(|| c.value.to_string());
+                    let input = form::input_with("", &value, window, cx);
+                    (c, input)
+                }).collect(),
         }
     });
     let display = form.read(cx).display.clone();
@@ -137,11 +149,31 @@ impl InfoForm {
         let display = form::value(&self.display, cx);
         let category = form::value(&self.category, cx);
         let notes = self.notes.read(cx).value().to_string();
+        let mut edits = bb_settings::ModuleSettings::new();
+        for (c, input) in &self.modules {
+            let raw = input.read(cx).value().to_string();
+            let value = match c.setting.kind {
+                bb_modules::SettingType::Number => {
+                    let Ok(n) = raw.trim().parse::<serde_json::Number>() else {
+                        self.submission = Submission::Failed(format!("Enter a number for {}.", c.setting.label).into());
+                        cx.notify();
+                        return;
+                    };
+                    serde_json::Value::Number(n)
+                }
+                bb_modules::SettingType::Boolean => serde_json::Value::Bool(raw == "true"),
+                _ => serde_json::Value::String(raw),
+            };
+            if value != c.value {
+                edits.entry(c.module.clone()).or_default().insert(c.setting.id.clone(), value);
+            }
+        }
         let target = self.target.clone();
         self.ops.update(cx, |ops, cx| {
             ops.settings.update(cx, |s, cx| {
                 s.update(cx, |s| {
-                    settings_edits::edit_info(s, target.kind, &target.name, &display, &category, Some(&notes))
+                    settings_edits::edit_info(s, target.kind, &target.name, &display, &category, Some(&notes));
+                    settings_edits::save_modules(s, &target.key(), edits);
                 })
             });
             ops.projects.update(cx, |p, cx| p.refresh(cx));
@@ -188,6 +220,7 @@ impl InfoForm {
             .child(names)
             .child(Field::new("Folder", folder))
             .child(Field::new("Workshop", self.workshop()))
+            .children((!self.modules.is_empty()).then(|| Field::new("Modules", self.module_fields(cx))))
             .child(Field::new("Notes", TextArea::new(&self.notes, AreaHeight::Short).locked(busy)));
 
         let (save, restore) = (this.clone(), this.clone());
@@ -210,6 +243,39 @@ impl InfoForm {
                 )
                 .children(self.status.clone().map(|s| text(Text::Body, s).fg(Fg::Muted))),
         )
+    }
+
+    fn module_fields(&self, cx: &App) -> Stack {
+        let mut rows = vstack().gap(Space::S2);
+        let mut last = "";
+        for (c, input) in &self.modules {
+            if last != c.module {
+                rows = rows.child(text(Text::BodyStrong, c.module.clone()));
+                last = &c.module;
+            }
+            let id = SharedString::from(format!("setting-{}-{}", c.module, c.id));
+            let value = input.read(cx).value().to_string();
+            let label = c.setting.label.clone();
+            let input = input.clone();
+            rows = match c.setting.kind {
+                bb_modules::SettingType::Boolean => rows.child(Checkbox::new(id, label, value=="true")
+                    .on_toggle(move |v, window, cx| input.update(cx, |i,cx| i.set_value(v.to_string(), window, cx)))),
+                bb_modules::SettingType::Enum => {
+                    let entries = c.setting.values.iter().map(|choice| {
+                        let (input, next) = (input.clone(), choice.clone());
+                        MenuEntry::item(choice.clone(), move |window, cx| {
+                            input.update(cx, |i,cx| i.set_value(next.clone(), window, cx))
+                        }).checked(*choice == value)
+                    }).collect();
+                    rows.child(Field::new(label, MenuButton::new(id, value, entries).outlined()))
+                }
+                _ => rows.child(Field::new(label, TextField::new(&input))),
+            };
+            if let Some(help) = &c.setting.description {
+                rows = rows.child(text(Text::Caption, help.clone()).fg(Fg::Muted));
+            }
+        }
+        rows
     }
 
     fn workshop(&self) -> Stack {

@@ -27,7 +27,7 @@ fn carry(_: &str, _: &str) -> Option<StockDependency> {
 }
 
 fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
-    PlanInputs { game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, stock_carry, link_stock_anyway: false }
+    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, stock_carry, link_stock_anyway: false }
 }
 
 fn build(language: &str) -> Purpose {
@@ -225,4 +225,22 @@ fn bb_build_14_copy_build_commands_text() {
         plan.commands_text(),
         "# Update GDT Database\r\nC:\\BO3\\gdtdb\\gdtdb.exe /update\r\n\r\n# Link zm_castle_redux\r\nC:\\BO3\\bin\\linker_modtools.exe -language english -modsource zm_castle_redux\r\n\r\n# Run game\r\nC:\\BO3\\BlackOps3.exe +set fs_game zm_castle_redux"
     );
+}
+
+#[test]
+fn module_arguments_and_environment_only_reach_the_right_steps() {
+    let project = map(true, CompileMode::Full, false, LightQuality::High, true);
+    let mut input = inputs(&project, build("english"), DRAGON_ON, &none);
+    let before = lines(&plan(&input));
+    input.modules.overlay_path = Some(r"C:\Cache Dir\overlay.json".into());
+    input.modules.features.insert("luadebug".into(), true);
+    input.modules.compile_env.push(("TEST_COMPILE".into(), "yes".into()));
+    let ready = plan(&input);
+    assert_eq!(lines(&ready)[2], format!(r#"{} -modules "C:\Cache Dir\overlay.json""#, before[2]));
+    assert!(ready.commands_text().contains(&lines(&ready)[2]));
+    assert!(ready.commands_text().contains("BO3_LUA_DEBUG="));
+    assert!(ready.commands_text().contains("TEST_COMPILE="));
+    assert_eq!(ready.steps[1].env, input.modules.compile_env);
+    assert!(ready.steps[2].env.contains(&("BO3_LUA_DEBUG".into(), "1".into())));
+    assert!(!ready.steps[2].link().unwrap().fallback.as_ref().unwrap().command.args.contains(&"-modules".into()));
 }

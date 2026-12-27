@@ -7,15 +7,18 @@ expect named role:textinput
 
 click role:textinput "Filter projects"
 key tab
-expect role:button "Filter projects" | focused
-key tab
-expect role:button "Project actions" | focused
-key tab
 expect role:tree "Projects" | focused
 key tab
-expect role:checkbox "core_mod" | focused
+expect role:checkbox "zm_fake" | focused
 key tab
-expect role:button "Custom" | focused
+expect role:checkbox "fake_mod" | focused
+key space
+expect role:checkbox "fake_mod" | checked
+expect role:button "Build 2 projects"
+key space
+expect role:checkbox "fake_mod" | not checked
+key tab
+expect role:checkbox "core_mod" | focused
 key tab
 expect role:checkbox "Compile" | focused
 key tab
@@ -31,7 +34,7 @@ expect role:checkbox "Link" | focused
 key space
 expect role:checkbox "Link" | checked
 key tab
-expect role:button "Dev · Offline" | focused
+expect role:checkbox "Run after build" | focused
 key tab
 expect role:button "Run" | focused
 key tab
@@ -41,7 +44,7 @@ expect role:button "Run" | focused
 
 # Arrows choose within a radio group.
 click role:textinput "Filter projects"
-key tab tab tab tab tab tab tab
+key tab tab tab tab tab tab
 expect role:radiogroup "Compile mode" | focused
 expect role:radiobutton "Full" | selected
 key left

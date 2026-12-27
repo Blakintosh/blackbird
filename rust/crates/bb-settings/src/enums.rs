@@ -180,6 +180,8 @@ string_enum! {
         Graphite = "Graphite",
         Slate = "Slate",
         Midnight = "Midnight",
+        Treyarch = "Treyarch",
+        TreyarchLight = "TreyarchLight",
         Light = "Light",
     }
 }
@@ -189,7 +191,7 @@ impl Theme {
     #[must_use]
     pub fn effective(&self) -> Self {
         match self {
-            Self::Other(text) => [Self::System, Self::Graphite, Self::Slate, Self::Midnight, Self::Light]
+            Self::Other(text) => [Self::System, Self::Graphite, Self::Slate, Self::Midnight, Self::Treyarch, Self::TreyarchLight, Self::Light]
                 .into_iter()
                 .find(|known| known.as_str().eq_ignore_ascii_case(text.trim()))
                 .unwrap_or(Self::System),
@@ -230,6 +232,9 @@ mod theme_tests {
         assert_eq!(Theme::from_text("Midnight"), Theme::Midnight);
         assert_eq!(Theme::Midnight.as_str(), "Midnight");
         assert_eq!(Theme::from_text("midnight").effective(), Theme::Midnight);
+        assert_eq!(Theme::from_text("treyarchlight").effective(), Theme::TreyarchLight);
+        assert_eq!(Theme::from_text("Treyarch"), Theme::Treyarch);
+        assert_eq!(Theme::from_text("treyarch").effective(), Theme::Treyarch);
         assert_eq!(Theme::from_text("Graphite").effective(), Theme::Graphite);
         assert_eq!(Theme::from_text("Neon").effective(), Theme::System);
     }

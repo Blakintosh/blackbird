@@ -27,8 +27,9 @@ pub struct Install {
 
 /// What launching depends on, read from disk once and cached by the app (refreshed when the install, the
 /// selection or settings change).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaunchEnv {
+    pub modules: bb_modules::ContributionCatalogue,
     /// `<game>\BlackOps3.exe` exists.
     pub offline_exe: bool,
     /// The Steam on this machine, if any.
@@ -55,6 +56,7 @@ impl LaunchEnv {
     pub fn probe(install: &Install, mods: &[(String, String)]) -> Self {
         let probe = FsProbe::new();
         LaunchEnv {
+            modules: module_catalogue(install),
             offline_exe: Path::new(&install.game).join(launch::GAME_EXE).is_file(),
             steam_exe: bo3::steam::SteamLocations::from_system().executable(&probe).map(|p| p.to_string_lossy().into_owned()),
             game_language: bo3::language::detect_game_language(&install.game, &probe).as_str().to_string(),
@@ -171,7 +173,13 @@ pub fn launch_command(install: &Install, env: &LaunchEnv, ps: &ProjectSettings, 
         Catalogue::manual()
     };
     let args = launch::run_args(&dvars::build_command_args(&catalogue, &saved), target, &ps.run_options);
-    launch::game_command(&env.via(install, ps.launch_online), args)
+    let mut command = launch::game_command(&env.via(install, ps.launch_online), args);
+    let kind = match target {
+        RunTarget::ModOnRunMap { .. } => ProjectKind::Mod,
+        _ => ProjectKind::Map,
+    };
+    command.env = env.modules.resolve(module_context(kind, ps)).run_env;
+    command
 }
 
 /// The Dragon to link with, when it exists.
@@ -192,13 +200,59 @@ pub fn stock_carry(folder: &str, zone: &str) -> Option<bb_core::build::dragon::S
     dragon::stock_dependency(&marker, text.as_deref())
 }
 
+pub fn module_catalogue(install: &Install) -> bb_modules::ContributionCatalogue {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return Default::default() };
+    let mut catalogue = bb_modules::ContributionCatalogue::load(Path::new(&local), Path::new(&install.tools));
+    if let Some(exe) = dragon_exe(install)
+        && let Some(info) = crate::dragon_probe::probe_dragon(&exe, &dragon::install_environment(&install.game, &install.tools)).info {
+        catalogue.add_dragon(&info);
+    }
+    catalogue
+}
+
+pub fn module_context(kind: ProjectKind, ps: &ProjectSettings) -> bb_modules::Context<'_> {
+    bb_modules::Context {
+        kind: match kind { ProjectKind::Map => bb_modules::ProjectKind::Map, ProjectKind::Mod => bb_modules::ProjectKind::Mod },
+        ship: launch_config(ps) == LaunchConfig::Ship,
+        settings: &ps.module_settings,
+    }
+}
+
+// Content-addressed so concurrent builds never overwrite different settings and previews reproduce the path.
+fn cache_overlay(json: &str) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    let dir = std::env::temp_dir().join("Blackbird/modules");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{:x}.json", Sha256::digest(json.as_bytes())));
+    if std::fs::read(&path).ok().as_deref() != Some(json.as_bytes()) {
+        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+        file.write_all(json.as_bytes())?;
+        file.persist(&path)?;
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Plans one project's build, reading its stock-carry markers.
 pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose: Purpose, link_stock_anyway: bool) -> PlanDecision {
     let ps = settings.project_or_default(&project.key().to_string());
     let steps = project_steps(project, &ps);
     let exe = dragon_exe(install);
     let stock_carry = |folder: &str, zone: &str| stock_carry(folder, zone);
+    let mut context = module_context(project.kind, &ps);
+    context.ship |= matches!(purpose, Purpose::PreparePublish);
+    let mut catalogue = module_catalogue(install);
+    if !settings.use_dragon { catalogue.capabilities.clear(); }
+    let mut modules = catalogue.resolve(context);
+    let mut failure = None;
+    if settings.use_dragon && exe.is_some() && let Some(json) = modules.overlay() {
+        match cache_overlay(&json) {
+            Ok(path) => modules.overlay_path = Some(path),
+            Err(e) => failure = Some(format!("Cannot write Dragon module overlay: {e}")),
+        }
+    }
     let inputs = PlanInputs {
+        modules,
         game_path: &install.game,
         tools_path: &install.tools,
         project: &steps,
@@ -208,7 +262,15 @@ pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose
         stock_carry: &stock_carry,
         link_stock_anyway,
     };
-    plan::decide(&inputs)
+    let mut decision = plan::decide(&inputs);
+    if let (Some(error), PlanDecision::Ready(plan)) = (failure, &mut decision) {
+        for step in &mut plan.steps {
+            if step.reports_progress() && let bb_core::build::command::StepKind::Link(link) = &mut step.kind {
+                link.blocked = Some(error.clone());
+            }
+        }
+    }
+    decision
 }
 
 /// What Build does with a selection: run these plans (then `launch`), or first ask about linking without Dragon.
@@ -271,6 +333,16 @@ pub fn plan_publish(install: &Install, settings: &Settings, project: &Project, l
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_cache_is_deterministic_and_isolated() {
+        let first = r#"{"modules":{"sample":{"enabled":false,"options":{}}}}"#;
+        let other = first.replace("false", "true");
+        let path = cache_overlay(first).unwrap();
+        assert_eq!(cache_overlay(first).unwrap(), path);
+        assert_ne!(cache_overlay(&other).unwrap(), path);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), first);
+    }
 
     #[test]
     fn bb_drag_02_no_marker_is_no_carry() {

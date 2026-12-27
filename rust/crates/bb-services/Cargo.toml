@@ -7,9 +7,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+tempfile = "3"
+bb-modules = { path = "../bb-modules" }
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-settings = { path = "../bb-settings" }
+bb-export2rust = { path = "../bb-export2rust" }
 winx.workspace = true
 anyhow.workspace = true
 serde.workspace = true
@@ -22,8 +25,6 @@ png = "0.17"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

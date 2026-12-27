@@ -12,7 +12,6 @@ use crate::updates::{APP_VERSION, Updates, UpdatesEvent};
 use crate::workbench::Workbench;
 
 pub const GSCODE_LIBRARY_URL: &str = "https://gscode.net/library";
-pub const BO3_SOURCE_EXPLORER_URL: &str = "https://bo3explorer.zeroy.com/";
 
 /// Creates the tools and updates entities and everything that listens to them.
 pub(crate) fn create(
@@ -41,7 +40,7 @@ pub(crate) fn create(
             // Install now swapped the files: close, and the new version starts from the exit.
             UpdatesEvent::Restart => cx.quit(),
             // Dragon may have arrived or changed: look again.
-            UpdatesEvent::ComponentsInstalled => this.tools.update(cx, |t, cx| t.recheck(false, cx)),
+            UpdatesEvent::ComponentsInstalled => this.tools.update(cx, |t, cx| t.recheck(cx)),
         }),
         cx.observe(projects, |this, _, cx| this.sync_install(cx)),
         // Component installs wait while a build, a Prepare for publish or an upload runs (BB-COMP-10).

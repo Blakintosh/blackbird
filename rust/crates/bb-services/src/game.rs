@@ -81,7 +81,7 @@ pub fn steam_wait() -> Duration {
 
 fn process(command: &Command) -> Process {
     let mut process = Process::new(&command.exe);
-    process.args(&command.args).env(MANAGED_UPDATES_VARIABLE, MANAGED_UPDATES_HOST);
+    process.args(&command.args).envs(command.env.iter().cloned()).env(MANAGED_UPDATES_VARIABLE, MANAGED_UPDATES_HOST);
     let dir = command.working_dir();
     if !dir.is_empty() {
         process.current_dir(dir);

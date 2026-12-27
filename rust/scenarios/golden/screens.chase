@@ -3,7 +3,7 @@
 # tooltip depends on timing.
 
 # A built map, so the log has output.
-click role:treeitem "map:zm_fake"
+click role:treeitem "zm_fake"
 click role:checkbox "Link"
 key ctrl-b
 timeout 20000
@@ -12,8 +12,8 @@ timeout 3000
 hover role:status
 shot 01-main-map
 
-click role:treeitem "mod:fake_mod"
-expect role:treeitem "mod:fake_mod" | selected
+click role:treeitem "fake_mod"
+expect role:treeitem "fake_mod" | selected
 hover role:status
 shot 02-main-mod
 
@@ -29,7 +29,7 @@ shot 04-run-target-menu
 key escape
 expect no "zm_fake with fake_mod"
 
-click role:treeitem "map:zm_fake"
+click role:treeitem "zm_fake"
 click #build-mode
 expect "Build & run (ignore errors)"
 wait 300
@@ -123,7 +123,7 @@ wait 400
 shot 18-first-run
 key escape
 
-click role:treeitem "mod:fake_mod"
+click role:treeitem "fake_mod"
 click #run-map
 expect "Der Eisendrache"
 hover role:status

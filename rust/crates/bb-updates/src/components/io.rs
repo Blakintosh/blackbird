@@ -113,7 +113,7 @@ pub struct ComponentIo {
     /// Where bundles are downloaded: `%TEMP%\gscode-updates`.
     pub download_folder: PathBuf,
     pub log_file: Option<PathBuf>,
-    /// `GSCODE_UPDATE_FEED`.
+    /// `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`).
     pub feed_override: Option<String>,
     /// `BLACKBIRD_DRAGON`.
     pub dragon_override: Option<String>,

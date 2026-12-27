@@ -70,6 +70,7 @@ pub struct Workbench {
     pub(crate) log: Entity<LogModel>,
     pub(crate) session: Entity<BuildSession>,
     tree_scroll: UniformListScrollHandle,
+    pub(crate) output_expanded: bool,
     pub(crate) filter_input: Entity<TextInput>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
@@ -90,7 +91,8 @@ pub struct Workbench {
     /// First Run opens by itself once, when the first scan finds no install.
     pub(crate) first_run_offered: bool,
     _subscriptions: Vec<Subscription>,
-    debounce: Option<Task<()>>,
+    filter_delay: Option<Task<()>>,
+    find_delay: Option<Task<()>>,
     /// Export log…'s picker and write (BB-LOG-07).
     pub(crate) log_task: Option<Task<()>>,
 }
@@ -98,6 +100,7 @@ pub struct Workbench {
 impl Workbench {
     pub fn new(settings: SettingsModel, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = cx.new(|_| settings);
+        crate::appearance::share(settings.clone(), cx);
         let projects = cx.new(|cx| Projects::new(settings.clone(), cx));
         let ops = cx.new(|cx| ProjectOps::new(settings.clone(), projects.clone(), cx));
         crate::project_ops::attach_row_menu(&projects, &ops, cx);
@@ -129,30 +132,8 @@ impl Workbench {
             cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
                 ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
             }),
-            cx.subscribe(&filter_input, |this, input, event: &TextInputEvent, cx| {
-                // Enter opens the best match (BB-PROJ-07), filtering for what's typed now, not the last pause.
-                if matches!(event, TextInputEvent::PressEnter { .. }) {
-                    let value = input.read(cx).value().to_string();
-                    this.debounce = None;
-                    this.projects.update(cx, |p, cx| {
-                        p.set_filter(value.clone(), cx);
-                        if let Some(key) = p.best_match(&value, cx) {
-                            p.select_key(&key, cx);
-                        }
-                    });
-                }
-                if matches!(event, TextInputEvent::Change) {
-                    let value = input.read(cx).value().to_string();
-                    this.debounced(cx, move |this, cx| this.projects.update(cx, |p, cx| p.set_filter(value, cx)));
-                }
-            }),
-            cx.subscribe(&find_input, |this, input, event: &TextInputEvent, cx| {
-                if matches!(event, TextInputEvent::Change) {
-                    let value = input.read(cx).value().to_string();
-                    this.debounced(cx, move |this, cx| this.log.update(cx, |l, cx| l.set_query(value, cx)));
-                }
-            }),
         ];
+        subscriptions.extend(Self::search_subscriptions(&filter_input, &find_input, cx));
         subscriptions.extend(chrome_subscriptions.into_iter().chain([Self::save_placement(window, cx)]));
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
@@ -170,6 +151,7 @@ impl Workbench {
             log,
             session,
             tree_scroll: UniformListScrollHandle::new(),
+            output_expanded: false,
             filter_input,
             find_input,
             mode: BuildMode::default(),
@@ -183,7 +165,8 @@ impl Workbench {
             launch: Default::default(),
             first_run_offered: false,
             _subscriptions: subscriptions,
-            debounce: None,
+            filter_delay: None,
+            find_delay: None,
             log_task: None,
         };
         this.sync_install(cx);
@@ -193,28 +176,68 @@ impl Workbench {
         // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
         this._subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                this.tools.update(cx, |t, cx| t.recheck(false, cx));
+                this.tools.update(cx, |t, cx| t.recheck(cx));
                 this.refresh_launch_env(cx);
+                // A second start with `--install-module` brings this window forward with its ZIP.
+                this.show_handoff(window, cx);
             }
         }));
         // A damaged or locked settings file says so once, over the window (BB-SET-05).
         if let Some(message) = this.settings.read(cx).load_message.clone() {
-            window.defer(cx, move |window, cx| titanium::overlay::message(window, cx, "Settings couldn't be loaded", message));
+            window.defer(cx, move |window, cx| {
+                titanium::overlay::message(window, cx, "Settings couldn't be loaded", message)
+            });
         }
         this
     }
 
+    fn search_subscriptions(
+        filter_input: &Entity<TextInput>,
+        find_input: &Entity<TextInput>,
+        cx: &mut Context<Self>,
+    ) -> [Subscription; 2] {
+        [
+            cx.subscribe(filter_input, |this, input, event: &TextInputEvent, cx| {
+                // Enter opens the best match (BB-PROJ-07), filtering for what's typed now, not the last pause.
+                if matches!(event, TextInputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value().to_string();
+                    this.filter_delay = None;
+                    this.projects.update(cx, |p, cx| {
+                        p.set_filter(value.clone(), cx);
+                        if let Some(key) = p.best_match(&value, cx) {
+                            p.select_key(&key, cx);
+                        }
+                    });
+                }
+                if matches!(event, TextInputEvent::Change) {
+                    let value = input.read(cx).value().to_string();
+                    this.filter_delay = Some(Self::debounced(cx, move |this, cx| {
+                        this.projects.update(cx, |m, cx| m.set_filter(value, cx))
+                    }));
+                }
+            }),
+            cx.subscribe(find_input, |this, input, event: &TextInputEvent, cx| {
+                if matches!(event, TextInputEvent::Change) {
+                    let value = input.read(cx).value().to_string();
+                    this.find_delay =
+                        Some(Self::debounced(cx, move |this, cx| this.log.update(cx, |m, cx| m.set_query(value, cx))));
+                }
+            }),
+        ]
+    }
+
     /// Typing drives work through a 150 ms debounce (blackbird-craft); replacing the task cancels the last one.
-    fn debounced(&mut self, cx: &mut Context<Self>, apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static) {
-        self.debounce = Some(cx.spawn(async move |this, cx| {
+    fn debounced(cx: &mut Context<Self>, apply: impl FnOnce(&mut Self, &mut Context<Self>) + 'static) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
             this.update(cx, |this, cx| apply(this, cx)).ok();
-        }));
+        })
     }
 
     fn selection_changed(&mut self, reveal: bool, cx: &mut Context<Self>) {
         // Each selection has its own saved run target (BB-GAME-08).
         self.run_target = None;
+        self.output_expanded = false;
         let key = self.projects.read(cx).active().map(|p| p.key().to_string());
         self.status = None;
         if let Some(key) = &key {
@@ -308,23 +331,7 @@ impl Render for Workbench {
                 }
             });
         }
-        let install = self.projects.read(cx).install.clone();
-        let body = match install {
-            InstallState::Searching | InstallState::NotFound => {
-                Card::new().grow().child(crate::empty_states::install(&install, cx.entity())).into_any_element()
-            }
-            InstallState::Ready { .. } => {
-                let top = hstack().gap(Space::S2).fill().child(self.render_tree(cx)).child(self.render_steps(cx));
-                let bench = cx.entity();
-                let empty = crate::empty_states::projects(self.projects.read(cx), bench)
-                    .map(|empty| Card::new().grow().child(empty).into_any_element());
-                let bottom = match empty {
-                    Some(empty) => empty,
-                    None => self.render_log(cx).into_any_element(),
-                };
-                VerticalSplit::new("main-split", top, bottom, 330.).into_any_element()
-            }
-        };
+        let body = self.render_panes(window, cx);
         let (file_menu, tools_menu) = {
             let bench = cx.entity();
             let theme = self.settings.read(cx).snapshot.theme.clone();
@@ -334,8 +341,8 @@ impl Render for Workbench {
             .fill()
             .child(crate::chrome::title_bar(self, file_menu, tools_menu, cx))
             .child(crate::chrome::toolbar(self, cx))
-            .child(vstack().grow().pad_x(Space::S2).pad_y(Space::S0).child(body))
-            .child(crate::chrome::status_bar(&self.log, &self.session, self.status.clone(), cx));
+            .child(vstack().grow().pad_x(Space::S1_5).child(body))
+            .child(crate::chrome::status_bar(self, cx));
         let this = cx.entity();
         let run = move |command: Command| {
             let this = this.clone();
@@ -454,40 +461,110 @@ impl Workbench {
         move |_, window, cx| menu_bar.update(cx, |m, cx| m.open(index, window, cx))
     }
 
-    fn render_tree(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_panes(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let viewport = window.viewport_size();
+        let install = self.projects.read(cx).install.clone();
+        match install {
+            InstallState::Searching | InstallState::NotFound => {
+                Card::new().grow().child(crate::empty_states::install(&install, cx.entity())).into_any_element()
+            }
+            InstallState::Ready { .. } => {
+                let bench = cx.entity();
+                let empty = crate::empty_states::projects(self.projects.read(cx), bench)
+                    .map(|empty| Card::new().grow().child(empty).into_any_element());
+                if empty.is_some() {
+                    self.output_expanded = false;
+                }
+                let bottom = match empty {
+                    Some(empty) => empty,
+                    None => self.render_log(cx).into_any_element(),
+                };
+                if self.output_expanded {
+                    bottom
+                } else {
+                    let top = hstack()
+                        .gap(Space::S1_5)
+                        .fill()
+                        .child(self.render_tree(f32::from(viewport.width), cx))
+                        .child(self.render_steps(f32::from(viewport.height) < 580., cx));
+                    VerticalSplit::new("main-split", top, vstack().fill().pad_y(Space::S1).child(bottom), 300.)
+                        .weights(58., 42.)
+                        .range(192., 1400.)
+                        .into_any_element()
+                }
+            }
+        }
+    }
+
+    fn render_tree(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let projects = self.projects.clone();
+        // Keep room for map names when docked beside Radiant. Time is the last cell.
+        let mut columns = vec![("Workshop".into(), 106.), ("Last build".into(), 115.)];
+        if width >= 960. {
+            columns.push(("Time".into(), 68.));
+        }
+        let state = projects.read(cx);
+        let hidden = state.hidden_selected;
+        let reveal = (hidden > 0).then(|| {
+            let this = cx.entity();
+            FilterChip::new("show-selection", format!("Show hidden selection ({hidden})"), Intent::Caution)
+                .active(true)
+                .on_toggle(move |window, cx| {
+                    this.update(cx, |b, cx| {
+                        b.filter_delay = None;
+                        b.filter_input.update(cx, |input, cx| input.set_value("", window, cx));
+                        b.projects.update(cx, |p, cx| p.show_selection(cx));
+                        let projects = b.projects.read(cx);
+                        if let Some(row) = projects.selected.first().and_then(|k| projects.row_of(k)) {
+                            b.tree_scroll.scroll_to_item(row, ScrollStrategy::Center);
+                        }
+                    })
+                })
+        });
         Card::new()
             .grow()
             .child(
                 hstack()
                     .gap(Space::S1_5)
                     .pad(Space::S2)
-                    .child(vstack().grow().child(SearchField::new(&self.filter_input).shortcut("Ctrl P").clear_on_escape()))
+                    .align(Align::Center)
                     .child(
-                        MenuButton::new("filter", "Filter projects", crate::project_ops::filter_entries(&self.projects, cx))
-                            .icon(Icon::Filter),
+                        vstack()
+                            .grow()
+                            .child(SearchField::new(&self.filter_input).shortcut("Ctrl P").clear_on_escape()),
                     )
-                    .children(self.project_actions_button(cx)),
+                    .child(
+                        MenuButton::new(
+                            "filter",
+                            "Filter projects",
+                            crate::project_ops::filter_entries(&self.projects, cx),
+                        )
+                        .icon(Icon::Filter),
+                    ),
             )
-            .child(vstack().children(self.project_filter_chip(cx)).children(self.picker_empty_text(cx)))
-            // Why the selection can't change while a build runs (BB-BATCH-09).
-            .child(vstack().children(self.projects.read(cx).locked.clone().map(|reason| {
-                hstack().pad_x(Space::S3).pad_y(Space::S1).child(text(Text::Caption, reason).fg(Fg::Subtle))
-            })))
+            .child(
+                hstack()
+                    .align(Align::Center)
+                    .gap(Space::S2)
+                    .pad_x(Space::S2)
+                    .children(self.project_filter_chip(cx))
+                    .children(reveal),
+            )
+            .children(self.picker_empty_text(cx))
             .child(
                 TreeTable::new(
                     "projects",
                     "Projects",
                     &self.projects,
                     &self.tree_scroll,
-                    Columns { first: "Project".into(), rest: vec![("Workshop".into(), 130.), ("Last build".into(), 150.)] },
+                    Columns { first: "Name".into(), rest: columns },
                 )
                 .on_event(move |event, _, cx| projects.update(cx, |p, cx| p.handle(event, cx))),
             )
             .into_any_element()
     }
 
-    fn render_steps(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_steps(&mut self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.projects.read(cx).selected.len();
         if selected > 1 {
             let build = self.build_button(cx);
@@ -496,7 +573,8 @@ impl Workbench {
             let current = self.current_run_target(cx);
             let summaries = self.batch_summaries(cx);
             let mode = self.mode;
-            return crate::steps::batch_column(cx.entity(), selected, summaries, mode, build, run, targets, current).into_any_element();
+            return crate::steps::batch_column(cx.entity(), selected, summaries, mode, build, run, targets, current)
+                .into_any_element();
         }
         let Some((key, kind, steps)) = self.active_steps(cx) else {
             return Card::new().width(Width::StepsColumn).into_any_element();
@@ -506,7 +584,22 @@ impl Workbench {
         let build = self.build_button(cx);
         let run = self.run_button(cx);
         let run_map = self.mod_run_map(cx);
-        crate::steps::column(cx.entity(), key, kind, steps, mode, menus, build, run, run_map).into_any_element()
+        let (linker, entries) = crate::menus::toolchain(self, &cx.entity(), cx);
+        let target = self.projects.read(cx).active().map(|p| crate::steps::Target {
+            actions: self.project_actions_button(cx).map(|b| b.size(ControlSize::Compact)),
+            compact,
+            linker: MenuButton::new("linker", linker, entries).size(ControlSize::Compact),
+            name: p.name.clone(),
+            link_scope: self.projects.read(cx).link_scope(p, cx),
+        });
+        let Some(target) = target else { return Card::new().width(Width::StepsColumn).into_any_element() };
+        let ps = self.settings.read(cx).snapshot.project_or_default(&key);
+        let controls = self.launch_env.as_ref().map(|env| {
+            let mut modules = env.modules.clone();
+            if !self.settings.read(cx).snapshot.use_dragon { modules.capabilities.clear(); }
+            modules.controls(bb_services::build_inputs::module_context(kind, &ps), true)
+        }).unwrap_or_default();
+        crate::steps::column(cx.entity(), key, kind, target, steps, mode, menus, build, run, run_map, controls).into_any_element()
     }
 
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -524,8 +617,24 @@ impl Workbench {
                 hstack()
                     .gap(Space::S1_5)
                     .pad_x(Space::S3)
-                    .pad_y(Space::S2)
+                    .pad_y(Space::S1_5)
                     .align(Align::Center)
+                    .child(Glyph::new(Icon::Command, None, "Output"))
+                    .child(text(Text::BodyStrong, "Output"))
+                    .children(
+                        self.projects
+                            .read(cx)
+                            .active()
+                            .and_then(|p| self.settings.read(cx).snapshot.project(p.key().as_str()))
+                            .filter(|ps| ps.last_build_status.is_some() && !self.session.read(cx).is_running())
+                            .map(|_| {
+                                let this = cx.entity();
+                                IconButton::new("compare-steps", Icon::History, "Compare build steps")
+                                    .size(ControlSize::Compact)
+                                    .on_click(move |_, window, cx| this.update(cx, |b, cx| b.compare_steps(window, cx)))
+                            }),
+                    )
+                    .child(divider_vertical())
                     .child(
                         FilterChip::new("errors", summary.errors, Intent::Danger)
                             .active(severity == Severity::Errors)
@@ -540,16 +649,42 @@ impl Workbench {
                     )
                     .children(summary.matches.map(|m| text(Text::Caption, m).fg(Fg::Subtle)))
                     .child(spacer())
+                    .children((self.output_expanded && self.session.read(cx).is_running()).then(|| {
+                        let session = self.session.clone();
+                        Button::new("cancel-output", "Cancel")
+                            .icon(Icon::Close)
+                            .size(ControlSize::Compact)
+                            .on_click(move |_, _, cx| session.update(cx, |s, cx| s.cancel(cx)))
+                    }))
                     .child(SearchField::new(&self.find_input).shortcut("Ctrl F").width(Width::FieldMedium))
                     .child({
                         let this = cx.entity();
-                        Button::new("save-log", "Save log…")
-                            .kind(ButtonKind::Ghost)
+                        let copy = IconButton::new("copy-log", Icon::Copy, "Copy log")
                             .size(ControlSize::Compact)
-                            .on_click(move |_, window, cx| this.update(cx, |b, cx| b.run_command(Command::ExportLog, window, cx)))
+                            .on_click(move |_, window, cx| {
+                                this.update(cx, |b, cx| b.run_command(Command::CopyLog, window, cx))
+                            });
+                        if log.store.is_empty() { copy.disabled("The output is empty.") } else { copy }
+                    })
+                    .child({
+                        let this = cx.entity();
+                        let (icon, label) = if self.output_expanded {
+                            (Icon::Restore, "Restore panes")
+                        } else {
+                            (Icon::Maximize, "Expand output")
+                        };
+                        IconButton::new("expand-output", icon, label).size(ControlSize::Compact).on_click(
+                            move |_, _, cx| {
+                                this.update(cx, |b, cx| {
+                                    b.output_expanded = !b.output_expanded;
+                                    cx.notify();
+                                })
+                            },
+                        )
                     })
                     .child(self.log_menu(cx.entity(), cx)),
             )
-            .child(LogView::new("log", &self.log, &self.log.read(cx).scroll))
+            .child(divider())
+            .child(panel(Surface::Sunken).grow().child(LogView::new("log", &self.log, &self.log.read(cx).scroll)))
     }
 }

@@ -73,22 +73,26 @@ impl Workbench {
                 view.update(cx, |v, cx| v.analyze(project, name, game, tools, cx));
                 return;
             }
-            let opened = titanium::overlay::open_tool_window("Project analysis", (880., 560.), (640., 420.), cx, |window, cx| {
+            // GPUI opens the window asynchronously: it is registered and starts its analysis once it is open.
+            let opening = titanium::overlay::open_tool_window("Project analysis", (880., 560.), (640., 420.), cx, |window, cx| {
                 cx.new(|cx| AnalysisWindow::new(window, cx))
             });
-            match opened {
-                Ok((window, view)) => {
-                    registry(cx).analysis = Some((window, view.downgrade()));
-                    view.update(cx, |v, cx| v.analyze(project, name, game, tools, cx));
-                }
-                Err(error) => report_open_failure(&bench, "Project analysis", &error, cx),
-            }
+            cx.spawn(async move |cx| {
+                let opened = opening.await;
+                cx.update(move |cx| match opened {
+                    Ok((window, view)) => {
+                        registry(cx).analysis = Some((window, view.downgrade()));
+                        view.update(cx, |v, cx| v.analyze(project, name, game, tools, cx));
+                    }
+                    Err(error) => report_open_failure(&bench, "Project analysis", &error, cx),
+                });
+            })
+            .detach();
         });
     }
 
     /// Export2Rust… (BB-OPS-08).
     pub(crate) fn open_export2rust(&mut self, cx: &mut Context<Self>) {
-        let (_, tools) = self.install_paths(cx);
         let bench = cx.entity().downgrade();
         cx.defer(move |cx| {
             bind_once(cx);
@@ -97,13 +101,17 @@ impl Workbench {
             {
                 return;
             }
-            let opened = titanium::overlay::open_tool_window("Export2Rust", (940., 620.), (720., 480.), cx, |window, cx| {
-                cx.new(|cx| Export2RustWindow::new(tools, window, cx))
+            let opening = titanium::overlay::open_tool_window("Export2Rust", (940., 620.), (720., 480.), cx, |window, cx| {
+                cx.new(|cx| Export2RustWindow::new(window, cx))
             });
-            match opened {
-                Ok((window, _)) => registry(cx).export2rust = Some(window),
-                Err(error) => report_open_failure(&bench, "Export2Rust", &error, cx),
-            }
+            cx.spawn(async move |cx| {
+                let opened = opening.await;
+                cx.update(move |cx| match opened {
+                    Ok((window, _)) => registry(cx).export2rust = Some(window),
+                    Err(error) => report_open_failure(&bench, "Export2Rust", &error, cx),
+                });
+            })
+            .detach();
         });
     }
 }

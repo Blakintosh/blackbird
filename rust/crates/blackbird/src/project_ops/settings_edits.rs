@@ -106,9 +106,18 @@ pub fn duplicated(
     ps.last_build_warning_count = 0;
     ps.last_build_timestamp = None;
     ps.last_build_duration_ms = 0;
+    ps.last_build_steps = None;
     ps.last_publish_prep_timestamp = None;
     ps.extra = Default::default();
     settings.projects.insert(ProjectKey::new(kind, new_name).as_str().to_string(), ps);
+}
+
+/// Only commit changed controls, preserving unrecognised keys and implicit defaults.
+pub(super) fn save_modules(settings: &mut Settings, key: &str, edits: bb_settings::ModuleSettings) {
+    let ps = settings.projects.entry(key.to_string()).or_default();
+    for (id, values) in edits {
+        ps.module_settings.entry(id).or_default().extend(values);
+    }
 }
 
 /// Project info's Save. `notes: None` leaves them as they are.

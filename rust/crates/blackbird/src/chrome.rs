@@ -2,9 +2,8 @@
 
 use titanium::prelude::*;
 
-use crate::build_session::{BuildSession, GameState};
+use crate::build_session::GameState;
 use crate::commands::Command;
-use crate::log_model::LogModel;
 use crate::workbench::Workbench;
 
 /// A handler that runs `command` on the workbench.
@@ -41,7 +40,12 @@ fn help_menu(bench: &Workbench, this: &Entity<Workbench>, cx: &App) -> Vec<MenuE
 }
 
 /// The title bar: File and Tools come from `menus`, Edit and Help are built here.
-pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>, cx: &mut Context<Workbench>) -> impl IntoElement {
+pub fn title_bar(
+    bench: &Workbench,
+    file: Vec<MenuEntry>,
+    tools: Vec<MenuEntry>,
+    cx: &mut Context<Workbench>,
+) -> impl IntoElement {
     let this = cx.entity();
     let doctor = bench.tools.read(cx).tool_issues().map(|message| {
         UpdateChip::new("setup-doctor-chip", "Setup Doctor")
@@ -57,9 +61,19 @@ pub fn title_bar(bench: &Workbench, file: Vec<MenuEntry>, tools: Vec<MenuEntry>,
         .menu("Help", help_menu(bench, &this, cx));
     let bar = TitleBar::new()
         .left(menus)
-        .right(hstack().gap(Space::S1).children(crate::updates_view::app_chip(&bench.updates, cx)).children(
-            crate::updates_view::component_chip(&bench.updates, cx),
-        ).children(doctor));
+        .center(
+            SearchTrigger::new("title-search", "Search commands…")
+                .shortcut("Ctrl K")
+                .width(Width::Aside)
+                .on_click(run(&this, Command::Palette)),
+        )
+        .right(
+            hstack()
+                .gap(Space::S1)
+                .children(crate::updates_view::app_chip(&bench.updates, cx))
+                .children(crate::updates_view::component_chip(&bench.updates, cx))
+                .children(doctor),
+        );
     let pinned = bench.tools.clone();
     DropOverlay::new("pin-drop", "Drop to pin this program to the title bar", bar)
         .accept(|path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
@@ -82,28 +96,52 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
     };
     let t = bench.tools.read(cx);
     let probe = t.probe.as_ref();
-    let missing = |present: bool, what: &str| (!present).then(|| format!("{what} wasn't found. Open Setup Doctor from the title bar."));
-    let mut ape = ToolButton::new("asset-editor", "Asset Editor")
-        .image(t.icons.asset_editor.clone())
-        .tooltip("Asset Editor (Ctrl+Shift+A)")
-        .on_click(run(&this, Command::AssetEditor));
-    if let Some(reason) = probe.and_then(|p| missing(p.asset_editor.is_some(), "Asset Editor")) {
-        ape = ape.disabled(reason);
+    let missing = |present: bool, what: &str| {
+        (!present).then(|| format!("{what} wasn't found. Open Setup Doctor from the title bar."))
+    };
+    // Prefer the programs' own cached icons. Only hide the names when pins need the space.
+    let builtin = |id: &'static str, label: &'static str, icon, command, image, tip: &'static str, reason: Option<String>| {
+        let button = ToolButton::new(id, label)
+            .image(image)
+            .fallback(icon)
+            .show_label(t.pinned.len() < 4)
+            .tooltip(tip)
+            .on_click(run(&this, command));
+        (if let Some(reason) = reason { button.disabled(reason) } else { button }).into_any_element()
+    };
+    let mut tools: Vec<AnyElement> = Vec::new();
+    if probe.is_some_and(|p| p.apex.is_some()) {
+        let tip = if t.ape_is_apex { "Apex (Ctrl+Shift+A)" } else { "Apex" };
+        tools.push(builtin("apex", "Apex", Icon::Model, Command::Apex, t.icons.apex.clone(), tip, None));
     }
-    let mut radiant = ToolButton::new("radiant", "Radiant")
-        .image(t.icons.radiant.clone())
-        .fallback(Icon::Sun)
-        .tooltip("Radiant (Ctrl+Shift+R)")
-        .on_click(run(&this, Command::Radiant));
-    if let Some(reason) = probe.and_then(|p| missing(p.radiant.is_some(), "Radiant")) {
-        radiant = radiant.disabled(reason);
+    tools.push(builtin(
+        "radiant",
+        "Radiant",
+        Icon::Sun,
+        Command::Radiant,
+        t.icons.radiant.clone(),
+        "Radiant (Ctrl+Shift+R)",
+        probe.and_then(|p| missing(p.radiant.is_some(), "Radiant")),
+    ));
+    if !t.ape_is_apex {
+        tools.push(builtin(
+            "asset-editor",
+            "Asset Editor",
+            Icon::Material,
+            Command::AssetEditor,
+            t.icons.asset_editor.clone(),
+            "Asset Editor (Ctrl+Shift+A)",
+            probe.and_then(|p| missing(p.asset_editor.is_some(), "Asset Editor")),
+        ));
     }
-    let apex = probe.filter(|p| p.apex.is_some()).map(|_| {
-        ToolButton::new("apex", "Apex").image(t.icons.apex.clone()).tooltip("Apex").on_click(run(&this, Command::Apex))
+    let mut folder = IconButton::new("open-project-folder", Icon::Folder, "Open project folder").on_click({
+        let open = run(&this, Command::OpenFolder);
+        move |_, w, cx| open(w, cx)
     });
-    let mut tools = vec![ape.into_any_element(), radiant.into_any_element()];
-    tools.extend(apex.map(IntoElement::into_any_element));
-    tools.push(tool("export2rust", "Export2Rust", Icon::Link, Command::Export2Rust).into_any_element());
+    if bench.projects.read(cx).active().is_none() {
+        folder = folder.disabled("Select one project to open its folder.");
+    }
+    tools.push(folder.into_any_element());
     for (i, pinned) in t.pinned.iter().enumerate() {
         let entity = bench.tools.clone();
         let exe = pinned.exe.clone();
@@ -132,12 +170,23 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
             .on_click(run(&this, Command::AddTool))
             .into_any_element(),
     );
+    let (linker, entries) = crate::menus::toolchain(bench, &this, cx);
+    tools.push(spacer().into_any_element());
+    tools.push(
+        MenuButton::new("toolchain", format!("cod2map64 / {linker}"), entries)
+            .size(ControlSize::Compact)
+            .into_any_element(),
+    );
     Toolbar::new()
-        .group(vec![tool("new", "New…", Icon::Plus, Command::NewMap).into_any_element(), tool("publish", "Publish…", Icon::Upload, Command::Publish).into_any_element()])
+        .group(vec![
+            tool("new", "New…", Icon::Plus, Command::NewMap).into_any_element(),
+            tool("publish", "Publish…", Icon::Upload, Command::Publish).into_any_element(),
+        ])
         .group(tools)
 }
 
-pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, message: Option<SharedString>, cx: &App) -> impl IntoElement {
+pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
+    let (log, session, message) = (&bench.log, &bench.session, bench.status.clone());
     let store = &log.read(cx).store;
     let build = session.read(cx);
     let activity = build.activity();
@@ -164,6 +213,17 @@ pub fn status_bar(log: &Entity<LogModel>, session: &Entity<BuildSession>, messag
             close = close.on_click(move |_, _, cx| session.update(cx, |s, cx| s.close_game(cx)));
         }
         bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
+    }
+    if activity.is_none() {
+        let f5 = if bench.mode == crate::workbench::BuildMode::Build { "Run" } else { bench.mode.label() };
+        let duration = bench
+            .projects
+            .read(cx)
+            .active()
+            .and_then(|p| bench.settings.read(cx).snapshot.project(p.key().as_str()))
+            .and_then(crate::projects::last_duration);
+        let prefix = duration.map(|d| format!("Last build  {d}     ·     ")).unwrap_or_default();
+        bar = bar.right(format!("{prefix}F5  {f5}"));
     }
     bar.message(status)
 }

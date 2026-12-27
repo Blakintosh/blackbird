@@ -1,21 +1,21 @@
 # BB-WIN-06, BB-WIN-07: the project tree is one tab stop; the arrows, Home, End and the page keys move the
 # selection; Shift+F10 and the Menu key open the selected project's menu, as a right-click on it would.
 
-click role:treeitem "map:zm_fake"
+click role:treeitem "zm_fake"
 expect role:tree "Projects" | focused
 
 key end
-expect role:treeitem "mod:fake_mod" | selected
+expect role:treeitem "fake_mod" | selected
 key home
-expect role:treeitem "map:zm_fake" | selected
+expect role:treeitem "zm_fake" | selected
 key down
-expect role:treeitem "mod:fake_mod" | selected
+expect role:treeitem "fake_mod" | selected
 key up
-expect role:treeitem "map:zm_fake" | selected
+expect role:treeitem "zm_fake" | selected
 key pagedown
-expect role:treeitem "mod:fake_mod" | selected
+expect role:treeitem "fake_mod" | selected
 key pageup
-expect role:treeitem "map:zm_fake" | selected
+expect role:treeitem "zm_fake" | selected
 
 key shift-f10
 expect role:menuitem "Copy"

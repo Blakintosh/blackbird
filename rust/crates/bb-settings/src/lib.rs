@@ -20,7 +20,7 @@ mod timestamp;
 pub use enums::{BuildMode, BuildStatus, CompileMode, LaunchConfig, LightQuality, ProjectTypeTag, Theme};
 pub use json::{ParseError, parse, to_json};
 pub use migrate::{KeyMigration, migrate_name_only_keys};
-pub use model::{BuildPreset, CachedProject, ProjectSettings, Settings, ToolShortcut};
+pub use model::{BuildPreset, CachedProject, ModuleSettings, ProjectSettings, SettingValue, Settings, ToolShortcut};
 pub use ops::{
     Issue, ProjectType, RECENT_COMMANDS_MAX, RECENT_PROJECTS_MAX, parse_project_key, project_key, push_recent,
     push_recent_command, push_recent_project,

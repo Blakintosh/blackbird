@@ -18,6 +18,12 @@ pub fn start() -> Option<Option<InstanceGuard>> {
     let options = bb_updates::app::AppUpdateOptions::blackbird(crate::updates::APP_VERSION, &data);
     bb_updates::app::AppUpdateIo::new(options).finish_previous_update(parent.as_deref());
 
+    // `--install-module <zip>` (setup's "Continue with Blackbird"): shown by this one, or by the one already running.
+    // Made absolute here: a running Blackbird has its own working folder.
+    let handoff = crate::handoff::parse(std::env::args_os().skip(1)).map(|p| std::path::absolute(&p).unwrap_or(p));
+    if let Some(zip) = &handoff {
+        bb_services::handoff::forward(&data, zip).ok();
+    }
     let guard = match winx::single_instance::acquire(&mutex_name()) {
         Ok(Instance::First(guard)) => Some(guard),
         Ok(Instance::AlreadyRunning) => {

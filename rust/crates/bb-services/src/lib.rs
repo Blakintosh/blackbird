@@ -3,8 +3,10 @@
 pub mod build_inputs;
 pub mod display;
 pub mod dragon_probe;
+pub mod export2rust;
 pub mod game;
 pub mod gate;
+pub mod handoff;
 pub mod linker_progress;
 pub mod logs;
 pub mod process;

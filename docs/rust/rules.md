@@ -145,4 +145,6 @@ machine shares (`J:\cargo-target`, `[build] build-dir` in `J:\Github\.cargo\conf
 the final binaries, Chase's fixture and logs. Never set `CARGO_TARGET_DIR` or `--target-dir`, copy target folders, or
 make per-agent ones. Don't change dependencies, profiles or `RUSTFLAGS` during
 feature work: each recompiles GPUI. Tools ask cargo for the folder (`cargo metadata`) instead of assuming
-`rust/target`. The full rules are in Apex's `docs/rust/testing.md` ("Builds: what never changes").
+`rust/target`. While editing, use `cargo check -p <crate>`, then build or test once when the change is finished: a build
+relinks the program and writes several times more to the SSD. Dev builds carry no debug info (the shared config turns it
+off). The full rules are in Apex's `docs/rust/testing.md` ("Builds: what never changes").

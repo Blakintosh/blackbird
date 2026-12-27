@@ -1,0 +1,15 @@
+# BB-THEME-01. Explicit choices are checked in File and available through the palette.
+key alt-f
+hover role:menuitem "Theme"
+click role:menuitem "Treyarch Light"
+key alt-f
+hover role:menuitem "Theme"
+expect role:menuitem "Treyarch Light" | checked
+key escape escape
+key ctrl-k
+type Match Windows theme
+key enter
+key alt-f
+hover role:menuitem "Theme"
+expect role:menuitem "Match Windows" | checked
+key escape escape

@@ -11,9 +11,14 @@ use sha2::{Digest, Sha256};
 
 use crate::text::normalize_bundle_path;
 
-/// `GSCODE_UPDATE_FEED`: a test feed (a URL or a local file) read instead of GitHub's latest release. The component
+/// `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`): a test feed (a URL or a local file) read instead of GitHub's latest release. The component
 /// updater replaces `{id}` in it with the component's id.
-pub const FEED_VARIABLE: &str = "GSCODE_UPDATE_FEED";
+pub const FEED_VARIABLE: &str = "BO3MT_UPDATE_FEED";
+pub const LEGACY_FEED_VARIABLE: &str = "GSCODE_UPDATE_FEED";
+
+pub fn feed_override() -> Option<String> {
+    [FEED_VARIABLE, LEGACY_FEED_VARIABLE].into_iter().find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
+}
 
 /// How long reading the feed may take (both updaters).
 pub const FEED_TIMEOUT: Duration = Duration::from_secs(15);

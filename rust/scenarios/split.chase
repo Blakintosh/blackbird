@@ -15,6 +15,6 @@ drag 0 40 #split-seam
 expect role:log | moved 0 40
 drag 0 -40 #split-seam
 
-# It stops at the top pane's minimum height (160 px), however far it's pulled.
+# It stops at the top pane's minimum height (192 px), however far it's pulled.
 drag 0 -600 #split-reach-above
-expect #split-seam | value = 160 px
+expect #split-seam | value = 192 px

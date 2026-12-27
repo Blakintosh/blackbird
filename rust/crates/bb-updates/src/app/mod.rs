@@ -61,7 +61,7 @@ impl AppUpdateOptions {
             bundle_files: vec!["bin/modlauncher.exe".into(), "bin/steam/steam_api64.dll".into()],
             exe_path: std::env::current_exe().unwrap_or_default(),
             log_file: Some(data_folder.join("updates.log")),
-            feed_override: std::env::var(crate::feed::FEED_VARIABLE).ok().filter(|v| !v.is_empty()),
+            feed_override: crate::feed::feed_override(),
             download_folder: std::env::temp_dir().join("gscode-updates").join("blackbird"),
         }
     }

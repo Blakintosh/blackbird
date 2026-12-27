@@ -1,0 +1,16 @@
+[package]
+name = "bb-export2rust"
+description = "Export2Rust's converter: XMODEL/XANIM EXPORT text to and from LZ4 BIN, in memory. Pure, no IO."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Block format only: the BIN container is a raw LZ4 block, so the frame format (and its hasher) stays out.
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+ryu = "1"
+itoa = "1"
+
+[lints]
+workspace = true

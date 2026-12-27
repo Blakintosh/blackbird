@@ -10,6 +10,7 @@ fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan
     let project = ProjectSteps::Map { name: name.into(), steps: MapSteps { compile, link: true, ..MapSteps::default() } };
     let carry_of = move |_: &str, _: &str| carry.then(|| StockDependency { marker: "m".into(), assets: 2, sound_aliases: 0 });
     let inputs = PlanInputs {
+        modules: Default::default(),
         game_path: "C:\\BO3",
         tools_path: "C:\\BO3",
         project: &project,

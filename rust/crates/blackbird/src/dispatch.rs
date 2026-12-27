@@ -40,8 +40,10 @@ impl Workbench {
             RunInMap => is_mod,
             CloseGame => self.session.read(cx).game.is_running(),
             OpenWorkshopPage | CopyWorkshopUrl => false,
-            SetupDoctor | GscodeLibrary | Bo3SourceExplorer | AddTool | CheckUpdates => true,
-            NewMap | Components | OpenLogs | OpenGameRoot | OpenToolsRoot | Export2Rust => ready,
+            SetupDoctor | GscodeLibrary | AddTool | CheckUpdates => true,
+            NewMap | Components | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
+            // Built in (bb-export2rust): there's nothing to find first.
+            Export2Rust => true,
             _ => has_project,
         }
     }
@@ -62,6 +64,14 @@ impl Workbench {
 
     /// Esc resets find and filters (BB-LOG-05).
     pub(crate) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.output_expanded
+            && self.find_input.read(cx).value().is_empty()
+            && self.log.read(cx).store.filter().severity == bb_core::log::Severity::All
+        {
+            self.output_expanded = false;
+            cx.notify();
+            return;
+        }
         self.find_input.update(cx, |i, cx| i.set_value("", window, cx));
         self.log.update(cx, |l, cx| {
             l.set_query(String::new(), cx);
@@ -70,6 +80,12 @@ impl Workbench {
                 l.toggle_severity(severity, cx);
             }
         });
+    }
+
+    fn focus_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.output_expanded = false;
+        self.filter_input.update(cx, |i, cx| i.focus(window, cx));
+        cx.notify();
     }
 
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -85,11 +101,12 @@ impl Workbench {
                 let palette = self.palette.clone();
                 window.defer(cx, move |window, cx| titanium::overlay::open_palette(palette, window, cx));
             }
-            ProjectPicker => self.filter_input.update(cx, |i, cx| i.focus(window, cx)),
+            ProjectPicker => self.focus_picker(window, cx),
             FindInLog => self.find_input.update(cx, |i, cx| i.focus(window, cx)),
             SetBuildModeBuild => self.set_mode(BuildMode::Build, cx),
             SetBuildModeBuildRun => self.set_mode(BuildMode::BuildAndRun, cx),
             SetBuildModeIgnoreErrors => self.set_mode(BuildMode::BuildAndRunIgnoringErrors, cx),
+            CopyBuildCommands => self.copy_build_commands(cx),
             CopyProjectName => {
                 if let Some(p) = active {
                     cx.write_to_clipboard(ClipboardItem::new_string(p.name));
@@ -145,7 +162,6 @@ impl Workbench {
             }
             Apex => self.tools.update(cx, |t, cx| t.open_apex(cx)),
             GscodeLibrary => cx.open_url(crate::workbench_tools::GSCODE_LIBRARY_URL),
-            Bo3SourceExplorer => cx.open_url(crate::workbench_tools::BO3_SOURCE_EXPLORER_URL),
             AddTool => self.add_tool(cx),
             CheckUpdates => self.updates.update(cx, |u, cx| u.check_now(true, cx)),
             Components => self.open_components(window, cx),

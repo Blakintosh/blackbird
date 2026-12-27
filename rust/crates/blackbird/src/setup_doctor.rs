@@ -380,10 +380,10 @@ mod tests {
     }
 
     #[test]
-    fn bb_inst_05_twelve_checks_three_optional() {
+    fn bb_inst_05_eleven_checks_two_optional() {
         let v = bo3::validate_setup("", "", &bo3::FsProbe::new());
-        assert_eq!(v.checks.len(), 12);
-        assert_eq!(v.checks.iter().filter(|c| !c.required).count(), 3);
+        assert_eq!(v.checks.len(), 11);
+        assert_eq!(v.checks.iter().filter(|c| !c.required).count(), 2);
         assert!(!v.is_healthy());
     }
 }

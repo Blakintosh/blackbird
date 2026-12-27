@@ -225,10 +225,15 @@ pub struct ToolShortcut {
     pub extra: Map<String, Value>,
 }
 
+pub type SettingValue = serde_json::Value;
+pub type ModuleSettings = std::collections::BTreeMap<String, std::collections::BTreeMap<String, SettingValue>>;
+
 /// `BuildPreset`: a named set of build steps.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BuildPreset {
+    #[serde(rename = "ModuleSettings", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub module_settings: ModuleSettings,
     #[serde(rename = "Name", deserialize_with = "null_default")]
     pub name: String,
     #[serde(rename = "IsCompileChecked", deserialize_with = "null_default")]
@@ -258,6 +263,8 @@ impl BuildPreset {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectSettings {
+    #[serde(rename = "ModuleSettings", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub module_settings: ModuleSettings,
     /// Display metadata. Doesn't rename folders or assets.
     #[serde(rename = "DisplayName", deserialize_with = "null_default")]
     pub display_name: String,
@@ -308,6 +315,9 @@ pub struct ProjectSettings {
     pub last_build_timestamp: Option<Timestamp>,
     #[serde(rename = "LastBuildDurationMs", deserialize_with = "null_default")]
     pub last_build_duration_ms: i64,
+    /// The last submitted step summary. Older launchers recorded the outcome alone.
+    #[serde(rename = "LastBuildSteps", skip_serializing_if = "Option::is_none")]
+    pub last_build_steps: Option<String>,
     /// Set when "Prepare for publish" succeeds; cleared by any later build so the publish dialog can warn that the
     /// linked output is stale.
     #[serde(rename = "LastPublishPrepTimestamp")]
@@ -325,7 +335,21 @@ impl ProjectSettings {
             && self.notes.is_empty()
             && self.environment_dvars.values().all(IndexMap::is_empty)
             && self.build_presets.is_empty()
+            && self.module_settings.is_empty()
             && self.run_options.is_empty()
             && self.quick_launch_map.is_empty()
     }
+}
+
+#[test]
+fn module_values_survive_uninstall_and_reload() {
+    let mut settings = crate::Settings::default();
+    let project = settings.projects.entry("Map:zm_demo".into()).or_default();
+    project.module_settings = serde_json::from_value(serde_json::json!({
+        "future":{"unknown":[1,2],"custom":{"x":false}},
+        "livewire":{"hotReload":true,"futureOption":"value"}
+    })).unwrap();
+    assert!(!project.holds_nothing());
+    let saved = crate::to_json(&settings);
+    assert_eq!(crate::parse(&saved).unwrap().projects, settings.projects);
 }

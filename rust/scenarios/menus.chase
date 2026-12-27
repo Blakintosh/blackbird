@@ -6,12 +6,12 @@ expect "New map or mod…"
 expect role:menu | focused
 
 hover role:button "Edit"
-expect "Copy log"
+expect role:menuitem "Copy log"
 expect no "New map or mod…"
 
 hover role:button "Tools"
 expect "Open logs folder"
-expect no "Copy log"
+expect no role:menuitem "Copy log"
 
 # Clicking the open menu's name closes it.
 click role:button "Tools"
@@ -19,13 +19,13 @@ expect no "Open logs folder"
 
 # With nothing open, pointing at a menu does nothing.
 hover role:button "Edit"
-expect no "Copy log"
+expect no role:menuitem "Copy log"
 
 # Escape closes.
 click role:button "Edit"
-expect "Copy log"
+expect role:menuitem "Copy log"
 key escape
-expect no "Copy log"
+expect no role:menuitem "Copy log"
 
 # A click elsewhere closes.
 click role:button "Help"

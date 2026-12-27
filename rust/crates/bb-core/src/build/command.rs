@@ -11,6 +11,7 @@ pub const MANAGED_UPDATES_HOST: &str = "blackbird";
 /// An executable and its arguments, as `BuildCommand.ToCommandLine` shows them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
+    pub env: Vec<(String, String)>,
     pub exe: String,
     pub args: Vec<String>,
     /// "Compile zm_x", "Link castle_weapons/weapons (Dragon)", "Run game".
@@ -19,14 +20,14 @@ pub struct Command {
 
 impl Command {
     pub fn new(exe: impl Into<String>, args: Vec<String>, description: impl Into<String>) -> Self {
-        Command { exe: exe.into(), args, description: description.into() }
+        Command { env: Vec::new(), exe: exe.into(), args, description: description.into() }
     }
 
     /// A command described by its executable's file name (the C# default description).
     pub fn bare(exe: impl Into<String>, args: Vec<String>) -> Self {
         let exe = exe.into();
         let description = file_name(&exe).to_string();
-        Command { exe, args, description }
+        Command { env: Vec::new(), exe, args, description }
     }
 
     /// The working folder a step runs in: the executable's own folder.

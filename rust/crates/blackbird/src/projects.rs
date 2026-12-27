@@ -38,6 +38,7 @@ pub struct Projects {
     pub(crate) menu: Option<ProjectMenu>,
     /// Selected project keys, in tree order. One key = the active project.
     pub selected: Vec<ProjectKey>,
+    pub hidden_selected: usize,
     anchor: Option<ProjectKey>,
     /// The moving end of a keyboard range (Shift+↑↓).
     cursor: Option<ProjectKey>,
@@ -52,8 +53,9 @@ pub struct Projects {
 
 #[derive(Clone, Debug)]
 enum Row {
-    /// A group: the category, "Maps" and "Mods" by default (BB-PROJ-06).
-    Header(String),
+    /// A group: the category, "Maps" and "Mods" by default (BB-PROJ-06), and how many projects it holds (folded or
+    /// not).
+    Header(String, usize),
     Item(usize),
     Zone(usize, usize),
 }
@@ -95,6 +97,7 @@ impl Projects {
             pending_select: None,
             menu: None,
             selected: Vec::new(),
+            hidden_selected: 0,
             anchor: None,
             cursor: None,
             locked: None,
@@ -158,6 +161,7 @@ impl Projects {
 
     fn apply_scan(&mut self, install: InstallState, projects: Vec<Project>, published: HashSet<ProjectKey>, cx: &mut Context<Self>) {
         let had_selection = !self.selected.is_empty();
+        let first_scan = self.projects.is_empty();
         self.install = install.clone();
         self.projects = projects;
         self.published = published;
@@ -166,7 +170,8 @@ impl Projects {
         self.scope = project_filter::still_offered(std::mem::take(&mut self.scope), &custom);
         // Keep the selection where its projects still exist.
         self.selected.retain(|k| self.projects.iter().any(|p| &p.key() == k));
-        if self.selected.is_empty() {
+        // A rescan must not re-tick the last row the user deliberately cleared.
+        if self.selected.is_empty() && (first_scan || had_selection) {
             self.restore_selection(cx);
         }
         let cached: Vec<bb_settings::CachedProject> =
@@ -250,6 +255,16 @@ impl Projects {
         self.rows.iter().position(|r| matches!(r, Row::Item(i) if &self.projects[*i].key() == key))
     }
 
+    /// What Link covers for `project`: a map's own zone, or a mod's ticked zones in tree order. Empty when a mod has
+    /// none ticked.
+    pub fn link_scope(&self, project: &Project, cx: &App) -> Vec<String> {
+        if project.kind == ProjectKind::Map {
+            return vec![project.name.clone()];
+        }
+        let saved = self.settings.read(cx).snapshot.project(project.key().as_str()).and_then(|s| s.checked_zones.clone());
+        project.zones.iter().map(|z| z.name.clone()).filter(|z| saved.as_ref().is_none_or(|s| s.contains(z))).collect()
+    }
+
     pub fn selected_projects(&self) -> Vec<&Project> {
         self.projects.iter().filter(|p| self.selected.contains(&p.key())).collect()
     }
@@ -323,6 +338,7 @@ impl Projects {
     }
 
     fn selection_changed(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        self.count_hidden();
         let selected: Vec<String> = self.selected.iter().map(|k| k.as_str().to_string()).collect();
         let active = self.active().map(|p| (p.name.clone(), p.kind, p.key().as_str().to_string()));
         self.settings.update(cx, |s, cx| {
@@ -409,7 +425,7 @@ impl Projects {
                 (recent, !favourite, shown.to_lowercase())
             });
             let collapsed = self.is_collapsed(&group, cx) && !searching;
-            rows.push(Row::Header(group));
+            rows.push(Row::Header(group, members.len()));
             if collapsed {
                 continue;
             }
@@ -423,6 +439,31 @@ impl Projects {
             }
         }
         self.rows = rows;
+        self.count_hidden();
+    }
+
+    // Recount on selection and filter changes, never on a log repaint.
+    fn count_hidden(&mut self) {
+        let selected: HashSet<_> = self.selected.iter().collect();
+        let visible = self
+            .rows
+            .iter()
+            .filter(|row| matches!(row, Row::Item(i) if selected.contains(&self.projects[*i].key())))
+            .count();
+        self.hidden_selected = self.selected.len().saturating_sub(visible);
+    }
+
+    /// Clear filters and unfold only the groups needed to see this build.
+    pub fn show_selection(&mut self, cx: &mut Context<Self>) {
+        let settings = &self.settings.read(cx).snapshot;
+        let groups: Vec<_> = self.selected_projects().iter().map(|p| self.group_of(p, settings)).collect();
+        self.settings.update(cx, |s, cx| {
+            s.update(cx, |s| {
+                s.collapsed_project_groups.retain(|g| !groups.iter().any(|name| name.eq_ignore_ascii_case(g)))
+            })
+        });
+        self.filter.clear();
+        self.set_scope(ProjectScope::All, cx);
     }
 
     /// Enter in the filter (BB-PROJ-07): an exact name or display name, then one that starts with the query, then
@@ -430,7 +471,11 @@ impl Projects {
     pub fn best_match(&self, query: &str, cx: &App) -> Option<String> {
         let settings = &self.settings.read(cx).snapshot;
         let query = query.trim().to_lowercase();
-        let items: Vec<&Project> = self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(&self.projects[*i]) } else { None }).collect();
+        let items: Vec<&Project> = self
+            .rows
+            .iter()
+            .filter_map(|r| if let Row::Item(i) = r { Some(&self.projects[*i]) } else { None })
+            .collect();
         let names = |p: &Project| {
             let display = settings.project(p.key().as_str()).map(|s| s.display_name.to_lowercase()).unwrap_or_default();
             (p.name.to_lowercase(), display)
@@ -468,11 +513,11 @@ impl Projects {
                 if let Some(key) = clicked
                     && !self.selected.contains(&key)
                 {
-                    self.handle(TreeEvent::Select { index, toggle: false, range: false }, cx);
+                    self.select_key(key.as_str(), cx);
                 }
             }
             TreeEvent::ToggleGroup { index } => {
-                if let Some(Row::Header(group)) = self.rows.get(index).cloned() {
+                if let Some(Row::Header(group, _)) = self.rows.get(index).cloned() {
                     let group = group.as_str();
                     self.settings.update(cx, |s, cx| {
                         s.update(cx, |s| {
@@ -495,9 +540,7 @@ impl Projects {
                 self.cursor = Some(key.clone());
                 if toggle {
                     if let Some(pos) = self.selected.iter().position(|k| k == &key) {
-                        if self.selected.len() > 1 {
-                            self.selected.remove(pos);
-                        }
+                        self.selected.remove(pos);
                     } else {
                         self.selected.push(key.clone());
                     }
@@ -518,7 +561,9 @@ impl Projects {
                 self.selection_changed(false, cx);
             }
             TreeEvent::Check { index, checked } => {
-                if let Some(Row::Zone(i, z)) = self.rows.get(index).cloned() {
+                if let Some(Row::Zone(i, z)) = self.rows.get(index).cloned()
+                    && self.projects[i].kind == ProjectKind::Mod
+                {
                     let project = &self.projects[i];
                     let key = project.key().as_str().to_string();
                     let all: Vec<String> = project.zones.iter().map(|z| z.name.clone()).collect();
@@ -534,6 +579,13 @@ impl Projects {
                             p.checked_zones = Some(zones);
                         })
                     });
+                    // Ticking another mod's zone means building that mod: it becomes the selection.
+                    let key = self.projects[i].key();
+                    if self.locked.is_none() && !self.selected.contains(&key) {
+                        self.selected = vec![key.clone()];
+                        self.anchor = Some(key);
+                        self.selection_changed(false, cx);
+                    }
                 }
             }
             TreeEvent::Activate { .. } => {}
@@ -568,6 +620,12 @@ fn project_to_cached(p: &Project, published: bool) -> bb_settings::CachedProject
     }
 }
 
+pub(crate) fn last_duration(ps: &bb_settings::ProjectSettings) -> Option<String> {
+    ps.last_build_status.as_ref()?;
+    let ms = u64::try_from(ps.last_build_duration_ms).ok()?;
+    (ms > 0).then(|| bb_core::build::outcome::format_duration(ms))
+}
+
 /// The "Last build" cell from the saved result.
 fn last_build_cell(ps: Option<&bb_settings::ProjectSettings>) -> Cell {
     let Some(ps) = ps else { return Cell::Status { text: "Not built".into(), intent: None } };
@@ -595,46 +653,57 @@ impl TreeSource for Projects {
     fn row(&self, index: usize, cx: &App) -> Option<TreeRow> {
         let settings = &self.settings.read(cx).snapshot;
         Some(match self.rows.get(index)? {
-            Row::Header(group) => {
-                let count = self.rows[index + 1..].iter().take_while(|r| !matches!(r, Row::Header(_))).filter(|r| matches!(r, Row::Item(_))).count();
-                TreeRow::Header {
-                    label: group.clone().into(),
-                    count,
-                    collapsed: self.filter.is_empty() && settings.collapsed_project_groups.iter().any(|g| g == group),
-                }
-            }
+            Row::Header(group, count) => TreeRow::Header {
+                label: group.clone().into(),
+                count: *count,
+                collapsed: self.filter.is_empty() && settings.collapsed_project_groups.iter().any(|g| g == group),
+            },
             Row::Item(i) => {
                 let p = &self.projects[*i];
                 let ps = settings.project(p.key().as_str());
                 let display = ps.map(|s| s.display_name.clone()).filter(|d| !d.is_empty() && d != &p.name);
-                TreeRow::Item {
-                    key: p.key().to_string().into(),
-                    title: p.name.clone().into(),
-                    subtitle: display.map(Into::into),
-                    favourite: ps.is_some_and(|s| s.is_favorite),
-                    selected: self.selected.contains(&p.key()),
-                    cells: vec![
-                        if self.published.contains(&p.key()) {
-                            Cell::Badge { text: "Published".into(), intent: Some(Intent::Accent) }
-                        } else {
-                            Cell::Empty
-                        },
-                        if self.queued.iter().any(|k| k == p.key().as_str()) {
-                            Cell::Status { text: bb_core::build::batch::QUEUED.into(), intent: None }
-                        } else {
-                            last_build_cell(ps)
-                        },
-                    ],
-                }
+                let key = p.key();
+                let queued = self.queued.iter().any(|k| k == key.as_str());
+                let cells = vec![
+                    if self.published.contains(&key) {
+                        Cell::Text { text: "Published".into(), fg: Fg::Muted, mono: false }
+                    } else {
+                        Cell::Empty
+                    },
+                    if queued {
+                        Cell::Status { text: bb_core::build::batch::QUEUED.into(), intent: None }
+                    } else {
+                        last_build_cell(ps)
+                    },
+                    Cell::Text {
+                        text: if queued { None } else { ps.and_then(last_duration) }
+                            .unwrap_or_else(|| "—".into())
+                            .into(),
+                        fg: Fg::Muted,
+                        mono: true,
+                    },
+                ];
+                let selected = self.selected.contains(&key);
+                let mut node = TreeNode::new(key.to_string(), p.name.clone())
+                    .icon(if p.kind == ProjectKind::Map { Icon::MapGrid } else { Icon::Layers })
+                    .selection_box(self.locked.clone())
+                    .depth(0)
+                    .favourite(ps.is_some_and(|s| s.is_favorite))
+                    .selected(selected)
+                    .cells(cells);
+                node.subtitle = display.map(Into::into);
+                TreeRow::Node(node)
             }
             Row::Zone(i, z) => {
                 let p = &self.projects[*i];
                 let zone = &p.zones[*z].name;
+                let key = format!("{}:{}", p.key(), zone).into();
                 let checked = settings
                     .project(p.key().as_str())
                     .and_then(|s| s.checked_zones.as_ref())
                     .is_none_or(|zones| zones.iter().any(|n| n == zone));
-                TreeRow::Check { key: format!("{}:{}", p.key(), zone).into(), label: zone.clone().into(), checked }
+                // A mod that isn't being built keeps its ticks, dimmed, so they never read as part of this build.
+                TreeRow::Check { key, label: zone.clone().into(), checked, quiet: !self.selected.contains(&p.key()) }
             }
         })
     }

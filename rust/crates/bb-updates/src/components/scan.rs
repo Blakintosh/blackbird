@@ -12,6 +12,14 @@ use super::registry::read_text_field;
 use super::spec::ULTRASOUND;
 use crate::runner::STATUS_TIMEOUT;
 
+/// Translate Dragon CLI names to versioned installer capability names.
+pub fn module_capabilities(info: &dragon::DragonInfo) -> impl Iterator<Item = String> + '_ {
+    info.capabilities.iter().map(|name| match name.as_str() {
+        "runtime-modules" | "hotpatch" => format!("link.{name}@1"),
+        _ => name.clone(),
+    })
+}
+
 pub const APEX_URL: &str = "https://github.com/Blakintosh/apex/releases/latest";
 pub const ULTRASOUND_URL: &str = "https://github.com/Blakintosh/ultrasound/releases/latest";
 pub const DRAGON_URL: &str = "https://github.com/Blakintosh/dragon-releases/releases/latest";
@@ -50,6 +58,7 @@ impl ComponentRow {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComponentsReport {
+    pub module_capabilities: Vec<String>,
     pub install_path: String,
     pub rows: Vec<ComponentRow>,
     pub use_directly: bool,
@@ -59,6 +68,7 @@ pub struct ComponentsReport {
 /// What the Dragon row found, for the local "Use directly" rules.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DragonFacts {
+    pub module_capabilities: Vec<String>,
     pub found: bool,
     pub can_carry: bool,
     pub dev_build: bool,
@@ -154,7 +164,7 @@ impl ComponentIo {
             .as_deref()
             .and_then(|exe| self.stock_verdict(exe, &tools))
             .unwrap_or_else(|| use_directly(&dragon, &stock, use_dragon));
-        ComponentsReport { install_path: self.game_path.clone(), rows, use_directly: on, use_directly_reason: reason }
+        ComponentsReport { module_capabilities: dragon.module_capabilities, install_path: self.game_path.clone(), rows, use_directly: on, use_directly_reason: reason }
     }
 
     fn stock_verdict(&self, exe: &Path, tools: &str) -> Option<(bool, String)> {
@@ -222,7 +232,10 @@ impl ComponentIo {
         };
         let carries = info.as_ref().is_some_and(dragon::DragonInfo::has_stock_carry);
         let contract = info.as_ref().and_then(|i| i.carry_contract);
-        let facts = |can_carry: bool, carry_contract: Option<i32>| DragonFacts { found: true, can_carry, dev_build: dev, carry_contract };
+        let facts = |can_carry: bool, carry_contract: Option<i32>| DragonFacts {
+            module_capabilities: info.iter().flat_map(module_capabilities).collect(),
+            found: true, can_carry, dev_build: dev, carry_contract
+        };
         if carries && contract == Some(CARRY_CONTRACT) {
             let detail = if use_dragon {
                 "Blackbird links with Dragon, so stock assets can be used directly with no copies."
