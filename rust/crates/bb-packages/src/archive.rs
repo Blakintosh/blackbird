@@ -1,16 +1,18 @@
-//! Reading a package: a tar in a Zstandard stream, and the rules its paths must follow.
+//! Reading a package, which is a zip, and the rules its paths must follow.
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
 use bb_fsops::analysis::gdt::strip_json_extras;
 use serde::Deserialize;
+use time::OffsetDateTime;
+use zip::ZipArchive;
 
-const EXTENSION: &str = "harvest";
+const EXTENSION: &str = "zip";
 /// Folders the Mod Tools' own programs live in.
 const PROGRAM_FOLDERS: [&str; 3] = ["bin", "gdtdb", ".blackbird"];
 const PROGRAM_EXTENSIONS: [&str; 14] =
@@ -89,6 +91,12 @@ impl Read for Tracked<'_> {
     }
 }
 
+impl Seek for Tracked<'_> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
+}
+
 /// One file in a package.
 pub(crate) struct Entry<'a> {
     /// Relative, with `/` between folders, and checked: joining it to the Mod Tools folder stays inside.
@@ -106,32 +114,34 @@ impl Entry<'_> {
     }
 }
 
-/// Reads every file in the package, in order, through to the stream's checksum.
+/// Reads every file in the package, in order, and checks its checksum.
 pub(crate) fn read(package: &Path, activity: &Activity, mut each: impl FnMut(Entry<'_>) -> Result<()>) -> Result<()> {
     let name = package.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let file = File::open(package).with_context(|| format!("Couldn't open {name}"))?;
-    activity.read.store(0, Ordering::Relaxed);
     activity.total.store(file.metadata()?.len(), Ordering::Relaxed);
 
     let damaged = || format!("{name} is damaged or isn't a package");
-    let stream = zstd::stream::read::Decoder::new(Tracked { file, activity }).with_context(damaged)?;
-    let mut archive = tar::Archive::new(stream);
+    let mut archive = ZipArchive::new(Tracked { file, activity }).with_context(damaged)?;
+    activity.read.store(0, Ordering::Relaxed);
     let mut seen = HashSet::new();
-    for entry in archive.entries().with_context(damaged)? {
-        let mut entry = entry.with_context(damaged)?;
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).with_context(damaged)?;
+        if entry.is_dir() {
             continue;
         }
-        let path = String::from_utf8(entry.path_bytes().into_owned()).with_context(damaged)?;
-        ensure!(kind.is_file(), "{path} isn't a plain file, so this package can't be installed");
+        let path = entry.name().replace('\\', "/");
+        ensure!(!entry.is_symlink(), "{path} isn't a plain file, so this package can't be installed");
         check_path(&path)?;
         ensure!(seen.insert(path.to_lowercase()), "{path} is in the package twice");
         let size = entry.size();
-        let modified = entry.header().mtime().with_context(damaged)?;
-        each(Entry { path, size, modified, data: &mut entry })?;
+        let date = entry.last_modified().and_then(|date| OffsetDateTime::try_from(date).ok());
+        let modified = date.map_or(0, |date| date.unix_timestamp().unsigned_abs());
+        each(Entry { path, size, modified, data: &mut entry }).map_err(|error| {
+            let kind = error.root_cause().downcast_ref::<io::Error>().map(io::Error::kind);
+            if kind == Some(io::ErrorKind::InvalidData) { error.context(damaged()) } else { error }
+        })?;
+        io::copy(&mut entry, &mut io::sink()).with_context(damaged)?;
     }
-    io::copy(&mut archive.into_inner(), &mut io::sink()).with_context(damaged)?;
     Ok(())
 }
 

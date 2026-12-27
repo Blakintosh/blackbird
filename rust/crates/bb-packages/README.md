@@ -1,8 +1,8 @@
 # Blackbird packages
 
-Installs `.harvest` asset packages, which [Harvester](https://github.com/Scobalula/Harvester) builds, into the Mod Tools folder.
+Installs `.zip` asset packages, which [Harvester](https://github.com/Scobalula/Harvester) builds, into the Mod Tools folder.
 
-A package is a `.tar.zst`. Loose files at its root describe it: `package.json` (only `name` is required), a readme and a licence. They come first, so they can be shown without reading the rest. Everything inside a folder installs to the same path under the Mod Tools folder, byte for byte.
+Loose files at the root of the zip describe the package: `package.json` (only `name` is required), a readme and a licence. Everything inside a folder installs to the same path under the Mod Tools folder, byte for byte.
 
 ## Installing
 
@@ -16,7 +16,7 @@ Installing a package with the same name as an installed one is an update.
 
 ## Shared files and assets
 
-Packages often have the same files and assets, in different versions. `Prefer` says which to use: the newest (the default), the package's, or the installed ones. The dates are the ones in the package. The versions that aren't used wait in the store, and take over when the package above them is removed.
+Packages often have the same files and assets, in different versions. `Prefer` says which to use: the newest (the default), the package's, or the installed ones. The dates are the ones in the zip, which are in the author's local time, so they can be some hours off. The versions that aren't used wait in the store, and take over when the package above them is removed.
 
 GDTs are merged asset by asset, so an asset is in one GDT only:
 

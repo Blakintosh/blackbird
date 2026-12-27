@@ -1,4 +1,4 @@
-//! Tools > Packages…: the asset packages (`.harvest`) installed for these Mod Tools, and the installer for new ones.
+//! Tools > Packages…: the asset packages (`.zip`) installed for these Mod Tools, and the installer for new ones.
 //! A package comes from Install a package…, or is dropped anywhere on the window. It's read and checked first
 //! (`bb_packages`), and installs only on the user's Install.
 
@@ -251,7 +251,7 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
     }
     if state.installed.is_empty() {
         return body.child(
-            text(Text::Body, "No packages are installed. Drop a .harvest file on Blackbird, or choose Install a package.").fg(Fg::Muted),
+            text(Text::Body, "No packages are installed. Drop a .zip package on Blackbird, or choose Install a package.").fg(Fg::Muted),
         );
     }
     let mut list = vstack().gap(Space::S0).scroll("installed-packages").max_height(ListHeight::Medium);

@@ -1,4 +1,4 @@
-//! Asset packages (`.harvest`): read, check, install and remove them. See this crate's README.
+//! Asset packages (`.zip`): read, check, install and remove them. See this crate's README.
 //!
 //! Every function here blocks on the disk: call them from background tasks, never the UI thread.
 

@@ -4,6 +4,9 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
+use time::OffsetDateTime;
+use zip::write::SimpleFileOptions;
+use zip::{DateTime, ZipWriter};
 
 use super::*;
 use crate::archive::{check_path, join};
@@ -49,19 +52,15 @@ impl Fixture {
     }
 
     fn dated(&self, name: &str, modified: u64, files: &[(&str, &str)]) -> PathBuf {
-        let mut tar = tar::Builder::new(Vec::new());
+        let date = OffsetDateTime::from_unix_timestamp(modified as i64).unwrap();
+        let options = SimpleFileOptions::default().last_modified_time(DateTime::try_from(date).unwrap());
+        let path = self.folder.path().join(format!("{name}.zip"));
+        let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
         for (path, text) in files {
-            let mut header = tar::Header::new_ustar();
-            header.set_size(text.len() as u64);
-            header.set_mode(0o644);
-            header.set_mtime(modified);
-            tar.append_data(&mut header, path, text.as_bytes()).unwrap();
+            zip.start_file(*path, options).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
         }
-        let path = self.folder.path().join(format!("{name}.harvest"));
-        let mut stream = zstd::Encoder::new(fs::File::create(&path).unwrap(), 3).unwrap();
-        stream.include_checksum(true).unwrap();
-        stream.write_all(&tar.into_inner().unwrap()).unwrap();
-        stream.finish().unwrap();
+        zip.finish().unwrap();
         path
     }
 
@@ -252,11 +251,13 @@ fn a_damaged_or_cancelled_package_changes_nothing() {
     let package = f.package("Pack", "1", &[("texture_assets/a.png", "theirs")]);
     let bytes = fs::read(&package).unwrap();
 
-    let damaged = f.folder.path().join("damaged.harvest");
+    let damaged = f.folder.path().join("damaged.zip");
     fs::write(&damaged, &bytes[..bytes.len() - 6]).unwrap();
     assert!(f.error(&damaged).contains("damaged"));
     let mut flipped = bytes.clone();
-    *flipped.last_mut().unwrap() ^= 0xff;
+    let name = b"texture_assets/a.png";
+    let data = bytes.windows(name.len()).position(|window| window == name).unwrap() + name.len();
+    flipped[data + 2] ^= 0xff;
     fs::write(&damaged, flipped).unwrap();
     assert!(f.error(&damaged).contains("damaged"));
     fs::write(&damaged, "not a package").unwrap();
