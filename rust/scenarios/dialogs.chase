@@ -31,6 +31,13 @@ expect role:dialog "Components"
 key escape
 expect no role:dialog "Components"
 
+key ctrl-k
+type Packages
+key enter
+expect role:dialog "Packages"
+key escape
+expect no role:dialog "Packages"
+
 key ctrl-shift-u
 expect role:dialog "Publish to Workshop"
 key escape

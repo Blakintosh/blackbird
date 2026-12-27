@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/bb-modules",
+  "crates/bb-modules", "crates/bb-packages",
   "crates/blackbird", "crates/bo3", "crates/bb-core", "crates/bb-settings", "crates/bb-services",
   "crates/bb-fsops", "crates/bb-updates", "crates/bb-workshop", "crates/bb-export2rust", "xtask",
 ]

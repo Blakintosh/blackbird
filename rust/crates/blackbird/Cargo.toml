@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 bb-modules = { path = "../bb-modules" }
+bb-packages = { path = "../bb-packages" }
 titanium.workspace = true
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
