@@ -3,17 +3,18 @@
 //! Every function here blocks on the disk: call them from background tasks, never the UI thread.
 
 mod archive;
+mod change;
 mod duplicates;
+mod gdt;
 mod inspect;
 mod install;
-mod receipt;
-mod remove;
+mod plan;
+mod state;
 #[cfg(test)]
 mod tests;
 
 pub use archive::{Activity, PackageInfo, is_package};
-pub use duplicates::Duplicate;
 pub use inspect::{FileState, Inspection, PackageFile, inspect};
-pub use install::{Installed, install, recover};
-pub use receipt::{Receipt, installed};
-pub use remove::{Removal, remove_installed as remove};
+pub use install::{Installed, install, installed, recover, remove};
+pub use plan::{Duplicate, Prefer, Removal, Shared};
+pub use state::Package;

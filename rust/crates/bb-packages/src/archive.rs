@@ -94,6 +94,8 @@ pub(crate) struct Entry<'a> {
     /// Relative, with `/` between folders, and checked: joining it to the Mod Tools folder stays inside.
     pub path: String,
     pub size: u64,
+    /// When the author last changed it, in seconds since 1970.
+    pub modified: u64,
     pub data: &'a mut dyn Read,
 }
 
@@ -126,7 +128,8 @@ pub(crate) fn read(package: &Path, activity: &Activity, mut each: impl FnMut(Ent
         check_path(&path)?;
         ensure!(seen.insert(path.to_lowercase()), "{path} is in the package twice");
         let size = entry.size();
-        each(Entry { path, size, data: &mut entry })?;
+        let modified = entry.header().mtime().with_context(damaged)?;
+        each(Entry { path, size, modified, data: &mut entry })?;
     }
     io::copy(&mut archive.into_inner(), &mut io::sink()).with_context(damaged)?;
     Ok(())

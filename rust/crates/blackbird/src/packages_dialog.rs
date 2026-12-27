@@ -2,19 +2,19 @@
 //! A package comes from Install a package…, or is dropped anywhere on the window. It's read and checked first
 //! (`bb_packages`), and installs only on the user's Install.
 
+mod summary;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bb_packages::{Activity, FileState, Inspection, Receipt, Removal};
+use bb_packages::{Activity, Inspection, Package, Prefer, Removal};
 use titanium::prelude::*;
 
 use crate::guard::GuardedSpawn as _;
 use crate::workbench::Workbench;
 
-/// The most rows a list in the dialog shows before it says how many more there are.
-const MAX_ROWS: usize = 100;
 /// The most of a readme or licence the dialog shows.
 const MAX_TEXT: usize = 6000;
 
@@ -67,10 +67,12 @@ enum View {
 struct Packages {
     tools: PathBuf,
     view: View,
-    installed: Rc<Vec<Receipt>>,
+    installed: Rc<Vec<Package>>,
     message: Option<SharedString>,
     error: Option<SharedString>,
-    show_replaced: bool,
+    prefer: Prefer,
+    show_shared: bool,
+    show_left_out: bool,
     show_duplicates: bool,
     activity: Arc<Activity>,
     task: Option<Task<()>>,
@@ -85,7 +87,9 @@ impl Packages {
             installed: Rc::new(Vec::new()),
             message: None,
             error: None,
-            show_replaced: false,
+            prefer: Prefer::Newest,
+            show_shared: false,
+            show_left_out: false,
             show_duplicates: false,
             activity: Arc::new(Activity::default()),
             task: None,
@@ -117,8 +121,10 @@ impl Packages {
             let (result, installed) = work.await;
             this.update(cx, |this, cx| {
                 this.ticker = None;
-                this.installed = Rc::new(installed);
-                match result {
+                match installed.and_then(|installed| {
+                    this.installed = Rc::new(installed);
+                    result
+                }) {
                     Ok(result) => done(this, result),
                     Err(error) => this.failed(&error),
                 }
@@ -167,7 +173,9 @@ impl Packages {
                     license: package.license.as_deref().and_then(shown),
                     package,
                 };
-                this.show_replaced = false;
+                this.prefer = Prefer::Newest;
+                this.show_shared = false;
+                this.show_left_out = false;
                 this.show_duplicates = false;
                 this.view = View::Ready(Rc::new(ready));
             },
@@ -185,26 +193,26 @@ impl Packages {
 
     fn install(&mut self, cx: &mut Context<Self>) {
         let View::Ready(ready) = &self.view else { return };
-        let path = ready.package.package.clone();
+        let (path, prefer) = (ready.package.package.clone(), self.prefer);
         self.view = View::Installing(ready.clone());
         self.run(
             cx,
-            move |tools, activity| bb_packages::install(tools, &path, activity),
+            move |tools, activity| bb_packages::install(tools, &path, prefer, activity),
             |this, done| {
                 this.view = View::Installed;
-                this.message = Some(with_kept(format!("Installed {}.", titled(&done.receipt)), &done.previous));
+                this.message = Some(with_kept(format!("Installed {}.", titled(&done.package)), &done.previous));
             },
         );
     }
 
-    fn remove(&mut self, receipt: Receipt, cx: &mut Context<Self>) {
+    fn remove(&mut self, package: Package, cx: &mut Context<Self>) {
         self.view = View::Removing;
         self.run(
             cx,
-            move |tools, _| bb_packages::remove(tools, &receipt.folder).map(|removal| (receipt, removal)),
-            |this, (receipt, removal)| {
+            move |tools, _| bb_packages::remove(tools, package.id).map(|removal| (package, removal)),
+            |this, (package, removal)| {
                 this.view = View::Installed;
-                this.message = Some(with_kept(format!("Removed {}.", titled(&receipt)), &removal));
+                this.message = Some(with_kept(format!("Removed {}.", titled(&package)), &removal));
             },
         );
     }
@@ -217,14 +225,14 @@ fn shown(text: &str) -> Option<SharedString> {
     (!text.is_empty()).then(|| format!("{cut}{more}").into())
 }
 
-fn titled(receipt: &Receipt) -> String {
-    format!("{} {}", receipt.name, receipt.version.as_deref().unwrap_or_default()).trim_end().to_string()
+fn titled(package: &Package) -> String {
+    format!("{} {}", package.name, package.version.as_deref().unwrap_or_default()).trim_end().to_string()
 }
 
 /// Adds which files were left alone because the user has changed them.
 fn with_kept(mut text: String, removal: &Removal) -> SharedString {
     if !removal.kept.is_empty() {
-        text.push_str(&format!(" {} changed since it was installed, so you still have your copy.", files(removal.kept.len())));
+        text.push_str(&format!(" {} changed since the install, so you still have your copy.", files(removal.kept.len())));
     }
     if let Some(folder) = &removal.backups {
         text.push_str(&format!(" The originals are in {}.", folder.display()));
@@ -234,92 +242,6 @@ fn with_kept(mut text: String, removal: &Removal) -> SharedString {
 
 fn files(count: usize) -> String {
     if count == 1 { "1 file".into() } else { format!("{count} files") }
-}
-
-fn megabytes(bytes: u64) -> String {
-    let megabytes = bytes as f64 / (1024.0 * 1024.0);
-    if megabytes < 1024.0 { format!("{megabytes:.1} MB") } else { format!("{:.2} GB", megabytes / 1024.0) }
-}
-
-/// Up to [`MAX_ROWS`] one-line rows, and how many didn't fit.
-fn rows(id: &'static str, count: usize, lines: impl Iterator<Item = String>) -> Vec<AnyElement> {
-    let more = (count > MAX_ROWS).then(|| format!("and {} more", count - MAX_ROWS));
-    let list = lines.take(MAX_ROWS).chain(more).map(|line| text(Text::MonoSmall, line).fg(Fg::Muted));
-    vec![vstack().gap(Space::S0_5).scroll(id).max_height(ListHeight::Short).children(list).into_any_element()]
-}
-
-fn heading(title: &'static str, content: SharedString) -> Stack {
-    vstack().gap(Space::S1).child(text(Text::BodyStrong, title)).child(text(Text::Caption, content).fg(Fg::Muted))
-}
-
-/// What the package is and what installing it does.
-fn summary(ready: &Ready, state: &Packages, packages: &Entity<Packages>) -> Stack {
-    let package = &ready.package;
-    let count = |state: FileState| package.with(state).count();
-    let (new, same, replaced) = (count(FileState::New), count(FileState::Same), count(FileState::Replaces));
-    let mut facts = vec![format!("{} · {}", files(package.files.len()), megabytes(package.size()))];
-    if same > 0 {
-        facts.push(format!("{new} new, {same} already there"));
-    }
-    if let Some(version) = &package.installed {
-        facts.push(format!("Replaces the installed version {version}").trim_end().to_string());
-    }
-
-    let mut body = vstack().gap(Space::S3);
-    if let Some(description) = package.info.description.as_ref().filter(|d| !d.trim().is_empty()) {
-        body = body.child(text(Text::Body, description.clone()));
-    }
-    let mut line = hstack().gap(Space::S2).align(Align::Center);
-    line = line.child(vstack().grow().child(text(Text::Caption, facts.join(" · ")).fg(Fg::Muted)));
-    if let Some(url) = package.info.website.clone().filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
-        let button = Button::new("package-website", "Website").kind(ButtonKind::Ghost).size(ControlSize::Compact);
-        line = line.child(button.on_click(move |_, _, cx| cx.open_url(&url)));
-    }
-    body = body.child(line);
-
-    if replaced > 0 {
-        let toggle = packages.clone();
-        let list = rows("replaced-files", replaced, package.with(FileState::Replaces).map(|f| f.path.clone()));
-        body = body.child(
-            Banner::new("package-replaces", Intent::Caution, Icon::Warning, format!("{} will be replaced", files(replaced)))
-                .message("What's there now is backed up, and comes back when you remove the package.")
-                .rows(list, state.show_replaced)
-                .toggle(state.show_replaced, move |_, cx| {
-                    toggle.update(cx, |s, cx| {
-                        s.show_replaced = !s.show_replaced;
-                        cx.notify();
-                    })
-                }),
-        );
-    }
-    let duplicates = package.duplicates.len();
-    if duplicates > 0 {
-        let toggle = packages.clone();
-        let list = package.duplicates.iter().map(|d| format!("{} {} in {}", d.kind, d.name, d.file));
-        let title = if duplicates == 1 { "1 asset is in another GDT already".into() } else { format!("{duplicates} assets are in other GDTs already") };
-        body = body.child(
-            Banner::new("package-duplicates", Intent::Caution, Icon::Warning, title)
-                .message("The Mod Tools report duplicates until one copy of each is deleted.")
-                .rows(rows("duplicate-assets", duplicates, list), state.show_duplicates)
-                .toggle(state.show_duplicates, move |_, cx| {
-                    toggle.update(cx, |s, cx| {
-                        s.show_duplicates = !s.show_duplicates;
-                        cx.notify();
-                    })
-                }),
-        );
-    }
-    if ready.readme.is_some() || ready.license.is_some() {
-        body = body.child(
-            vstack()
-                .gap(Space::S3)
-                .scroll("package-texts")
-                .max_height(ListHeight::Short)
-                .children(ready.readme.clone().map(|t| heading("Readme", t)))
-                .children(ready.license.clone().map(|t| heading("Licence", t))),
-        );
-    }
-    body
 }
 
 fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
@@ -333,12 +255,12 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
         );
     }
     let mut list = vstack().gap(Space::S0).scroll("installed-packages").max_height(ListHeight::Medium);
-    for (i, receipt) in state.installed.iter().enumerate() {
+    for (i, package) in state.installed.iter().enumerate() {
         if i > 0 {
             list = list.child(divider());
         }
-        let author = receipt.author.as_ref().map(|a| format!("{a} · ")).unwrap_or_default();
-        let (packages, receipt_to_remove) = (packages.clone(), receipt.clone());
+        let author = package.author.as_ref().map(|a| format!("{a} · ")).unwrap_or_default();
+        let (packages, to_remove) = (packages.clone(), package.clone());
         let remove = Button::new(SharedString::from(format!("remove-package-{i}")), "Remove").size(ControlSize::Compact);
         list = list.child(
             hstack()
@@ -349,20 +271,20 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
                 .child(
                     vstack()
                         .grow()
-                        .child(text(Text::BodyStrong, titled(receipt)))
-                        .child(text(Text::Caption, format!("{author}{}", files(receipt.files.len()))).fg(Fg::Muted)),
+                        .child(text(Text::BodyStrong, titled(package)))
+                        .child(text(Text::Caption, format!("{author}{}", files(package.files.len()))).fg(Fg::Muted)),
                 )
-                .child(remove.on_click(move |_, window, cx| confirm_remove(&packages, &receipt_to_remove, window, cx))),
+                .child(remove.on_click(move |_, window, cx| confirm_remove(&packages, &to_remove, window, cx))),
         );
     }
     body.child(Card::new().child(list))
 }
 
-fn confirm_remove(packages: &Entity<Packages>, receipt: &Receipt, window: &mut Window, cx: &mut App) {
-    let (packages, receipt) = (packages.clone(), receipt.clone());
-    let message = "Its files are deleted, and any it replaced are put back. Files you've changed since are kept.";
-    titanium::overlay::confirm(window, cx, format!("Remove {}?", titled(&receipt)), message, Verb::new("Remove"), true, move |_, cx| {
-        packages.update(cx, |s, cx| s.remove(receipt.clone(), cx));
+fn confirm_remove(packages: &Entity<Packages>, package: &Package, window: &mut Window, cx: &mut App) {
+    let (packages, package) = (packages.clone(), package.clone());
+    let message = "What it added goes, and what it replaced comes back. Anything other packages use, or you've changed since, stays.";
+    titanium::overlay::confirm(window, cx, format!("Remove {}?", titled(&package)), message, Verb::new("Remove"), true, move |_, cx| {
+        packages.update(cx, |s, cx| s.remove(package.clone(), cx));
     });
 }
 
@@ -392,7 +314,7 @@ fn show(packages: Entity<Packages>, window: &mut Window, cx: &mut App) {
                 let verb = Verb::new(if ready.package.installed.is_some() { "Update" } else { "Install" });
                 let title = format!("{} {}", info.name.trim(), info.version.as_deref().unwrap_or_default());
                 let install = packages.clone();
-                let mut spec = DialogSpec::new(title.trim_end().to_string(), summary(ready, state, &packages), verb, move |_, cx| {
+                let mut spec = DialogSpec::new(title.trim_end().to_string(), summary::summary(ready, state, &packages), verb, move |_, cx| {
                     install.update(cx, |s, cx| s.install(cx));
                 })
                 .error(state.error.clone())

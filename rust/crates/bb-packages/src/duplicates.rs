@@ -1,13 +1,11 @@
-//! GDT assets a package defines that the Mod Tools already define in another GDT. Theirs to sort out: nothing here
-//! edits a GDT.
+//! Finding a package's GDT assets in the GDTs no package installed. Nothing here edits those: they are the user's.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use bb_fsops::analysis::gdt::gdt_assets;
-use bb_fsops::analysis::parse::parse_legacy_gdt_header;
+use crate::gdt::{Gdt, Key, decode, header_name};
 
 /// The folders gdtdb reads GDTs from.
 const GDT_FOLDERS: [&str; 11] = [
@@ -15,32 +13,13 @@ const GDT_FOLDERS: [&str; 11] = [
     "art_assets", "usermaps", "mods",
 ];
 
-/// An asset defined twice.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Duplicate {
-    /// The type, without `.gdf`.
-    pub kind: String,
-    pub name: String,
-    /// The GDT that already has it, relative to the Mod Tools folder.
-    pub file: String,
-}
-
-fn key(kind: &str, name: &str) -> (String, String) {
-    (kind.to_lowercase(), name.to_lowercase())
-}
-
-/// Assets in `gdts` (path and text) that a GDT under `tools` has too, leaving out the GDTs in `replaced` (lower-case
-/// relative paths), which the package brings its own copy of.
-pub(crate) fn find(tools: &Path, gdts: &[(String, String)], replaced: &HashSet<String>) -> Vec<Duplicate> {
-    let wanted: HashMap<_, _> = gdts
-        .iter()
-        .flat_map(|(path, text)| gdt_assets(Path::new(path), text))
-        .map(|asset| (key(&asset.kind, &asset.name), asset))
-        .collect();
-    if wanted.is_empty() {
+/// The assets in `wanted` that a GDT under `tools` defines, each with that GDT, leaving out the GDTs in `managed`
+/// (lower-case relative paths).
+pub(crate) fn find(tools: &Path, wanted: &HashSet<Key>, managed: &HashSet<String>) -> Vec<(Key, String)> {
+    let names: HashSet<&str> = wanted.iter().map(|(_, name)| name.as_str()).collect();
+    if names.is_empty() {
         return Vec::new();
     }
-
     let mut files = Vec::new();
     for folder in GDT_FOLDERS {
         collect(&tools.join(folder), &mut files);
@@ -49,7 +28,7 @@ pub(crate) fn find(tools: &Path, gdts: &[(String, String)], replaced: &HashSet<S
         .into_iter()
         .filter_map(|file| {
             let relative = file.strip_prefix(tools).ok()?.to_string_lossy().replace('\\', "/");
-            (!replaced.contains(&relative.to_lowercase())).then_some((file, relative))
+            (!managed.contains(&relative.to_lowercase())).then_some((file, relative))
         })
         .collect();
 
@@ -61,14 +40,12 @@ pub(crate) fn find(tools: &Path, gdts: &[(String, String)], replaced: &HashSet<S
             scope.spawn(|| {
                 while let Some((file, relative)) = next.lock().ok().and_then(|mut files| files.next()) {
                     let Ok(bytes) = fs::read(file) else { continue };
-                    let text = String::from_utf8_lossy(&bytes);
-                    let matches = text.lines().filter(|line| line.contains(".gdf\"")).filter_map(|line| {
-                        let (name, kind) = parse_legacy_gdt_header(line.trim())?;
-                        let asset = wanted.get(&key(&kind, &name))?;
-                        let kind = asset.kind.trim_end_matches(".gdf").to_string();
-                        Some(Duplicate { kind, name: asset.name.clone(), file: relative.clone() })
-                    });
-                    let matches: Vec<_> = matches.collect();
+                    let text = decode(&bytes);
+                    if !text.lines().filter_map(header_name).any(|name| names.contains(name.as_str())) {
+                        continue;
+                    }
+                    let assets = Gdt::parse(text).map(|gdt| gdt.blocks).unwrap_or_default();
+                    let matches = assets.into_iter().filter(|b| wanted.contains(&b.key)).map(|b| (b.key, relative.clone()));
                     if let Ok(mut found) = found.lock() {
                         found.extend(matches);
                     }
