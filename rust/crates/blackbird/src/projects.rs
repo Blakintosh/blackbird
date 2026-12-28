@@ -146,8 +146,11 @@ impl Projects {
                     let tools =
                         found.tools_path.map(|t| t.to_string_lossy().into_owned()).unwrap_or_else(|| game.clone());
                     let projects = bo3::project::scan_projects(&game, &probe);
-                    let published =
-                        projects.iter().filter(|p| bb_fsops::is_published(&p.path)).map(Project::key).collect();
+                    let published = projects
+                        .iter()
+                        .filter(|p| bb_fsops::workshop::published_file_id(&p.path).is_some())
+                        .map(Project::key)
+                        .collect();
                     (InstallState::Ready { game, tools }, projects, published)
                 }
                 None => (InstallState::NotFound, Vec::new(), HashSet::new()),

@@ -3,42 +3,14 @@
 //! The rules are `bb_core::build::preset`'s; this module maps settings to them and draws the menu and prompt.
 
 use bb_core::build::preset::{self, BuildPreset as CorePreset};
-use bb_core::build::steps::{CompileMode, LightQuality, MapSteps, ProjectSteps, Zone};
+use bb_core::build::steps::ProjectSteps;
+use bb_services::build_inputs::project_steps;
 use bb_settings::{BuildPreset, ProjectSettings};
-use bo3::project::{Project, ProjectKind};
+use bo3::project::Project;
 use titanium::prelude::*;
 
 use crate::workbench::Workbench;
 use titanium::message::{Choice, Message};
-
-/// What the project builds now, from its saved steps (a mod with no saved zones links all of them).
-pub fn steps_of(project: &Project, ps: &ProjectSettings) -> ProjectSteps {
-    match project.kind {
-        ProjectKind::Map => ProjectSteps::Map {
-            name: project.name.clone(),
-            steps: MapSteps {
-                compile: ps.is_compile_checked,
-                compile_mode: CompileMode::from_index(ps.compile_mode.index()),
-                light: ps.is_light_checked,
-                light_quality: LightQuality::from_index(ps.light_quality.index()),
-                link: ps.is_link_checked,
-            },
-        },
-        ProjectKind::Mod => ProjectSteps::Mod {
-            name: project.name.clone(),
-            link: ps.is_link_checked,
-            zones: project
-                .zones
-                .iter()
-                .map(|z| Zone {
-                    mod_name: project.name.clone(),
-                    name: z.name.clone(),
-                    checked: ps.checked_zones.as_ref().is_none_or(|saved| saved.iter().any(|n| n == &z.name)),
-                })
-                .collect(),
-        },
-    }
-}
 
 /// Writes steps back into the project's settings.
 pub fn store(ps: &mut ProjectSettings, steps: &ProjectSteps) {
@@ -107,7 +79,7 @@ fn matching_candidates(ps: &ProjectSettings) -> Vec<CorePreset> {
 
 /// The preset button's face: a matching preset's name, "All steps", or "Custom".
 pub fn label(project: &Project, ps: &ProjectSettings) -> String {
-    preset::label(&matching_candidates(ps), &steps_of(project, ps))
+    preset::label(&matching_candidates(ps), &project_steps(project, ps))
 }
 
 impl Workbench {
@@ -120,7 +92,7 @@ impl Workbench {
         let key = project.key().to_string();
         self.settings.update(cx, |s, cx| {
             s.update_project(&key, cx, |ps| {
-                let steps = steps_of(&project, ps);
+                let steps = project_steps(&project, ps);
                 let next = f(ps, &steps);
                 store(ps, &next);
             })
@@ -161,7 +133,7 @@ impl Workbench {
         let catalogue = self.launch_env.as_ref().map(|env| env.modules.clone()).unwrap_or_default();
         self.settings.update(cx, |s, cx| {
             s.update_project(&key, cx, |ps| {
-                let next = preset::save(&presets_of(ps), &saved, &steps_of(&project, ps));
+                let next = preset::save(&presets_of(ps), &saved, &project_steps(&project, ps));
                 // The project takes the defaults the preset records, so it matches what was just saved.
                 let values = catalogue.preset(&ps.module_settings);
                 for (id, values) in &values {
@@ -206,7 +178,7 @@ impl Workbench {
     pub(crate) fn prompt_save_build_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
-        let suggested = preset::matching(&matching_candidates(&ps), &steps_of(&project, &ps))
+        let suggested = preset::matching(&matching_candidates(&ps), &project_steps(&project, &ps))
             .map(|p| p.name.clone())
             .unwrap_or_default();
         let bench = cx.entity();
@@ -255,7 +227,7 @@ fn open_save_prompt(bench: Entity<Workbench>, suggested: String, window: &mut Wi
 /// preset…", and "Delete preset ▸" when there are presets.
 pub fn menu(bench: &Entity<Workbench>, project: &Project, ps: &ProjectSettings) -> Vec<MenuEntry> {
     let presets = presets_of(ps);
-    let steps = steps_of(project, ps);
+    let steps = project_steps(project, ps);
     let matching = preset::matching(&matching_candidates(ps), &steps).map(|p| p.name.clone());
     let mut entries: Vec<MenuEntry> = presets
         .iter()
@@ -334,7 +306,7 @@ mod tests {
     use super::*;
 
     fn map() -> Project {
-        Project { kind: ProjectKind::Map, name: "zm_test".into(), path: PathBuf::from("x"), zones: Vec::new() }
+        Project { kind: bo3::ProjectKind::Map, name: "zm_test".into(), path: PathBuf::from("x"), zones: Vec::new() }
     }
 
     #[test]
@@ -348,15 +320,15 @@ mod tests {
         assert_eq!(label(&map(), &ps), "All steps");
         ps.is_light_checked = false;
         assert_eq!(label(&map(), &ps), "Custom");
-        ps.build_presets = preset::save(&[], "Quick", &steps_of(&map(), &ps)).iter().map(from_core).collect();
+        ps.build_presets = preset::save(&[], "Quick", &project_steps(&map(), &ps)).iter().map(from_core).collect();
         assert_eq!(label(&map(), &ps), "Quick");
         assert_eq!(palette_entries(&ps)[0].1, "Build preset: Quick");
         assert_eq!(palette_entries(&ps)[0].2, "Compile · Link");
-        let mut all = steps_of(&map(), &ps);
+        let mut all = project_steps(&map(), &ps);
         all.enable_all();
         store(&mut ps, &all);
         assert_eq!(label(&map(), &ps), "All steps");
-        let quick = presets_of(&ps)[0].apply(&steps_of(&map(), &ps));
+        let quick = presets_of(&ps)[0].apply(&project_steps(&map(), &ps));
         store(&mut ps, &quick);
         assert!(!ps.is_light_checked && ps.is_compile_checked && ps.is_link_checked);
     }

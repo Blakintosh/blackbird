@@ -29,7 +29,7 @@ fn workshop_details(folder: &Path) -> (String, Vec<Version>) {
         return ("Not published to the Workshop.".to_string(), Vec::new());
     }
     let data = bb_fsops::workshop::read_workshop_json(&zone);
-    let profiles = bb_fsops::workshop::read_workshop_profiles(&zone, data.as_ref());
+    let profiles = bb_fsops::workshop::read_profiles(&zone, data.as_ref());
     let versions = profiles
         .profiles
         .iter()

@@ -1,5 +1,5 @@
 use super::*;
-use crate::workshop::{WorkshopItem, read_workshop_json, read_workshop_profiles};
+use crate::workshop::{WorkshopItem, read_profiles, read_workshop_json};
 
 const ZONE: &[u8] = b"\xEF\xBB\xBF>mode,zm\r\nscriptparsetree,scripts/zm/zm_test.gsc\r\nscriptparsetree,scripts/zm/zm_testing_util.gsc\r\n";
 const SCRIPT_ANSI: &[u8] = b"// caf\xE9 zm_test\r\n#define ZM_TEST_MAX 4\r\n#using scripts\\zm\\zm_testing_util;\r\nfunction zm_test_main() { level.zm_test = \"Zm_Test\"; }\r\n";
@@ -113,7 +113,7 @@ fn bb_ops_04_rename_replaces_tokens_in_files_and_names() {
         },
         "workshop.json becomes the active version"
     );
-    let profiles = read_workshop_profiles(&zone, None);
+    let profiles = read_profiles(&zone, None);
     let ids: Vec<(&str, &str, &str)> = profiles
         .profiles
         .iter()

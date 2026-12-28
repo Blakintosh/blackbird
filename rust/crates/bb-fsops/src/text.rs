@@ -160,12 +160,16 @@ pub fn describe_io(error: &io::Error) -> &'static str {
     const LOCK_VIOLATION: i32 = 33;
     const HANDLE_DISK_FULL: i32 = 39;
     const DISK_FULL: i32 = 112;
+    const PATH_NOT_FOUND: i32 = 3;
+    const FILENAME_EXCED_RANGE: i32 = 206;
     match (error.kind(), error.raw_os_error()) {
         (io::ErrorKind::PermissionDenied, _) => {
             "Windows denied access. Close anything using these files, or check the folder's permissions."
         }
         (_, Some(SHARING_VIOLATION | LOCK_VIOLATION)) => "A file is open in another program. Close it and try again.",
         (_, Some(DISK_FULL | HANDLE_DISK_FULL)) => "The disk is full.",
+        (_, Some(PATH_NOT_FOUND)) => "A folder it needed isn't there any more.",
+        (_, Some(FILENAME_EXCED_RANGE)) => "A path is too long for Windows.",
         (io::ErrorKind::NotFound, _) => "A file it needed isn't there any more.",
         _ => "Windows couldn't read or write a file.",
     }

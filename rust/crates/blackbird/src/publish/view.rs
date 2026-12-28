@@ -70,7 +70,7 @@ impl PublishModel {
                 let url = if needs_legal_agreement {
                     flow::WORKSHOP_AGREEMENT_URL.to_owned()
                 } else {
-                    bb_workshop::published::page_url(file_id)
+                    bb_workshop::files::page_url(file_id)
                 };
                 let verb = if needs_legal_agreement { "Open Workshop agreement" } else { "Open Workshop page" };
                 (verb.into(), Box::new(move |_, cx: &mut App| cx.open_url(&url)))

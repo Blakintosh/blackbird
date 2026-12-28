@@ -32,4 +32,3 @@ pub use rename::{
     map_source_conflict, map_source_path, rename_project, renamed_quick_launch_map,
 };
 pub use template::{CreateError, create_map_from_template, create_mod};
-pub use workshop::is_published;

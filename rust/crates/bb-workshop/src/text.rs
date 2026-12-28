@@ -1,7 +1,4 @@
-//! Plain-language text shared by the Workshop modules: counts with thousands separators, "a, b, and c", and one
-//! sentence for an IO failure (the IO half of C# `ErrorText.Describe`).
-
-use std::io;
+//! Plain-language text shared by the Workshop modules: counts with thousands separators, "a, b, and c".
 
 /// `{n:N0}`: `1,234`.
 #[must_use]
@@ -24,30 +21,6 @@ pub fn join_with_and(items: &[&str]) -> String {
         [a, b] => format!("{a} and {b}"),
         [init @ .., last] => format!("{}, and {last}", init.join(", ")),
     }
-}
-
-const SHARING_VIOLATION: i32 = 32;
-const LOCK_VIOLATION: i32 = 33;
-const HANDLE_DISK_FULL: i32 = 39;
-const DISK_FULL: i32 = 112;
-const PATH_NOT_FOUND: i32 = 3;
-const FILENAME_EXCED_RANGE: i32 = 206;
-
-/// One plain sentence for an IO failure, as C# `ErrorText.Describe` words it.
-#[must_use]
-pub fn describe_io(error: &io::Error) -> String {
-    match (error.kind(), error.raw_os_error()) {
-        (_, Some(SHARING_VIOLATION | LOCK_VIOLATION)) => "A file is open in another program. Close it and try again.",
-        (_, Some(DISK_FULL | HANDLE_DISK_FULL)) => "The disk is full.",
-        (_, Some(PATH_NOT_FOUND)) => "A folder it needed isn't there any more.",
-        (_, Some(FILENAME_EXCED_RANGE)) => "A path is too long for Windows.",
-        (io::ErrorKind::PermissionDenied, _) => {
-            "Windows denied access. Close anything using these files, or check the folder's permissions."
-        }
-        (io::ErrorKind::NotFound, _) => "A file it needed isn't there any more.",
-        _ => "Windows couldn't read or write a file.",
-    }
-    .to_owned()
 }
 
 #[cfg(test)]

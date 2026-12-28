@@ -5,12 +5,18 @@
 //! sit beside `zone` in the project folder so they never ship to subscribers. Older builds kept them in `zone`: that
 //! copy is read as a fallback and moved out on the next save. A Workshop file that isn't valid JSON blocks every
 //! write, because it may hold the only copy of the Workshop ID.
+//!
+//! Publishing, Rename and Duplicate all go through here, so there is one reader and one writer of these files.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::model::{Profiles, WorkshopItem};
+use crate::json::to_dotnet_json;
+
+pub use item::{Profile, Profiles, Visibility, WorkshopItem, parse_file_id};
+
+mod item;
 
 /// Treyarch's file, in `zone`.
 pub const WORKSHOP_JSON_NAME: &str = "workshop.json";
@@ -53,7 +59,7 @@ fn io_err(path: &Path) -> impl FnOnce(io::Error) -> WorkshopFileError + '_ {
     move |source| WorkshopFileError::Io { path: path.to_owned(), source }
 }
 
-pub(crate) fn file_name(path: &Path) -> String {
+pub fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -160,6 +166,33 @@ fn ensure_not_corrupt(zone: &Path) -> Result<(), WorkshopFileError> {
     }
 }
 
+/// Whether the project has any Workshop metadata (Project info shows "Not published to the Workshop." without any).
+#[must_use]
+pub fn has_metadata(zone: &Path) -> bool {
+    zone.join(WORKSHOP_JSON_NAME).is_file() || existing_profiles_path(zone).is_some()
+}
+
+/// The item the Workshop page opens: the active version's, else `workshop.json`'s, else any published version's
+/// (C# `ReadWorkshopFileId`; BB-PROJ-04).
+#[must_use]
+pub fn published_file_id(project_folder: &Path) -> Option<u64> {
+    let zone = project_folder.join("zone");
+    let data = read_workshop_json(&zone);
+    let mut profiles = read_profiles(&zone, data.as_ref());
+    profiles
+        .active()
+        .item()
+        .published_file_id()
+        .or_else(|| data.as_ref().and_then(WorkshopItem::published_file_id))
+        .or_else(|| profiles.profiles.iter().find_map(|p| p.item().published_file_id()))
+}
+
+/// The item's page on the Steam Community.
+#[must_use]
+pub fn page_url(file_id: u64) -> String {
+    format!("https://steamcommunity.com/sharedfiles/filedetails/?id={file_id}")
+}
+
 /// Parses `workshop.json` text; invalid or `null` is `None`.
 #[must_use]
 pub fn parse_workshop_json(text: &str) -> Option<WorkshopItem> {
@@ -189,18 +222,13 @@ pub fn read_profiles(zone: &Path, fallback: Option<&WorkshopItem>) -> Profiles {
     parse_profiles(text.as_deref(), fallback)
 }
 
-/// Pretty JSON as System.Text.Json writes it with `WriteIndented` (two spaces).
-fn to_json<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_default()
-}
-
 /// Writes `zone\workshop.json`. Either Workshop file corrupt leaves both alone.
 pub fn write_workshop_json(zone: &Path, data: &mut WorkshopItem) -> Result<(), WorkshopFileError> {
     ensure_not_corrupt(zone)?;
     fs::create_dir_all(zone).map_err(io_err(zone))?;
     remap_media_paths(data, zone, &MovedMedia::default());
     let path = zone.join(WORKSHOP_JSON_NAME);
-    bb_fsops::atomic::write(&path, to_json(data)).map_err(io_err(&path))
+    crate::atomic::write(&path, to_dotnet_json(data)).map_err(io_err(&path))
 }
 
 /// Writes the versions file to the project folder. An older build's copy in `zone`, and its `zone\workshop_media`,
@@ -217,7 +245,7 @@ pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, Wo
     let had_project_copy = path.is_file();
     let project = project_folder_of(zone);
     fs::create_dir_all(&project).map_err(io_err(&project))?;
-    bb_fsops::atomic::write(&path, to_json(data)).map_err(io_err(&path))?;
+    crate::atomic::write(&path, to_dotnet_json(data)).map_err(io_err(&path))?;
 
     // zone's copy was what this save migrated, unless the project folder already had one: then zone's is a
     // separate older copy, kept beside it rather than lost.
@@ -282,29 +310,6 @@ impl MovedMedia {
     }
 }
 
-fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk_files(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
-fn walk_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            out.push(path.clone());
-            walk_dirs(&path, out);
-        }
-    }
-}
-
 /// Moves an older build's `zone\workshop_media` into the project folder's, never overwriting: a clashing name
 /// gets a number. A file that won't move (open elsewhere) stays and is tried again on the next save.
 pub fn migrate_legacy_media(zone: &Path) -> MovedMedia {
@@ -314,8 +319,7 @@ pub fn migrate_legacy_media(zone: &Path) -> MovedMedia {
         return moved;
     }
     let target = media_folder(zone);
-    let mut files = Vec::new();
-    walk_files(&legacy, &mut files);
+    let (files, mut folders) = crate::walk::entries_recursive(&legacy).unwrap_or_default();
     for file in files {
         let Ok(relative) = file.strip_prefix(&legacy) else { continue };
         let destination = target.join(relative);
@@ -329,8 +333,6 @@ pub fn migrate_legacy_media(zone: &Path) -> MovedMedia {
         }
     }
 
-    let mut folders = Vec::new();
-    walk_dirs(&legacy, &mut folders);
     folders.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
     folders.push(legacy);
     for folder in folders {
@@ -433,5 +435,4 @@ pub fn is_workshop_image(path: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "files_tests.rs"]
 mod tests;

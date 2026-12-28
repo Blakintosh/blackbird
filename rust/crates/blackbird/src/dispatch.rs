@@ -308,9 +308,9 @@ impl Workbench {
 
     /// Opens the project's Workshop page, or copies its link.
     fn workshop_page(&mut self, folder: PathBuf, copy: bool, cx: &mut Context<Self>) {
-        let look = cx.guarded_spawn(async move { bb_workshop::published::project_workshop_file_id(&folder) });
+        let look = cx.guarded_spawn(async move { bb_workshop::files::published_file_id(&folder) });
         self.open_task = Some(cx.spawn(async move |this, cx| {
-            let url = look.await.map(bb_workshop::published::page_url);
+            let url = look.await.map(bb_workshop::files::page_url);
             this.update(cx, |this, cx| match url {
                 Some(url) if copy => {
                     cx.write_to_clipboard(ClipboardItem::new_string(url));

@@ -364,17 +364,16 @@ fn update_renamed_workshop_identity(
         return Ok(());
     }
     let current = workshop::read_workshop_json(&zone);
-    let mut profiles = workshop::read_workshop_profiles(&zone, current.as_ref());
+    let mut profiles = workshop::read_profiles(&zone, current.as_ref());
     for item in profiles.profiles.iter_mut().filter_map(|p| p.workshop_json.as_mut()) {
-        item.folder_name = name.to_owned();
-        item.kind = kind.as_str().to_owned();
+        item.ensure_identity(kind, name);
         if !display_name.trim().is_empty() {
             item.title = display_name.to_owned();
         }
     }
-    let active = profiles.active_item().cloned_clean();
-    workshop::write_workshop_profiles(&zone, &profiles).map_err(StepError::Workshop)?;
-    workshop::write_workshop_json(&zone, &active).map_err(StepError::Workshop)
+    let mut active = profiles.active().item();
+    workshop::write_profiles(&zone, &mut profiles).map_err(StepError::Workshop)?;
+    workshop::write_workshop_json(&zone, &mut active).map_err(StepError::Workshop)
 }
 
 /// A duplicate that was made.
@@ -499,12 +498,11 @@ fn reset_copied_workshop_identity(
         return Ok(());
     };
     data.publisher_id = String::new();
-    data.folder_name = name.to_owned();
-    data.kind = kind.as_str().to_owned();
+    data.ensure_identity(kind, name);
     if !display_name.trim().is_empty() {
         data.title = display_name.to_owned();
     }
-    workshop::write_workshop_json(&zone, &data).map_err(StepError::Workshop)
+    workshop::write_workshop_json(&zone, &mut data).map_err(StepError::Workshop)
 }
 
 #[cfg(test)]

@@ -346,7 +346,7 @@ pub trait SteamApi: Send + Sync {
 
     /// The item's page.
     fn page_url(&self, file_id: u64) -> String {
-        crate::published::page_url(file_id)
+        crate::files::page_url(file_id)
     }
 
     /// Exit: shuts Steam down and waits for it (BB-BOOT-09). Nothing for an API with nothing running.

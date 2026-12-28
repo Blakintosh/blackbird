@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::{CHANGELOG_MAX_BYTES, Check, DESCRIPTION_MAX_BYTES, PREVIEW_MAX_BYTES, Section, Severity, TITLE_MAX_BYTES};
 use crate::files::is_workshop_image;
-use crate::text::{describe_io, n0};
+use crate::text::n0;
 
 /// What a check knows about an image file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +37,7 @@ impl MediaProbe for FsProbe {
         match std::fs::metadata(path) {
             Ok(meta) => FileStat::Size(meta.len()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => FileStat::Missing,
-            Err(e) => FileStat::Unreadable(describe_io(&e)),
+            Err(e) => FileStat::Unreadable(bb_fsops::text::describe_io(&e).to_owned()),
         }
     }
 }

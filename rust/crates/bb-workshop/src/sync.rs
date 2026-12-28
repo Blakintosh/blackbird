@@ -214,7 +214,8 @@ fn download_image(
             name.rfind('.').map_or(name, |dot| &name[..dot]).to_owned()
         };
         let file_name = make_safe_file_name(&format!("{stem}{extension}"));
-        save_without_overwrite(media_folder, &file_name, &response.body).map_err(|e| crate::text::describe_io(&e))
+        save_without_overwrite(media_folder, &file_name, &response.body)
+            .map_err(|e| bb_fsops::text::describe_io(&e).to_owned())
     });
     match result {
         Ok(path) => Some(path),

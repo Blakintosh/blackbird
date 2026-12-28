@@ -1,5 +1,4 @@
 use super::*;
-use crate::model::{Profile, Visibility};
 
 /// `<tmp>\mods\demo\zone`, created.
 fn project() -> (tempfile::TempDir, PathBuf) {
@@ -36,12 +35,6 @@ fn bb_ws_05_profiles_round_trip_beside_zone() {
     let read_back = read_profiles(&zone, read_workshop_json(&zone).as_ref());
     assert_eq!(read_back, profiles);
     assert_eq!(read_workshop_json(&zone).unwrap().title, "Canary build");
-
-    // The C# property names and order, two-space indented.
-    let text = fs::read_to_string(zone.join(WORKSHOP_JSON_NAME)).unwrap();
-    assert!(text.starts_with("{\n  \"PublisherID\": \"\",\n  \"Title\": \"Canary build\""), "{text}");
-    let text = fs::read_to_string(profiles_path(&zone)).unwrap();
-    assert!(text.starts_with("{\n  \"activeProfileId\": \"canary\",\n  \"profiles\": ["), "{text}");
 }
 
 #[test]
@@ -193,4 +186,54 @@ fn workshop_image_extensions() {
     assert!(is_workshop_image("C:\\x\\a.JPEG"));
     assert!(!is_workshop_image("a.bmp"));
     assert!(!is_workshop_image("dir.png\\a"));
+}
+
+#[test]
+fn bb_proj_04_the_page_is_the_active_versions_then_workshop_jsons_then_any() {
+    let (_dir, zone) = project();
+    let project = project_folder_of(&zone);
+    let json = |text: &str| fs::write(zone.join(WORKSHOP_JSON_NAME), text).unwrap();
+    assert_eq!(published_file_id(&project), None);
+    for (text, id) in [
+        (r#"{"PublisherID":"0","Title":null}"#, None),
+        (r#"{"PublisherID":" 3141 "}"#, Some(3141)),
+        (r#"{"PublisherID":2718}"#, Some(2718)),
+        (r#"{"PublisherID":"-1"}"#, None),
+    ] {
+        json(text);
+        assert_eq!(published_file_id(&project), id, "{text}");
+    }
+
+    let versions = |active: &str| {
+        let text = r#"{"activeProfileId":"ACTIVE","profiles":[
+            {"id":"beta","name":"Beta","workshopJson":{"PublisherID":""}},
+            {"id":"stable","name":"Stable","workshopJson":{"PublisherID":"99"}}]}"#;
+        fs::write(project.join(PROFILES_NAME), text.replace("ACTIVE", active)).unwrap();
+    };
+    versions("beta");
+    assert_eq!(published_file_id(&project), Some(99), "no other has an ID");
+    json(r#"{"PublisherID":"7"}"#);
+    assert_eq!(published_file_id(&project), Some(7));
+    versions("stable");
+    assert_eq!(published_file_id(&project), Some(99));
+    fs::write(project.join(PROFILES_NAME), "{ not json").unwrap();
+    assert_eq!(published_file_id(&project), Some(7), "a versions file that won't parse is as good as none");
+}
+
+#[test]
+fn bb_ops_04_workshop_json_is_written_like_system_text_json() {
+    let (_dir, zone) = project();
+    let mut item = WorkshopItem {
+        publisher_id: "12".into(),
+        title: "Zé <Map>".into(),
+        kind: "map".into(),
+        folder_name: "zm_test".into(),
+        ..WorkshopItem::default()
+    };
+    write_workshop_json(&zone, &mut item).unwrap();
+    assert_eq!(
+        fs::read_to_string(zone.join(WORKSHOP_JSON_NAME)).unwrap(),
+        "{\r\n  \"PublisherID\": \"12\",\r\n  \"Title\": \"Z\\u00E9 \\u003CMap\\u003E\",\r\n  \"Description\": \"\",\r\n  \"Thumbnail\": \"\",\r\n  \"Type\": \"map\",\r\n  \"FolderName\": \"zm_test\",\r\n  \"Tags\": \"\",\r\n  \"Visibility\": \"Private\",\r\n  \"Changelog\": \"\",\r\n  \"PreviewImages\": []\r\n}"
+    );
+    assert_eq!(read_workshop_json(&zone), Some(item));
 }
