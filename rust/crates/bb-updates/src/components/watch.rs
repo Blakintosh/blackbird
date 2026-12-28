@@ -481,6 +481,8 @@ impl ComponentUpdates {
         if !matches!(self.phase, ComponentPhase::Ready | ComponentPhase::Failed) {
             return;
         }
+        // Asked for from Tools > Components after Later: the chip comes back, with its "Don't wait".
+        self.snoozed = false;
         let wanted = |i: &UpdateItem| id.as_deref().is_none_or(|id| i.id() == id);
         // A download that failed is tried again first; the install is the click after it.
         let missing: Vec<String> =

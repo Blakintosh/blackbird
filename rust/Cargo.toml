@@ -22,11 +22,11 @@ smol = "2"
 # The design system, the harness and the Win32 helpers Blackbird shares with Apex live in titanium-kit. To work on
 # them alongside Blackbird, patch these to a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "e66e5fef35399f01438996e9a301de71a7a7d683" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "e66e5fef35399f01438996e9a301de71a7a7d683" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "e66e5fef35399f01438996e9a301de71a7a7d683" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "734665b43fbfd96eab45514b8d1e34ab35d35b12" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "734665b43fbfd96eab45514b8d1e34ab35d35b12" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "734665b43fbfd96eab45514b8d1e34ab35d35b12" }
 # The lints the kit shares with its apps; xtask runs them.
-titanium-lint = { git = "https://github.com/Blakintosh/titanium-kit", rev = "e66e5fef35399f01438996e9a301de71a7a7d683" }
+titanium-lint = { git = "https://github.com/Blakintosh/titanium-kit", rev = "734665b43fbfd96eab45514b8d1e34ab35d35b12" }
 # The module manifests and the install engine, shared with the GSCode installer.
 gsi-manifest = { git = "https://github.com/Blakintosh/bo3mt-installer", rev = "bde8410275eb0dff6117a4f887ab19db938f6633" }
 gsi-engine = { git = "https://github.com/Blakintosh/bo3mt-installer", rev = "bde8410275eb0dff6117a4f887ab19db938f6633" }

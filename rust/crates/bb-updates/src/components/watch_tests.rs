@@ -389,6 +389,14 @@ fn bb_comp_11_later_while_waiting_stops_waiting() {
     assert_eq!(m.phase(), ComponentPhase::Ready);
     assert!(!m.is_shown());
     assert_eq!(m.install_text(), "Install");
+    // Asked for again from Tools > Components, it can be told not to wait again.
+    let only = || Some("dragon".to_string());
+    let purpose = ProbePurpose::Install { only: only() };
+    let (again, _) = step(
+        &m,
+        [ComponentEvent::Install { id: only() }, ComponentEvent::BlockerProbed { purpose, blocker: Some("x".into()) }],
+    );
+    assert_eq!((again.phase(), again.is_shown(), again.later_text()), (ComponentPhase::Waiting, true, "Don't wait"));
     // A check the user asks for un-snoozes without starting another.
     let (m, fx) = step(&m, [ComponentEvent::Check { user_asked: true, enabled: true }]);
     assert!(m.is_shown() && fx.is_empty());

@@ -67,6 +67,8 @@ pub enum F5 {
     Build(BuildMode),
 }
 
+/// A mod's Link is asked for and has nothing to link.
+pub const NO_ZONE: &str = "Tick a zone in the project list to link.";
 pub const ALREADY_RUNNING: &str = "A build is already running. Use Cancel to stop it.";
 pub const NOTHING_TO_BUILD: &str = "Select a project and at least one build step.";
 pub const NO_STEPS_GAME_RUNNING: &str = "No build steps selected, and the game is already running.";
@@ -109,7 +111,7 @@ impl BuildContext {
         } else if self.is_map {
             "Tick Compile, Light or Link to build."
         } else if self.link_checked {
-            "Tick a zone in the project list to link."
+            NO_ZONE
         } else {
             "Tick Link to build this mod."
         }

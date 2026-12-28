@@ -45,8 +45,6 @@ pub enum Output {
     Text(String),
     /// The process ended. `code` is None when it couldn't be read (killed before it could report).
     Exited { code: Option<i32> },
-    /// It couldn't start.
-    Failed(String),
 }
 
 /// Where output goes: a std channel (tests, threads) or an async channel (the app's tasks).
@@ -329,11 +327,9 @@ mod tests {
     fn collect(rx: Receiver<Output>) -> (String, Option<i32>) {
         let mut text = String::new();
         loop {
-            match rx.recv_timeout(Duration::from_secs(20)) {
-                Ok(Output::Text(t)) => text.push_str(&t),
-                Ok(Output::Exited { code }) => return (text, code),
-                Ok(Output::Failed(e)) => return (e, None),
-                Err(_) => return (text, None),
+            match rx.recv_timeout(Duration::from_secs(20)).expect("its exit was never reported") {
+                Output::Text(t) => text.push_str(&t),
+                Output::Exited { code } => return (text, code),
             }
         }
     }
@@ -362,7 +358,7 @@ mod tests {
         assert!(matches!(rx.recv_timeout(Duration::from_secs(20)), Ok(Output::Text(_))));
         run.kill();
         let (_text, code) = collect(rx);
-        assert_ne!(code, Some(0));
+        assert_eq!(code, Some(1));
         assert!(run.job.wait_until_empty(Some(Duration::from_secs(20))).unwrap(), "ping outlived the job");
     }
 

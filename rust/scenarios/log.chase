@@ -36,6 +36,11 @@ click #expand-output
 expect #log/scrollbar | not value ^= 300 of
 click #expand-output
 expect #log/scrollbar | value ^= 300 of
+# So is the place read before a filter.
+click #warnings
+expect #log-matches | value ~ of 31 lines
+key escape
+expect #log/scrollbar | value ^= 300 of
 # Again from another place.
 scroll -100 role:log
 expect #log/scrollbar | value ^= 200 of

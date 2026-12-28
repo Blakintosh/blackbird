@@ -383,14 +383,6 @@ impl BuildSession {
                         .ok();
                         return;
                     }
-                    Next::Process(Output::Failed(message)) => {
-                        this.update(cx, |this, cx| {
-                            let at_ms = this.now_ms();
-                            this.dispatch(BuildEvent::StepFailedToStart { key, message, at_ms }, cx);
-                        })
-                        .ok();
-                        return;
-                    }
                     Next::Gone => return,
                 }
             }

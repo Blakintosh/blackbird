@@ -36,7 +36,7 @@ pub fn capture(exe: &str, args: &[&str], env: &[(String, String)], timeout: Dura
         match left.and_then(|left| rx.recv_timeout(left).ok()) {
             Some(Output::Text(t)) => text.push_str(&t),
             Some(Output::Exited { .. }) => return Some(text),
-            Some(Output::Failed(_)) | None => {
+            None => {
                 running.kill();
                 return None;
             }

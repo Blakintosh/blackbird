@@ -8,6 +8,8 @@ use titanium::prelude::*;
 pub struct LogModel {
     pub store: LogStore,
     pub place: LogPlace,
+    /// Where the whole log was when a filter took over, for when it goes. None: its end.
+    unfiltered: Option<LogMark>,
     /// The filter a line was opened from, and that line, for Esc to go back to.
     matches: Option<(Filter, usize)>,
     /// True while a saved log is being read, so the view stays blank instead of showing the empty state.
@@ -22,6 +24,7 @@ impl LogModel {
         LogModel {
             store: LogStore::new(),
             place: LogPlace::default(),
+            unfiltered: None,
             matches: None,
             loading: false,
             load: None,
@@ -56,6 +59,7 @@ impl LogModel {
                 let filter = this.store.filter().clone();
                 this.store = store;
                 this.set_filter(filter);
+                this.unfiltered = None;
                 this.loading = false;
                 let took = bb_services::settings::SystemClock.now().duration_since(started).unwrap_or_default();
                 this.switch_ms.push(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
@@ -72,6 +76,7 @@ impl LogModel {
         let filter = Filter { severity: Severity::All, ..self.store.filter().clone() };
         self.store = LogStore::new();
         self.set_filter(filter);
+        self.unfiltered = None;
         self.place.to_end();
         self.loading = false;
         self.load = None;
@@ -86,10 +91,20 @@ impl LogModel {
         cx.notify();
     }
 
-    /// Shows the lines `filter` lets through.
+    /// Shows the lines `filter` lets through. Without one, the log is back where it was before the first.
     fn set_filter(&mut self, filter: Filter) {
+        let (was, is) = (self.is_filtered(), filter != Filter::default());
+        if !was && is {
+            self.unfiltered = Some(self.place.mark());
+        }
         self.place.refiltered();
         self.store.set_filter(filter);
+        if was && !is {
+            match self.unfiltered.take() {
+                Some(mark) => self.place.back_to(mark),
+                None => self.place.to_end(),
+            }
+        }
     }
 
     pub fn toggle_severity(&mut self, severity: Severity, cx: &mut Context<Self>) {

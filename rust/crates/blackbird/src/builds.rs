@@ -33,6 +33,17 @@ const LAUNCH_TAKEN: &str = "This build already has it. Change it after the build
 const NOT_RUN_AFTER: &str = "This build ends without running the game.";
 const MOVED: &str = "The projects changed while the build was getting ready. Check them, then build again.";
 
+/// What a build runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Each project's own steps.
+    Steps,
+    /// The same with Link, ticked or not: what Publish needs is what the link makes.
+    WithLink,
+    /// Prepare for publish.
+    Publish,
+}
+
 /// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
 #[derive(Clone)]
 struct Request {
@@ -40,8 +51,7 @@ struct Request {
     selected: Vec<Project>,
     run_after: bool,
     ignore_errors: bool,
-    /// Prepare for publish rather than a build.
-    publish: bool,
+    kind: Kind,
     /// The links the user agreed to run without Dragon.
     stock_anyway: Vec<String>,
 }
@@ -487,7 +497,7 @@ impl Workbench {
                 selected,
                 run_after: mode.runs_after(),
                 ignore_errors: mode.ignores_errors(),
-                publish: false,
+                kind: Kind::Steps,
                 stock_anyway: Vec::new(),
             },
             window,
@@ -498,6 +508,16 @@ impl Workbench {
     /// Prepare for publish (Publish's "Prepare now"): clean generated XPaks to the Recycle Bin, then link all
     /// languages without running the game.
     pub(crate) fn prepare_for_publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.build_for_publish(Kind::Publish, window, cx);
+    }
+
+    /// Publish's "Build now", for a project with nothing linked yet: its steps and a link, whether or not that is
+    /// ticked, without running the game.
+    pub(crate) fn build_and_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.build_for_publish(Kind::WithLink, window, cx);
+    }
+
+    fn build_for_publish(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         if self.session.read(cx).is_running() {
             self.set_status(mode::ALREADY_RUNNING, cx);
             return;
@@ -515,10 +535,29 @@ impl Workbench {
             selected: vec![project],
             run_after: false,
             ignore_errors: false,
-            publish: true,
+            kind,
             stock_anyway: Vec::new(),
         };
+        let key = request.selected[0].key().to_string();
+        let steps = build_inputs::project_steps(
+            &request.selected[0],
+            &self.settings_for(&request, cx).project_or_default(&key),
+        );
+        if kind == Kind::WithLink && !steps.has_steps() {
+            return self.set_status(mode::NO_ZONE, cx);
+        }
         self.plan_and_start(request, window, cx);
+    }
+
+    /// The settings a build is planned from: a copy, so edits made while it runs are for the next one.
+    fn settings_for(&self, request: &Request, cx: &App) -> bb_settings::Settings {
+        let mut settings = self.settings.read(cx).snapshot.as_ref().clone();
+        if request.kind == Kind::WithLink {
+            for project in &request.selected {
+                settings.projects.entry(project.key().to_string()).or_default().is_link_checked = true;
+            }
+        }
+        settings
     }
 
     /// Use the build planner for previews too, including the overlay path and batch ordering.
@@ -583,20 +622,19 @@ impl Workbench {
             Err(work) => return self.set_status(work.wait(), cx),
         }
         let held = self.build_lease.clone();
-        let settings = self.settings.read(cx).snapshot.clone();
+        let settings = self.settings_for(&request, cx);
         let tree: Vec<String> = self.projects.read(cx).projects.iter().map(|p| p.key().to_string()).collect();
         let env = self.env();
         let batch_launch = (request.run_after && request.selected.len() > 1)
             .then(|| self.current_run_target(cx))
             .flatten()
             .map(|t| self.target_command(&request.install, &t, cx));
-        // Capture the settings passed to the planner, even if the user edits them while it runs.
         let summaries = request
             .selected
             .iter()
             .map(|p| {
                 let key = p.key().to_string();
-                let summary = if request.publish {
+                let summary = if request.kind == Kind::Publish {
                     "Prepare for publish · Link all languages".to_string()
                 } else {
                     self.request(p, &settings.project_or_default(&key), cx)
@@ -613,7 +651,7 @@ impl Workbench {
                 if bb_services::modules::is_setup_busy() {
                     return Planned::refused("BO3 Mod Tools Setup is installing something. Wait for it to finish.");
                 }
-                if !request.publish {
+                if request.kind != Kind::Publish {
                     let what = Selection {
                         selected: &request.selected,
                         tree_order: &tree,

@@ -1,6 +1,7 @@
 use super::*;
 use bb_core::build::command::Linker;
 use chrono::TimeZone;
+use serde_json::json;
 
 fn at(seconds: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, 16, 9, 0, 0).single().unwrap() + chrono::Duration::seconds(i64::from(seconds))
@@ -132,36 +133,29 @@ fn bb_drag_06_keeps_old_builds_and_the_newest_hundred() {
     let paths = RegistryPaths::new(Some(data.path()), Path::new("unused"));
     let entry = paths.entry(&install_path, "blackbird");
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-    std::fs::write(
-        &entry,
-        r#"{"last_builds":{"Old":{"time":"2020-01-01T00:00:00.0000000Z","linker":"stock","extra":1},"bad":3}}"#,
-    )
-    .unwrap();
+    // Full but for one, with the oldest, and one that isn't a record at all.
+    let mut builds: serde_json::Map<String, Value> = (1..MAX_PROJECTS)
+        .map(|i| (format!("p{i:03}"), json!({ "time": format!("2026-01-01T00:00:00.{i:07}Z"), "extra": i })))
+        .collect();
+    builds.insert("Old".into(), json!({ "time": "2020-01-01T00:00:00.0000000Z" }));
+    builds.insert("bad".into(), json!(3));
+    std::fs::write(&entry, json!({ "last_builds": builds }).to_string()).unwrap();
 
     let d = dragon();
     let inputs = EntryInputs { install: &install_path, version: "1", exe_path: "", use_dragon: false, dragon: &d };
-    let mut registry = ComponentRegistry::new(paths.clone());
+    let mut registry = ComponentRegistry::new(paths);
     let outcome = LinkOutcome { linker: Linker::Dragon, fell_back: false, exit_code: 0, ran: true };
-    for i in 0..MAX_PROJECTS {
-        registry.record_build(&inputs, &format!("p{i:03}"), &outcome, at(u32::try_from(i).unwrap() + 10));
-    }
-    let root: Value = serde_json::from_str(&std::fs::read_to_string(&entry).unwrap()).unwrap();
-    let builds = root["last_builds"].as_object().unwrap();
-    assert_eq!(builds.len(), MAX_PROJECTS);
-    assert!(!builds.contains_key("Old"), "the oldest went");
-    assert!(!builds.contains_key("bad"), "a record that isn't an object is dropped");
-
+    registry.record_build(&inputs, "new", &outcome, at(10));
     // Same project, other case: replaced, not added.
-    registry.record_build(&inputs, "P000", &outcome, at(500));
-    let root: Value = serde_json::from_str(&std::fs::read_to_string(&entry).unwrap()).unwrap();
-    assert_eq!(root["last_builds"].as_object().unwrap().len(), MAX_PROJECTS);
-    assert_eq!(root["last_builds"]["p000"]["time"], "2026-10-16T09:08:20.0000000Z");
+    registry.record_build(&inputs, "NEW", &outcome, at(500));
 
-    // A fresh registry reads what is there first, an unknown record kept as it was.
-    let mut fresh = ComponentRegistry::new(paths);
-    std::fs::write(&entry, r#"{"last_builds":{"Old":{"time":"2020","linker":"stock","extra":1}}}"#).unwrap();
-    let json = fresh.render(&inputs, at(0));
-    assert!(json.contains("\"extra\": 1"), "{json}");
+    let root: Value = serde_json::from_str(&std::fs::read_to_string(&entry).unwrap()).unwrap();
+    let kept = root["last_builds"].as_object().unwrap();
+    let names: std::collections::BTreeSet<&str> = kept.keys().map(String::as_str).collect();
+    let expected: Vec<String> = (1..MAX_PROJECTS).map(|i| format!("p{i:03}")).collect();
+    assert_eq!(names, expected.iter().map(String::as_str).chain(["new"]).collect());
+    assert_eq!(kept["new"]["time"], "2026-10-16T09:08:20.0000000Z");
+    assert_eq!(kept["p007"]["extra"], 7, "what another version wrote about a project stays");
 }
 
 #[test]

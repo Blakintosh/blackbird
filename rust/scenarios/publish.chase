@@ -5,6 +5,11 @@ key ctrl-a
 type Edited just before the build
 click role:button "Build now"
 expect no role:dialog "Publish to Workshop"
+# No step is ticked, but what Publish asked for is a link.
+timeout 20000
+expect role:status | value ~ Build succeeded · linked
+timeout 3000
+expect #step-link | not checked
 key ctrl-shift-u
 expect role:dialog "Publish to Workshop"
 expect role:textinput "Title" | value = Edited just before the build
