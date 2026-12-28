@@ -3,17 +3,16 @@
 //! from `run.rs`.
 
 use crate::guard::GuardedSpawn as _;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use bb_services::lease::{Held, ToolsLease, Work};
 use bb_services::writes;
 use bb_workshop::bbcode::{self, PreviewLine};
-use bb_workshop::files::{self, DraftFiles, MovedMedia, SaveOutcome};
+use bb_workshop::files::{self, DraftFiles};
 use bb_workshop::flow::{Event, PrepareFailure, PublishFlow};
 use bb_workshop::form::{self, WORKSHOP_TAGS};
-use bb_workshop::model::{Profile, Profiles, RemoteItem, Visibility, WorkshopItem};
+use bb_workshop::model::{Profile, Profiles, Visibility, WorkshopItem};
 use bb_workshop::preflight::{self, Check, Section};
 use bb_workshop::prepare::Upload;
 use bb_workshop::saves::{DraftSaves, OnDisk};
@@ -33,6 +32,15 @@ pub struct Opened {
     pub profiles: Profiles,
     pub checks: Vec<Check>,
     pub media_folder: Option<PathBuf>,
+}
+
+/// What Steam has for the version that's showing.
+pub(super) struct SteamItem {
+    pub(super) file_id: u64,
+    /// Once Steam has said, so updating a public item doesn't ask again.
+    pub(super) visibility: Option<Visibility>,
+    /// The sync check or the pull. It goes with the item: an answer never reaches another version.
+    pub(super) query: Option<Task<()>>,
 }
 
 /// A project's Workshop draft, and the upload that may have its files. There's one per project, and the app keeps it
@@ -70,6 +78,7 @@ pub struct PublishModel {
     pub(super) checks: Vec<Check>,
     pub(super) banner_expanded: bool,
     pub(super) flow: PublishFlow,
+    /// Stops waiting for the upload.
     pub(super) cancel: Cancel,
     /// The neutral footer line ("Unsaved changes", "Draft autosaved 3:41 PM").
     pub(super) draft_status: String,
@@ -77,14 +86,9 @@ pub struct PublishModel {
     pub(super) error: Option<(String, Option<String>)>,
     pub(super) preview: Option<Vec<PreviewLine>>,
     pub(super) media_folder: Option<PathBuf>,
-    /// What Steam last showed for each item's visibility, so updating a public item doesn't ask again.
-    pub(super) known_remote: HashMap<u64, Visibility>,
-    /// The item as Steam had it when the dialog opened (the sync check), and its ID.
-    pub(super) remote: Option<RemoteItem>,
-    pub(super) opened_file_id: Option<u64>,
+    /// Replaced by [`Self::ask_steam`] whenever another draft is in the form.
+    pub(super) steam_item: Option<SteamItem>,
     pub(super) pulling: bool,
-    /// The draft as the dialog opened it: the sync check compares against this.
-    pub(super) opened_draft: WorkshopItem,
     /// The description's key scope, for Ctrl+B, Ctrl+I and Ctrl+U.
     pub(super) bbcode_focus: titanium::actions::FocusHandle,
     /// A file picker that's open (Browse…, Add…).
@@ -94,7 +98,8 @@ pub struct PublishModel {
     media_check: Option<Task<()>>,
     save: Option<Task<()>>,
     pub(super) flow_task: Option<Task<()>>,
-    pub(super) sync_task: Option<Task<()>>,
+    /// A preflight row's fix.
+    pub(super) fix_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -157,11 +162,8 @@ impl PublishModel {
             error: None,
             preview: None,
             media_folder,
-            known_remote: HashMap::new(),
-            remote: None,
-            opened_file_id: None,
+            steam_item: None,
             pulling: false,
-            opened_draft: WorkshopItem::default(),
             bbcode_focus: cx.focus_handle(),
             picker: None,
             autosave: None,
@@ -169,12 +171,10 @@ impl PublishModel {
             media_check: None,
             save: None,
             flow_task: None,
-            sync_task: None,
+            fix_task: None,
             _subscriptions: subscriptions,
         };
         this.load_form(window, cx);
-        this.opened_draft = this.form_item_from(cx);
-        this.opened_file_id = this.opened_draft.published_file_id();
         this.refresh_checks(cx);
         this.title.update(cx, |t, cx| t.focus(window, cx));
         this
@@ -244,6 +244,15 @@ impl PublishModel {
         self.gallery = item.preview_image_list();
         self.gallery_selected = None;
         self.preview = bbcode::preview(&item.description);
+    }
+
+    /// Shows the version that's active now. What's known of the last one's Steam item, and how its upload went, go.
+    fn show_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flow.update(Event::Edited);
+        self.error = None;
+        self.load_form(window, cx);
+        self.refresh_checks(cx);
+        self.ask_steam(cx);
     }
 
     /// Stores the form into the active version.
@@ -408,7 +417,8 @@ impl PublishModel {
 
     /// An edit: the footer says so, and the draft saves once edits pause for 700 ms.
     pub(super) fn queue_autosave(&mut self, cx: &mut Context<Self>) {
-        // Editing moves on from whatever went wrong last.
+        // Editing moves on from however the last upload or save went.
+        self.flow.update(Event::Edited);
         self.error = None;
         self.draft_status = form::UNSAVED.into();
         self.saves.changed();
@@ -438,6 +448,9 @@ impl PublishModel {
         }
         if let Some(held) = self.saves.release() {
             self.write_changes(Some(held), cx);
+            if self.steam_item.is_none() && self.dialog.is_some() {
+                self.ask_steam(cx);
+            }
             self.forget_if_done(cx);
         }
     }
@@ -475,11 +488,11 @@ impl PublishModel {
         }));
     }
 
-    fn saved(&mut self, saved: Result<SaveOutcome, PrepareFailure>, cx: &mut Context<Self>) {
+    fn saved(&mut self, saved: Result<Option<PathBuf>, PrepareFailure>, cx: &mut Context<Self>) {
+        self.media_moved(cx);
         match saved {
-            Ok(outcome) => {
-                self.media_moved(&outcome.moved, cx);
-                self.media_folder = outcome.media_folder;
+            Ok(media_folder) => {
+                self.media_folder = media_folder;
                 if [form::UNSAVED, form::SAVES_AFTER_UPLOAD].contains(&self.draft_status.as_str()) {
                     self.draft_status = format!("Draft autosaved {}", bb_services::tools::local_short_time());
                 }
@@ -527,20 +540,21 @@ impl PublishModel {
 
     /// "Load from disk": what somebody else saved replaces the draft.
     pub(super) fn load_from_disk(&mut self, cx: &mut Context<Self>) {
-        let zone = self.files.zone().to_owned();
-        let read = cx.guarded_spawn(writes::after_saves(move || DraftFiles::open(&zone)));
+        let files = self.files.clone();
+        let read = cx.guarded_spawn(writes::after_saves(move || files.reopen()));
         let window = self.window;
-        self.sync_task = Some(cx.spawn(async move |this, cx| {
+        self.fix_task = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
             cx.update_window(window, |_, window, cx| {
                 this.update(cx, |this, cx| match read {
+                    // Publishing began meanwhile: what's on screen is going up.
+                    _ if this.locked().is_some() => {}
                     Ok((files, mut profiles)) => {
                         this.discard_changes(cx);
                         this.active = active_index(&mut profiles);
                         (this.files, this.profiles) = (files, profiles);
-                        this.load_form(window, cx);
                         this.landed(Ok(()), cx);
-                        this.refresh_checks(cx);
+                        this.show_version(window, cx);
                         this.show_status("Loaded the saved draft");
                     }
                     Err(error) => {
@@ -554,25 +568,24 @@ impl PublishModel {
         }));
     }
 
-    /// Points every version's thumbnail and gallery, and the form, at media moved out of `zone`.
-    pub(super) fn media_moved(&mut self, moved: &MovedMedia, cx: &mut Context<Self>) {
+    /// Points every version's thumbnail and gallery, and the form, at media the draft's saves moved out of `zone`. A
+    /// save that failed may have moved some too.
+    pub(super) fn media_moved(&mut self, cx: &mut Context<Self>) {
+        let (zone, moved) = (self.files.zone(), self.files.moved());
         for profile in &mut self.profiles.profiles {
-            files::remap_media_paths(profile.item_mut(), self.files.zone(), moved);
+            files::remap_media_paths(profile.item_mut(), zone, &moved);
         }
-        if let Some(upload) = &mut self.upload {
-            files::remap_media_paths(&mut upload.item, self.files.zone(), moved);
+        let (thumbnail, gallery) = self.images(cx);
+        let new_thumbnail = files::remap_media_path(&thumbnail, zone, &moved);
+        let new_gallery: Vec<String> = gallery.iter().map(|g| files::remap_media_path(g, zone, &moved)).collect();
+        if new_thumbnail == thumbnail && new_gallery == gallery {
+            return;
         }
-        let thumbnail = self.thumbnail.read(cx).value().to_string();
-        let remapped = files::remap_media_path(&thumbnail, self.files.zone(), moved);
-        let gallery: Vec<String> =
-            self.gallery.iter().map(|g| files::remap_media_path(g, self.files.zone(), moved)).collect();
-        if remapped != thumbnail {
-            self.thumbnail_set(remapped, cx);
+        self.gallery = new_gallery;
+        if new_thumbnail != thumbnail {
+            self.thumbnail_set(new_thumbnail, cx);
         }
-        self.gallery = gallery;
-        if !moved.is_empty() {
-            self.schedule_media_check(cx);
-        }
+        self.schedule_media_check(cx);
     }
 
     fn thumbnail_set(&mut self, value: String, cx: &mut Context<Self>) {
@@ -658,8 +671,7 @@ impl PublishModel {
         self.store_form(cx);
         self.active = index;
         self.profiles.active_profile_id = self.profiles.profiles[index].id.clone();
-        self.load_form(window, cx);
-        self.refresh_checks(cx);
+        self.show_version(window, cx);
         cx.notify();
     }
 
@@ -673,8 +685,7 @@ impl PublishModel {
         });
         self.active = self.profiles.profiles.len() - 1;
         self.profiles.active_profile_id = id;
-        self.load_form(window, cx);
-        self.refresh_checks(cx);
+        self.show_version(window, cx);
         self.save_now(cx);
     }
 
@@ -708,8 +719,7 @@ impl PublishModel {
         self.profiles.profiles.remove(self.active);
         self.active = 0;
         self.profiles.active_profile_id = self.profiles.profiles[0].id.clone();
-        self.load_form(window, cx);
-        self.refresh_checks(cx);
+        self.show_version(window, cx);
         self.save_now(cx);
         cx.notify();
     }

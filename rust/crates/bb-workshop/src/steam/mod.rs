@@ -255,8 +255,6 @@ pub struct UpdateRequest {
     pub change_note: String,
     /// The gallery images, in order. They replace the item's image previews only; videos stay.
     pub preview_images: Vec<String>,
-    /// The item's image preview indices if already known (from the sync check); otherwise Steam is asked.
-    pub existing_image_indices: Option<Vec<u32>>,
 }
 
 /// How an upload ended, when Steam answered (or didn't, in time).

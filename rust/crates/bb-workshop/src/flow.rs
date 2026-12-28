@@ -89,6 +89,8 @@ pub enum Event {
         /// Pull from Workshop is replacing the form.
         pulling: bool,
     },
+    /// The user moved on from how the last upload went: an edit, or another draft in the form.
+    Edited,
     /// Publish (or publish again after a failure).
     Publish {
         /// The draft's item, if it has one.
@@ -159,7 +161,7 @@ pub enum Effect {
         pending_key: String,
     },
     /// Put the new item's ID into the version being uploaded, so a failed upload's retry updates it instead of
-    /// creating another, then save the draft and run `prepare_zone_for_upload` (following any media it moves).
+    /// creating another, then save the draft and run `prepare_zone_for_upload`.
     Prepare {
         /// The item.
         file_id: u64,
@@ -296,6 +298,10 @@ impl PublishFlow {
                 if matches!(state, PublishState::Preflight { .. } | PublishState::Ready) {
                     self.state = self.editing_state();
                 }
+                Vec::new()
+            }
+            (Event::Edited, PublishState::Published { .. } | PublishState::Failed { .. }) => {
+                self.state = self.editing_state();
                 Vec::new()
             }
             (Event::Publish { file_id, pending_key, name }, _) => {

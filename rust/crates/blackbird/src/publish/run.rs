@@ -7,14 +7,14 @@ use bb_services::lease::Work;
 use bb_workshop::files;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
-use bb_workshop::preflight::{ActionKind, Section};
+use bb_workshop::preflight::{ActionKind, Section, replace_section_check};
 use bb_workshop::prepare::{Upload, prepare_upload};
 use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateError, UpdateRequest, UploadProgress};
 use bb_workshop::sync::{self, PullMessage};
 use titanium::prelude::*;
 
 use super::leave::{self, Leaving, Next};
-use super::model::PublishModel;
+use super::model::{PublishModel, SteamItem};
 use crate::workshop::SteamHandle;
 
 impl PublishModel {
@@ -29,7 +29,7 @@ impl PublishModel {
         let profile_id = self.active_profile().id.clone();
         self.upload = Some(Upload { profile_id, item: item.clone() });
         let file_id = item.published_file_id();
-        let remote = file_id.and_then(|id| self.known_remote.get(&id).copied());
+        let remote = self.steam_item.as_ref().filter(|s| Some(s.file_id) == file_id).and_then(|s| s.visibility);
         let Some(ask) = flow::publish_confirmation(item.visibility(), file_id.is_none(), remote, &item.title) else {
             return self.start(cx);
         };
@@ -175,6 +175,7 @@ impl PublishModel {
         self.flow_task = Some(cx.spawn(async move |this, cx| {
             let prepared = prepared.done().await;
             this.update(cx, |m, cx| {
+                m.media_moved(cx);
                 let result = match prepared {
                     None => Err(PrepareFailure {
                         message: "Saving the draft stopped unexpectedly.".into(),
@@ -183,7 +184,6 @@ impl PublishModel {
                         changed_outside: false,
                     }),
                     Some(Ok(prepared)) => {
-                        m.media_moved(&prepared.moved, cx);
                         m.media_folder = prepared.media_folder;
                         if let Some(upload) = &mut m.upload {
                             upload.item = prepared.item;
@@ -207,8 +207,8 @@ impl PublishModel {
         cx: &mut Context<Self>,
     ) {
         let Some(item) = self.upload.as_ref().map(|u| u.item.clone()) else { return };
-        let existing_image_indices =
-            (self.opened_file_id == Some(file_id)).then(|| self.remote.as_ref().map(image_indices)).flatten();
+        // From here Steam's copy may change, whether or not anybody waits to hear.
+        self.forget_steam();
         let request = UpdateRequest {
             file_id,
             title: item.title.clone(),
@@ -219,7 +219,6 @@ impl PublishModel {
             visibility: item.visibility(),
             change_note: item.changelog.clone(),
             preview_images: item.preview_image_list(),
-            existing_image_indices,
         };
         let (sink, progress) = async_channel::unbounded::<UploadProgress>();
         // Steam can go on after the wait is stopped and the dialog closed. It's finished with the files when the channel
@@ -250,7 +249,7 @@ impl PublishModel {
             let uploaded = uploaded.unwrap_or_else(|gone| Err(gone.into()));
             this.update(cx, |m, cx| {
                 if uploaded.as_ref().is_ok_and(|u| u.succeeded()) {
-                    m.known_remote.insert(file_id, visibility);
+                    m.steam_item = Some(SteamItem { file_id, visibility: Some(visibility), query: None });
                 }
                 m.handle(Event::Uploaded(uploaded), cx);
             })
@@ -258,42 +257,53 @@ impl PublishModel {
         }));
     }
 
-    /// The sync check: Steam's copy of the item, compared with the draft as the dialog opened it. A row appears
-    /// only when they differ; it never lands once a pull has replaced the draft or another version is showing.
-    pub(super) fn start_sync_check(&mut self, cx: &mut Context<Self>) {
-        let (Some(file_id), SteamHandle::Ready(steam)) = (self.opened_file_id, self.steam.clone()) else { return };
-        if !steam.status().initialized {
+    /// Nothing is known of Steam's copy any more, and a check or pull still running stops.
+    fn forget_steam(&mut self) {
+        self.steam_item = None;
+        if self.draft_status == sync::SYNC_STATUS {
+            self.draft_status.clear();
+        }
+        replace_section_check(&mut self.checks, Section::WorkshopSync, None);
+    }
+
+    /// The sync check: Steam's copy of the version that's showing, compared with the draft as it is now. A row appears
+    /// only when they differ.
+    pub(super) fn ask_steam(&mut self, cx: &mut Context<Self>) {
+        // An upload or a pull is finding out for itself.
+        if self.locked().is_some() {
             return;
         }
-        self.show_status(sync::SYNC_STATUS);
-        let opened_version = self.active;
-        let local = self.opened_draft.clone();
-        let cancel = self.cancel.clone();
-        self.sync_task = Some(cx.spawn(async move |this, cx| {
-            let remote = steam.current_item(file_id, cancel).recv().await.ok().flatten();
+        self.forget_steam();
+        let local = self.form_item_from(cx);
+        let (Some(file_id), SteamHandle::Ready(steam)) = (local.published_file_id(), self.steam.clone()) else {
+            return self.checks_changed(cx);
+        };
+        if !steam.status().initialized {
+            return self.checks_changed(cx);
+        }
+        if self.error.is_none() && self.draft_status.is_empty() {
+            self.draft_status = sync::SYNC_STATUS.into();
+        }
+        let query = cx.spawn(async move |this, cx| {
+            let remote = steam.current_item(file_id, Cancel::new()).recv().await.ok().flatten();
             let thumbnail = local.thumbnail.clone();
             let thumb_exists =
                 cx.guarded_spawn(async move { bb_services::tools::is_file(std::path::Path::new(&thumbnail)) }).await;
             this.update(cx, |m, cx| {
-                if m.draft_status == sync::SYNC_STATUS && m.error.is_none() {
+                if m.draft_status == sync::SYNC_STATUS {
                     m.draft_status.clear();
                 }
-                if m.pulling || m.active != opened_version {
-                    return;
+                if let (Some(item), Some(remote)) = (&mut m.steam_item, &remote) {
+                    item.visibility = Some(remote.metadata.visibility());
+                    let row = sync::sync_row(&local, remote, thumb_exists);
+                    replace_section_check(&mut m.checks, Section::WorkshopSync, row);
                 }
-                if let Some(remote) = &remote {
-                    m.known_remote.insert(file_id, remote.metadata.visibility());
-                    let mut row = sync::sync_row(&local, remote, thumb_exists);
-                    if let Some(row) = row.as_mut() {
-                        row.section = Some(Section::WorkshopSync);
-                    }
-                    bb_workshop::preflight::replace_section_check(&mut m.checks, Section::WorkshopSync, row);
-                }
-                m.remote = remote;
                 m.checks_changed(cx);
             })
             .ok();
-        }));
+        });
+        self.steam_item = Some(SteamItem { file_id, visibility: None, query: Some(query) });
+        self.checks_changed(cx);
     }
 
     /// Why a preflight row's button can't be used now. Looking at a file never has to wait.
@@ -324,7 +334,7 @@ impl PublishModel {
                     bench
                         .update(cx, |b, cx| match kind {
                             ActionKind::SetupDoctor => b.run_command(crate::commands::Command::SetupDoctor, window, cx),
-                            ActionKind::BuildNow => b.build(bb_core::build::BuildMode::Build, window, cx),
+                            ActionKind::BuildNow => b.build_and_link(window, cx),
                             _ => b.prepare_for_publish(window, cx),
                         })
                         .ok();
@@ -338,13 +348,14 @@ impl PublishModel {
     fn retry_steam(&mut self, cx: &mut Context<Self>) {
         let SteamHandle::Ready(steam) = self.steam.clone() else { return };
         self.show_status("Connecting to Steam…");
-        self.sync_task = Some(cx.spawn(async move |this, cx| {
+        self.fix_task = Some(cx.spawn(async move |this, cx| {
             let ok = steam.initialize().recv().await.unwrap_or(false);
             let detail = steam.status().detail;
             this.update(cx, |m, cx| {
                 if ok {
                     m.checks.retain(|c| c.title != "Steam");
                     m.show_status("Connected to Steam");
+                    m.ask_steam(cx);
                 } else {
                     m.show_error("Steam still isn't running. Start Steam and sign in, then try again.", Some(detail));
                 }
@@ -363,7 +374,7 @@ impl PublishModel {
             }
         };
         let folder = self.project.path.clone();
-        self.sync_task = Some(cx.spawn(async move |this, cx| {
+        self.fix_task = Some(cx.spawn(async move |this, cx| {
             let cleaned = cx
                 .guarded_spawn(async move {
                     let _held = held;
@@ -391,9 +402,7 @@ impl PublishModel {
 
     /// Replacing the draft can't be undone, so it asks once. Images already on disk stay.
     fn confirm_pull(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pulling || self.flow.is_uploading() {
-            return;
-        }
+        let Some(file_id) = self.steam_item.as_ref().map(|s| s.file_id) else { return };
         let message = sync::pull_confirm_message(&self.active_profile().name);
         let this = cx.entity();
         window.defer(cx, move |window, cx| {
@@ -404,27 +413,26 @@ impl PublishModel {
                 message.clone(),
                 Verb::new(sync::PULL_CONFIRM_BUTTON),
                 true,
-                move |window, cx| {
-                    this.update(cx, |m, cx| m.pull(window, cx));
+                move |_, cx| {
+                    this.update(cx, |m, cx| m.pull(file_id, cx));
                 },
             );
         });
     }
 
-    fn pull(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(file_id), SteamHandle::Ready(steam)) =
-            (self.form_item_from(cx).published_file_id(), self.steam.clone())
-        else {
+    /// Replaces the draft with Steam's copy of `file_id`, the item the user was asked about.
+    fn pull(&mut self, file_id: u64, cx: &mut Context<Self>) {
+        let SteamHandle::Ready(steam) = self.steam.clone() else { return };
+        if self.locked().is_some() || self.steam_item.as_ref().is_none_or(|s| s.file_id != file_id) {
             return;
-        };
+        }
         self.pulling = true;
         self.show_status(sync::PULLING_STATUS);
         self.checks_changed(cx);
         let local = self.form_item_from(cx);
         let media_folder = files::media_folder(self.files.zone());
-        let cancel = self.cancel.clone();
-        self.sync_task = Some(cx.spawn(async move |this, cx| {
-            let remote: Option<RemoteItem> = steam.current_item(file_id, cancel).recv().await.ok().flatten();
+        let query = cx.spawn(async move |this, cx| {
+            let remote: Option<RemoteItem> = steam.current_item(file_id, Cancel::new()).recv().await.ok().flatten();
             let pulled = match remote {
                 Some(remote) => {
                     let (thumb, gallery) = (local.thumbnail.clone(), local.preview_image_list());
@@ -447,7 +455,10 @@ impl PublishModel {
                 None => None,
             };
             this.update(cx, |m, cx| m.pulled(local, pulled, cx)).ok();
-        }));
+        });
+        if let Some(item) = &mut self.steam_item {
+            item.query = Some(query);
+        }
         cx.notify();
     }
 
@@ -462,12 +473,13 @@ impl PublishModel {
             self.show_error(sync::PULL_READ_FAILED, None);
             return self.checks_changed(cx);
         };
-        if let Some(id) = draft.published_file_id() {
-            self.known_remote.insert(id, remote.metadata.visibility());
+        if let Some(item) = &mut self.steam_item {
+            item.visibility = Some(remote.metadata.visibility());
         }
+        self.flow.update(Event::Edited);
         sync::apply_pulled(&mut draft, &remote.metadata, &media);
         *self.profiles.profiles[self.active].item_mut() = draft;
-        self.checks.retain(|c| c.title != sync::SYNC_CHECK_TITLE);
+        replace_section_check(&mut self.checks, Section::WorkshopSync, None);
         let window = self.window_handle();
         let entity = cx.entity();
         let message = sync::pull_message(&media);
@@ -489,8 +501,4 @@ impl PublishModel {
         });
         self.checks_changed(cx);
     }
-}
-
-fn image_indices(remote: &RemoteItem) -> Vec<u32> {
-    remote.additional_previews.iter().filter(|p| p.is_image()).map(|p| p.index).collect()
 }

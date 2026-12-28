@@ -276,7 +276,8 @@ impl Undo {
         let content = text::decode(&before);
         let replaced = tokens.replace(&content.text);
         if replaced != content.text {
-            text::write_text(path, &replaced, content.encoding, WriteMode::Replace).map_err(io_at(path))?;
+            keeping_workshop_age(path, || text::write_text(path, &replaced, content.encoding, WriteMode::Replace))
+                .map_err(io_at(path))?;
             self.0.push(UndoStep::Contents { path: path.to_path_buf(), before });
         }
         Ok(())
@@ -298,8 +299,23 @@ impl Undo {
     fn roll_back(self) -> io::Result<()> {
         self.0.into_iter().rev().try_for_each(|step| match step {
             UndoStep::Move { from, to } => move_path(&to, &from),
-            UndoStep::Contents { path, before } => crate::atomic::write(&path, before),
+            UndoStep::Contents { path, before } => keeping_workshop_age(&path, || crate::atomic::write(&path, before)),
         })
+    }
+}
+
+/// Rewrites `path`. The newer of the two Workshop files says what the active version is, so they keep their times.
+fn keeping_workshop_age(path: &Path, write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let name = path.file_name().unwrap_or_default();
+    let written = if [WORKSHOP_JSON_NAME, PROFILES_NAME].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        Some(fs::metadata(path)?.modified()?)
+    } else {
+        None
+    };
+    write()?;
+    match written {
+        Some(at) => fs::File::options().write(true).open(path)?.set_modified(at),
+        None => Ok(()),
     }
 }
 
@@ -378,7 +394,7 @@ fn update_renamed_workshop_identity(
     if !zone.is_dir() {
         return Ok(());
     }
-    let mut profiles = workshop::load_profiles(&zone).map_err(StepError::Workshop)?;
+    let (draft, mut profiles) = workshop::DraftFiles::open(&zone).map_err(StepError::Workshop)?;
     for item in profiles.profiles.iter_mut().filter_map(|p| p.workshop_json.as_mut()) {
         item.ensure_identity(kind, name);
         if !display_name.trim().is_empty() {
@@ -386,8 +402,8 @@ fn update_renamed_workshop_identity(
         }
     }
     let mut active = profiles.active().item();
-    workshop::write_profiles(&zone, &mut profiles).map_err(StepError::Workshop)?;
-    workshop::write_workshop_json(&zone, &mut active).map_err(StepError::Workshop)
+    draft.save(&mut profiles, &mut active).map_err(StepError::Workshop)?;
+    Ok(())
 }
 
 /// A duplicate that was made.
@@ -522,7 +538,8 @@ fn reset_copied_workshop_identity(
     if !display_name.trim().is_empty() {
         data.title = display_name.to_owned();
     }
-    workshop::write_workshop_json(&zone, &mut data).map_err(StepError::Workshop)
+    workshop::write_workshop_json(&zone, &data).map_err(StepError::Workshop)?;
+    Ok(())
 }
 
 #[cfg(test)]

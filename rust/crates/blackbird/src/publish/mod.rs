@@ -121,7 +121,6 @@ impl Workbench {
                     }
                 };
                 let model = cx.new(|cx| PublishModel::new(opened, steam, (bench, lease), window, cx));
-                model.update(cx, |m, cx| m.start_sync_check(cx));
                 slot(cx).drafts.push(model.clone());
                 leave::guard_main_window(window, cx);
                 show(model, window, cx);
@@ -138,7 +137,10 @@ fn show(draft: Entity<PublishModel>, window: &mut Window, cx: &mut App) {
     let m = draft.clone();
     titanium::overlay::open_dialog(window, cx, move |_, cx| m.read(cx).spec(&m, cx));
     let dialog = titanium::overlay::top_dialog(window, cx);
-    draft.update(cx, |draft, _| draft.dialog = dialog);
+    draft.update(cx, |draft, cx| {
+        draft.dialog = dialog;
+        draft.ask_steam(cx);
+    });
     // Focus goes to Title once the dialog has taken it on its first frame.
     let title = draft.read(cx).title.clone();
     window.on_next_frame(move |window, cx| title.update(cx, |t, cx| t.focus(window, cx)));

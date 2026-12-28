@@ -36,6 +36,9 @@ fn fixture() -> Fixture {
         &p.join("workshop.profiles.json"),
         br#"{"activeProfileId":"beta","profiles":[{"id":"stable","name":"Stable","workshopJson":{"PublisherID":"555","Title":"Test","FolderName":"zm_test","Type":"map"}},{"id":"beta","name":"Beta","workshopJson":{"PublisherID":"777","Title":"Test beta","FolderName":"zm_test","Type":"map"}}]}"#,
     );
+    // Older than the versions file, which is what says what the active version is.
+    let older = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    fs::File::options().write(true).open(p.join(r"zone\workshop.json")).unwrap().set_modified(older).unwrap();
     put(&game.join(r"map_source\zm\zm_test.map"), MAP);
     Fixture { _dir: dir, game }
 }
@@ -113,7 +116,7 @@ fn bb_ops_04_rename_replaces_tokens_in_files_and_names() {
         },
         "workshop.json becomes the active version"
     );
-    let profiles = read_profiles(&zone, None);
+    let profiles = read_profiles(&zone);
     let ids: Vec<(&str, &str, &str)> = profiles
         .profiles
         .iter()

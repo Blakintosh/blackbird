@@ -100,6 +100,12 @@ fn bb_ws_flow_new_item_runs_every_step() {
     assert_eq!(flow.state(), &PublishState::Published { file_id: 77, needs_legal_agreement: false });
     assert_eq!(flow.status_text().as_deref(), Some("Published to Steam Workshop"));
     assert!(!flow.is_uploading());
+
+    // It says so until the user moves on: what's in the form then isn't what went up.
+    flow.update(Event::ChecksChanged { blockers: 0, busy: None, pulling: false });
+    assert!(matches!(flow.state(), PublishState::Published { .. }));
+    flow.update(Event::Edited);
+    assert_eq!((flow.state(), flow.status_text()), (&PublishState::Ready, None));
 }
 
 #[test]

@@ -49,8 +49,14 @@ fn request(file_id: u64) -> UpdateRequest {
         visibility: Visibility::Public,
         change_note: "Fixes".into(),
         preview_images: vec!["a.png".into(), "b.png".into(), "c.png".into()],
-        existing_image_indices: Some(vec![2, 0]),
     }
+}
+
+/// What Steam has for `file_id`.
+fn on_steam(file_id: u64, additional_previews: Vec<RemotePreview>) -> RemoteItem {
+    let mut item = RemoteItem { additional_previews, ..RemoteItem::default() };
+    item.metadata.publisher_id = file_id.to_string();
+    item
 }
 
 fn preview(index: u32, kind: &str) -> RemotePreview {
@@ -139,6 +145,7 @@ fn bb_ws_02_refused_and_lost_creates() {
 #[test]
 fn bb_ws_03_update_sets_every_field_and_reports_stages() {
     let (steam, control) = started();
+    control.put_item(on_steam(42, vec![preview(2, "Image"), preview(0, "Image")]));
     control.set_stages(&[
         (ItemUpdateStatus::PreparingConfig, 0, 0),
         (ItemUpdateStatus::PreparingContent, 0, 0),
@@ -168,6 +175,8 @@ fn bb_ws_03_update_sets_every_field_and_reports_stages() {
     assert_eq!(
         control.log()[1..],
         [
+            "Query 42 long=false",
+            "ReleaseQuery 1",
             "StartItemUpdate 311210 42",
             "SetItemTitle Demo",
             "SetItemDescription Desc",
@@ -186,17 +195,11 @@ fn bb_ws_03_update_sets_every_field_and_reports_stages() {
 #[test]
 fn bb_ws_03_unknown_previews_are_queried_and_videos_kept() {
     let (steam, control) = started();
-    let mut item = RemoteItem::default();
-    item.metadata.publisher_id = "42".into();
-    item.additional_previews =
-        vec![preview(0, "Image"), preview(1, "YouTubeVideo"), preview(2, "Image"), preview(3, "")];
-    control.put_item(item);
-    let request = UpdateRequest {
-        preview_images: vec!["x.png".into()],
-        existing_image_indices: None,
-        thumbnail: String::new(),
-        ..request(42)
-    };
+    control.put_item(on_steam(
+        42,
+        vec![preview(0, "Image"), preview(1, "YouTubeVideo"), preview(2, "Image"), preview(3, "")],
+    ));
+    let request = UpdateRequest { preview_images: vec!["x.png".into()], thumbnail: String::new(), ..request(42) };
     assert!(steam.update_item(request, None, Cancel::new()).recv_blocking().unwrap().unwrap().succeeded());
     let log = control.log();
     assert!(log.contains(&"Query 42 long=false".to_owned()));
@@ -210,11 +213,11 @@ fn bb_ws_03_unknown_previews_are_queried_and_videos_kept() {
 fn bb_ws_03_failures() {
     let (steam, control) = started();
     // Steam won't say which previews are images: nothing is uploaded.
-    let unknown = UpdateRequest { existing_image_indices: None, ..request(77) };
     assert_eq!(
-        steam.update_item(unknown, None, Cancel::new()).recv_blocking().unwrap(),
+        steam.update_item(request(77), None, Cancel::new()).recv_blocking().unwrap(),
         Err(UpdateError::PreviewQuery)
     );
+    control.put_item(on_steam(42, Vec::new()));
 
     // A refused field stops before anything is sent.
     control.reject_field(Some("thumbnail"));
@@ -233,6 +236,7 @@ fn bb_ws_03_failures() {
 #[test]
 fn bb_ws_03_an_upload_nobody_waits_for_keeps_its_files_until_steam_answers() {
     let (steam, control) = started();
+    control.put_item(on_steam(42, Vec::new()));
     // The project whose files are going up, and the draft that saves into them.
     let dir = tempfile::tempdir().unwrap();
     let zone = dir.path().join("demo").join("zone");
@@ -279,8 +283,12 @@ fn bb_ws_03_an_upload_nobody_waits_for_keeps_its_files_until_steam_answers() {
         assert_eq!(saves.state(), OnDisk::Yes);
         assert!(on_disk().contains(&item.title));
         control.set_submit_outcome(FakeOutcome::Answer(EResult::OK));
+        // It got there, so publishing again replaces its images rather than adding them a second time.
+        control.put_item(on_steam(42, vec![preview(0, "Image"), preview(1, "Image"), preview(2, "Image")]));
+        let added = calls(&control, "AddItemPreviewFile");
         assert!(steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap().succeeded());
         assert_eq!(calls(&control, "SubmitItemUpdate"), nth + 1, "the refused one never reached Steam");
+        assert_eq!(calls(&control, "AddItemPreviewFile"), added);
     }
 
     // Cancelled before Steam has it: nothing was sent, so nothing is left running.

@@ -317,15 +317,7 @@ impl<B: SteamBackend> Worker<B> {
             let _ = reply.try_send(Ok(UpdateResult::of(EResult::BUSY)));
             return;
         }
-        let known = match (&request.existing_image_indices, request.file_id) {
-            (Some(indices), _) => Some(indices.clone()),
-            (None, 0) => Some(Vec::new()),
-            (None, _) => None,
-        };
-        if let Some(indices) = known {
-            self.start_upload(request, progress, cancel, reply, &indices);
-            return;
-        }
+        // Asked every time: the gallery may have changed since anybody looked, by an upload nobody waited for too.
         let deadline = self.backend.now() + self.config.query_timeout;
         let (query, call) = self.backend.send_details_query(request.file_id, false);
         self.updates.push(UpdateOp {

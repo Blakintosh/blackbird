@@ -1,9 +1,9 @@
 //! The last step before Steam gets the files: the draft saved, Blackbird's files out of `zone`, and the item as it goes
-//! up. Both move images an older build kept in `zone`, so what's uploaded is what comes out of here, never the form.
+//! up. The save moves images an older build kept in `zone`, so what's uploaded is what comes out of here, never the form.
 
 use std::path::PathBuf;
 
-use crate::files::{self, DraftFiles, MovedMedia};
+use crate::files::{self, DraftFiles};
 use crate::flow::PrepareFailure;
 use crate::model::{Profile, Profiles, WorkshopItem};
 use crate::preflight::{self, FsProbe, Severity};
@@ -44,8 +44,6 @@ impl Upload {
 pub struct Prepared {
     /// What to upload: every image it names is on disk where it says.
     pub item: WorkshopItem,
-    /// The media that moved, for the form to follow.
-    pub moved: MovedMedia,
     /// The project's media folder, if one exists.
     pub media_folder: Option<PathBuf>,
 }
@@ -57,12 +55,8 @@ pub fn prepare_upload(
     mut profiles: Profiles,
     mut item: WorkshopItem,
 ) -> Result<Prepared, PrepareFailure> {
-    let zone = draft.zone();
-    let saved = draft.save(&mut profiles, &mut item).map_err(|e| PrepareFailure::from(&e))?;
-    let mut moved = saved.moved;
-    let cleared = files::prepare_zone_for_upload(zone).map_err(|e| PrepareFailure::from(&e))?;
-    files::remap_media_paths(&mut item, zone, &cleared);
-    moved.0.extend(cleared.0);
+    let media_folder = draft.save(&mut profiles, &mut item).map_err(|e| PrepareFailure::from(&e))?;
+    files::prepare_zone_for_upload(draft.zone()).map_err(|e| PrepareFailure::from(&e))?;
 
     let rows = [
         preflight::thumbnail_check(&item.thumbnail, &FsProbe),
@@ -76,7 +70,7 @@ pub fn prepare_upload(
             changed_outside: false,
         });
     }
-    Ok(Prepared { item, moved, media_folder: files::existing_media_folder(zone) })
+    Ok(Prepared { item, media_folder })
 }
 
 #[cfg(test)]
