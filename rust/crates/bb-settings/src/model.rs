@@ -21,6 +21,11 @@ fn is_empty(list: &[String]) -> bool {
     list.is_empty()
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if hands a reference
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "SettingsWire")]
@@ -64,6 +69,10 @@ pub struct Settings {
     /// Link with Dragon (when installed) instead of the stock linker.
     #[serde(rename = "UseDragon")]
     pub use_dragon: bool,
+    /// Compile with Crucible (when installed) instead of cod2map64 (BB-CRU-01). Off by default, and left out of the
+    /// file while off, so a file stays the same as C# 1.0.0 would write it.
+    #[serde(rename = "UseCrucible", skip_serializing_if = "is_false")]
+    pub use_crucible: bool,
     /// When the automatic update check last ran.
     #[serde(rename = "LastUpdateCheckUtc")]
     pub last_update_check_utc: Option<Timestamp>,
@@ -98,6 +107,7 @@ impl Default for Settings {
             tool_shortcuts: Vec::new(),
             theme: Theme::System,
             use_dragon: true,
+            use_crucible: false,
             last_update_check_utc: None,
             check_component_updates: true,
             selected_projects: Vec::new(),
@@ -148,6 +158,11 @@ struct SettingsWire {
     /// (BB-SET-01/07), and the file is written back with `UseDragon` only.
     #[serde(rename = "UseBbLinker")]
     use_bb_linker: Option<bool>,
+    #[serde(rename = "UseCrucible")]
+    use_crucible: Option<bool>,
+    /// `UseCrucible`'s name in the C# builds that had it.
+    #[serde(rename = "UseHexagon")]
+    use_hexagon: Option<bool>,
     #[serde(rename = "LastUpdateCheckUtc")]
     last_update_check_utc: Option<Timestamp>,
     #[serde(rename = "CheckComponentUpdates")]
@@ -179,6 +194,7 @@ impl From<SettingsWire> for Settings {
             tool_shortcuts: wire.tool_shortcuts.unwrap_or_default(),
             theme: wire.theme,
             use_dragon: wire.use_dragon.or(wire.use_bb_linker).unwrap_or(true),
+            use_crucible: wire.use_crucible.or(wire.use_hexagon).unwrap_or(false),
             last_update_check_utc: wire.last_update_check_utc,
             check_component_updates: wire.check_component_updates.unwrap_or(true),
             selected_projects: wire.selected_projects.unwrap_or_default(),

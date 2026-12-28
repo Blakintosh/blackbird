@@ -15,8 +15,10 @@ pub struct ToolsProbe {
     pub game_exe: bool,
     /// VS Code's `code` command, found through PATH and PATHEXT.
     pub vscode: Option<PathBuf>,
-    /// Why Tools > Link with Dragon can't be on (Dragon isn't installed), or None.
+    /// Why Dragon chosen as the linker can't be on (Dragon isn't installed), or None.
     pub dragon_missing: Option<String>,
+    /// Why Compile with Crucible can't be on (it isn't installed), or None.
+    pub crucible_missing: Option<String>,
 }
 
 impl ToolsProbe {
@@ -71,6 +73,7 @@ pub fn probe(game: &str, tools: &str) -> ToolsProbe {
             &|p: &Path| p.is_file(),
         ),
         dragon_missing: dragon_missing(tools),
+        crucible_missing: crate::crucible_probe::missing(tools),
     }
 }
 

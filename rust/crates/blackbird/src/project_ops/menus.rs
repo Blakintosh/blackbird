@@ -14,18 +14,17 @@ use crate::projects::Projects;
 pub type RunCommand = Rc<dyn Fn(Command, &mut Window, &mut App)>;
 
 /// The project actions: edit, open, Workshop, copy, delete. `favorite` is the toggle's current label and `blocked`
-/// why the files can't change now (a build is running), which disables Duplicate, Clean XPaks and Delete.
+/// why a command can't run on this project now.
 pub fn project_actions(
     run: RunCommand,
     kind: ProjectKind,
     favorite: &'static str,
-    blocked: Option<SharedString>,
+    blocked: &dyn Fn(Command) -> Option<String>,
 ) -> Vec<MenuEntry> {
     let item = |label: &'static str, command: Command| {
         let run = run.clone();
-        MenuEntry::item(label, move |window, cx| run(command, window, cx))
+        MenuEntry::item(label, move |window, cx| run(command, window, cx)).disabled(blocked(command))
     };
-    let guarded = |label: &'static str, command: Command| item(label, command).disabled(blocked.clone());
     let mut open = vec![
         item("Project folder", Command::OpenFolder),
         item("Zone file", Command::OpenZone),
@@ -45,7 +44,7 @@ pub fn project_actions(
     ]);
     vec![
         item("Project info…", Command::ProjectDetails),
-        guarded("Duplicate…", Command::DuplicateProject),
+        item("Duplicate…", Command::DuplicateProject),
         item("Analyze…", Command::AnalyzeProject),
         item(favorite, Command::ToggleFavorite),
         MenuEntry::Separator,
@@ -61,7 +60,7 @@ pub fn project_actions(
                 item("Open workshop.json", Command::OpenWorkshopJson),
                 item("Open Workshop content folder", Command::OpenWorkshopContentFolder),
                 MenuEntry::Separator,
-                guarded("Clean XPaks", Command::CleanXpaks),
+                item("Clean XPaks", Command::CleanXpaks),
             ],
         ),
         MenuEntry::submenu(
@@ -74,7 +73,7 @@ pub fn project_actions(
             ],
         ),
         MenuEntry::Separator,
-        guarded("Delete project", Command::DeleteProject),
+        item("Delete project", Command::DeleteProject),
     ]
 }
 

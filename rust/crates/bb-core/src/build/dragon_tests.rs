@@ -23,19 +23,19 @@ fn bb_build_09_exit_codes_decide_fallback() {
 fn bb_build_09_carry_failure_messages() {
     assert_eq!(
         carry_failure_message(EXIT_STOCK_CARRY, None),
-        "Dragon couldn't carry every stock asset this project uses (exit 0x0BB10003). The stock linker can't link them, so it wasn't used. Create a local copy in Apex, or turn on Link with Dragon."
+        "Dragon couldn't carry every stock asset this project uses (exit 0x0BB10003). The stock linker can't link them, so it wasn't used. Create a local copy in Apex, or choose Dragon as the linker."
     );
     assert_eq!(
         carry_failure_message(EXIT_UNSUPPORTED, Some(&dep(4, 0))),
-        "Dragon couldn't link this project (exit 0x0BB10001), and it uses stock assets only Dragon can link, so the stock linker wasn't used. Create a local copy in Apex, or turn on Link with Dragon."
+        "Dragon couldn't link this project (exit 0x0BB10001), and it uses stock assets only Dragon can link, so the stock linker wasn't used. Create a local copy in Apex, or choose Dragon as the linker."
     );
     assert_eq!(
         carry_failure_message(EXIT_STOCK_CARRY, Some(&dep(0, 2))),
-        "Dragon couldn't carry every stock sound this project uses (exit 0x0BB10003). The stock linker can't link them, so it wasn't used. Apex's Stock sounds view can make local copies of them, or turn on Link with Dragon."
+        "Dragon couldn't carry every stock sound this project uses (exit 0x0BB10003). The stock linker can't link them, so it wasn't used. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker."
     );
     assert_eq!(
         carry_failure_message(EXIT_INTERNAL, Some(&dep(0, 1))),
-        "Dragon couldn't link this project (exit 0x0BB10002), and it uses 1 stock sound only Dragon can link, so the stock linker wasn't used. Apex's Stock sounds view can make local copies of them, or turn on Link with Dragon."
+        "Dragon couldn't link this project (exit 0x0BB10002), and it uses 1 stock sound only Dragon can link, so the stock linker wasn't used. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker."
     );
 }
 
@@ -64,7 +64,7 @@ fn bb_drag_01_headers_name_the_linker() {
     );
     assert_eq!(
         stock_header("C:\\t\\bin\\linker_modtools.exe", Some(SWITCHED_OFF_NOTE)),
-        "[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but Tools > Link with Dragon is off."
+        "[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but the stock linker is chosen."
     );
     assert_eq!(
         stock_header("linker_modtools.exe", Some(PUBLISH_NOTE)),
@@ -108,15 +108,15 @@ fn bb_drag_03_stock_anyway_texts() {
     );
     assert_eq!(
         carry_blocked_reason(true, false, true, true, None).as_deref(),
-        Some("This project uses stock assets that only Dragon can link, and Link with Dragon is off, so the stock linker would drop them. Create a local copy in Apex, or turn on Link with Dragon.")
+        Some("This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.")
     );
     assert_eq!(
         carry_blocked_reason(true, true, false, true, Some(&dep(0, 2))).as_deref(),
-        Some("This project uses 2 stock sounds that only Dragon can link, and Dragon isn't installed, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or turn on Link with Dragon.")
+        Some("This project uses 2 stock sounds that only Dragon can link, and Dragon isn't installed, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker.")
     );
     assert_eq!(
         carry_blocked_reason(true, true, true, false, Some(&dep(0, 2))).as_deref(),
-        Some("This project uses 2 stock sounds that only Dragon can link, and this Dragon can't carry stock sounds, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or turn on Link with Dragon.")
+        Some("This project uses 2 stock sounds that only Dragon can link, and this Dragon can't carry stock sounds, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker.")
     );
     assert_eq!(carry_blocked_reason(true, true, true, true, None), None);
     assert_eq!(carry_blocked_reason(false, false, false, false, None), None);

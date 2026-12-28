@@ -18,7 +18,7 @@ hover role:status
 shot 02-main-mod
 
 key ctrl-a
-expect role:button "Build 2 projects"
+expect role:button "Build 1 of 2"
 hover role:status
 shot 03-batch
 
@@ -31,7 +31,7 @@ expect no "zm_fake with fake_mod"
 
 click role:treeitem "zm_fake"
 click #build-mode
-expect "Build & run (ignore errors)"
+expect "Run the game, even with errors"
 wait 300
 shot 05-build-mode-menu
 key escape

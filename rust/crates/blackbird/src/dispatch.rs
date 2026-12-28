@@ -1,50 +1,66 @@
 //! Running commands from any entry point (palette, menus, buttons, shortcuts) and deciding which can run now.
 
-use bo3::project::ProjectKind;
-use titanium::prelude::*;
+use std::path::{Path, PathBuf};
 
-use bb_core::build::mode::Trigger;
+use bb_core::build::BuildMode;
+use bb_services::launchers::ToolsProbe;
+use bo3::project::{Project, ProjectKind};
+use titanium::prelude::*;
 
 use crate::commands::Command;
 use crate::project_ops::ProjectOps;
 use crate::log_actions::LogExport;
 use crate::projects::InstallState;
-use crate::workbench::{BuildMode, Workbench};
+use crate::workbench::Workbench;
 
 impl Workbench {
-    /// Whether a command can run right now (the palette lists only these, BB-PAL-02).
-    pub fn can_run(&self, command: Command, cx: &App) -> bool {
+    /// Why a command can't run right now, or `None` when it can. The one answer for the palette (which lists only what
+    /// can run, BB-PAL-02), the menus, the toolbar and the shortcuts.
+    pub fn blocked(&self, command: Command, cx: &App) -> Option<String> {
+        self.blocked_for(command, self.projects.read(cx).active(), cx)
+    }
+
+    /// [`Self::blocked`] for a project the menu is about, which may not be the selected one yet (a row's right-click).
+    pub(crate) fn blocked_for(&self, command: Command, project: Option<&Project>, cx: &App) -> Option<String> {
         let projects = self.projects.read(cx);
-        let active = projects.active();
-        let has_project = active.is_some();
-        let is_map = active.is_some_and(|p| p.kind == ProjectKind::Map);
-        let is_mod = active.is_some_and(|p| p.kind == ProjectKind::Mod);
-        let has_log = !self.log.read(cx).store.is_empty();
-        let ready = matches!(projects.install, InstallState::Ready { .. });
-        // The files can't change while a build uses them (C# `CanModifyProject`).
-        let can_modify = has_project && projects.locked.is_none();
         let tools = self.tools.read(cx).probe.as_ref();
+        let need = |ok: bool, why: &str| (!ok).then(|| why.to_string());
+        let one = || need(project.is_some(), if projects.selected.len() > 1 { "Select one project for this." } else { "Choose a project first." });
+        let any = || need(!projects.selected.is_empty(), "Choose a project first.");
+        let ready = || need(matches!(projects.install, InstallState::Ready { .. }), "Blackbird needs your Black Ops III folder first.");
+        let kind = |kind, why| one().or_else(|| need(project.is_some_and(|p| p.kind == kind), why));
+        let modify = || one().or_else(|| projects.locked.as_ref().map(ToString::to_string));
         // Until the first check, a tool counts as there; a launch that finds it gone says so.
-        let has_tool = |found: fn(&bb_services::launchers::ToolsProbe) -> bool| ready && tools.is_none_or(found);
+        let tool = |found: fn(&ToolsProbe) -> bool, what: &str| {
+            ready().or_else(|| need(tools.is_none_or(found), &format!("{what} wasn't found. Open Setup Doctor to check the tools folder.")))
+        };
+        let published = || one().or_else(|| need(project.is_some_and(|p| projects.is_published(&p.key())), "This project isn't on the Workshop yet."));
+        let log = |lines: usize, why| need(lines > 0, why);
         use Command::*;
         match command {
-            RenameProject | DuplicateProject | DeleteProject | CleanXpaks => can_modify,
-            ProjectPicker | Palette => false,
-            AssetEditor => has_tool(|p| p.asset_editor.is_some()),
-            Radiant => has_tool(|p| p.radiant.is_some()),
-            Apex => ready && tools.is_some_and(|p| p.apex.is_some()),
-            OpenScripts | OpenLui => has_project && tools.is_some_and(|p| p.vscode.is_some()),
-            CopyLog | CopyLogErrors | CopyLogWarnings => has_log,
-            ExportLog | ClearLog => has_project,
-            OpenMapSource | OpenMapSourceFolder | OpenSzc => is_map,
-            RunInMap => is_mod,
-            CloseGame => self.session.read(cx).game.is_running(),
-            OpenWorkshopPage | CopyWorkshopUrl => false,
-            SetupDoctor | GscodeLibrary | AddTool | CheckUpdates => true,
-            NewMap | Components | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
-            // Built in (bb-export2rust): there's nothing to find first.
-            Export2Rust => true,
-            _ => has_project,
+            SetupDoctor | GscodeLibrary | AddTool | CheckUpdates | Export2Rust | Palette | ProjectPicker | FindInLog => None,
+            NewMap | Components | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready(),
+            AssetEditor => tool(|p| p.asset_editor.is_some(), "Asset Editor"),
+            Radiant => tool(|p| p.radiant.is_some(), "Radiant"),
+            Apex => tool(|p| p.apex.is_some(), "Apex"),
+            OpenScripts | OpenLui => one().or_else(|| tool(|p| p.vscode.is_some(), "Visual Studio Code")),
+            Build => self.build_blocked(BuildMode::Build, cx),
+            BuildRunOnce => self.build_blocked(BuildMode::BuildAndRun, cx),
+            BuildRunIgnoreErrorsOnce => self.build_blocked(BuildMode::BuildAndRunIgnoringErrors, cx),
+            Run => self.run_blocked(cx),
+            CloseGame => need(self.session.read(cx).game.is_running(), "Black Ops III isn't running."),
+            CopyLog => log(self.log.read(cx).store.total(), "The output is empty."),
+            CopyLogErrors => log(self.log.read(cx).store.errors(), "The output has no errors."),
+            CopyLogWarnings => log(self.log.read(cx).store.warnings(), "The output has no warnings."),
+            ExportLog | ClearLog => one().or_else(|| log(self.log.read(cx).store.total(), "The output is empty.")),
+            RenameProject | DuplicateProject | DeleteProject | CleanXpaks => modify(),
+            OpenMapSource | OpenMapSourceFolder | OpenSzc => kind(ProjectKind::Map, "Only a map has this."),
+            RunInMap => kind(ProjectKind::Mod, "A map runs in itself."),
+            OpenWorkshopPage | CopyWorkshopUrl => published(),
+            CopyBuildCommands | SetBuildModeBuild | SetBuildModeBuildRun | SetBuildModeIgnoreErrors => any(),
+            Publish | AnalyzeProject | SelectAllBuildSteps | SaveBuildPreset | SetLaunchDev | SetLaunchShip | SetLaunchOffline
+            | SetLaunchOnline | LaunchSettings | ProjectDetails | CopyProjectName | CopyProjectFolder | ToggleFavorite | OpenFolder
+            | OpenZone | OpenZoneSourceFolder | OpenWorkshopContentFolder | OpenWorkshopJson | CopyRunCommand => one(),
         }
     }
 
@@ -89,6 +105,10 @@ impl Workbench {
     }
 
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(reason) = self.blocked(command, cx) {
+            self.set_status(&reason, cx);
+            return;
+        }
         let active = self.projects.read(cx).active().cloned();
         let install = match &self.projects.read(cx).install {
             InstallState::Ready { game, tools } => Some((game.clone(), tools.clone())),
@@ -125,16 +145,13 @@ impl Workbench {
             AnalyzeProject => self.open_analysis(cx),
             Export2Rust => self.open_export2rust(cx),
             Publish => self.open_publish(window, cx),
-            OpenFolder => {
-                if let Some(p) = active {
-                    cx.open_with_system(&p.path);
+            OpenFolder | OpenZone | OpenZoneSourceFolder | OpenMapSource | OpenMapSourceFolder | OpenSzc
+            | OpenWorkshopContentFolder | OpenWorkshopJson | OpenWorkshopPage | CopyWorkshopUrl => {
+                if let Some((project, (game, _))) = active.zip(install) {
+                    self.project_place(command, &project, &game, cx);
                 }
             }
-            OpenZoneSourceFolder => {
-                if let Some(p) = active {
-                    cx.open_with_system(&p.path.join("zone_source"));
-                }
-            }
+            CopyRunCommand => self.copy_run_command(cx),
             OpenGameRoot | OpenToolsRoot => {
                 if let Some((game, tools)) = install {
                     let root = if command == OpenGameRoot { game } else { tools };
@@ -142,9 +159,9 @@ impl Workbench {
                 }
             }
             RunInMap => self.open_run_map_picker(window, cx),
-            Build => self.build(Trigger::BuildOnly, window, cx),
-            BuildRunOnce => self.build(Trigger::BuildAndRun, window, cx),
-            BuildRunIgnoreErrorsOnce => self.build(Trigger::BuildAndRunIgnoringErrors, window, cx),
+            Build => self.build(BuildMode::Build, window, cx),
+            BuildRunOnce => self.build(BuildMode::BuildAndRun, window, cx),
+            BuildRunIgnoreErrorsOnce => self.build(BuildMode::BuildAndRunIgnoringErrors, window, cx),
             Run => self.run_game(cx),
             CloseGame => self.close_game(cx),
             OpenLogs => cx.open_with_system(&bb_services::logs::data_dir().join("logs")),
@@ -179,20 +196,58 @@ impl Workbench {
             SetLaunchOffline => self.set_launch_online(false, cx),
             SetLaunchOnline => self.set_launch_online(true, cx),
             LaunchSettings => self.edit_launch_config(window, cx),
-            NewMap if install.is_some() => ProjectOps::new_item(self.ops.clone(), window, cx),
+            NewMap => ProjectOps::new_item(self.ops.clone(), window, cx),
             RenameProject => ProjectOps::rename(self.ops.clone(), window, cx),
             DuplicateProject => ProjectOps::duplicate(self.ops.clone(), window, cx),
             ProjectDetails => self.ops.update(cx, |ops, cx| ops.details(window, cx)),
             DeleteProject => self.ops.update(cx, |ops, cx| ops.delete(window, cx)),
             CleanXpaks => self.ops.update(cx, |ops, cx| ops.clean_xpaks(window, cx)),
             ToggleFavorite => self.ops.update(cx, |ops, cx| ops.toggle_favorite(cx)),
-            _ => self.pending(command, cx),
         }
     }
 
-    /// Commands whose services are still being ported say so instead of doing nothing.
-    fn pending(&mut self, command: Command, cx: &mut Context<Self>) {
-        self.status = Some(format!("{} isn't available in this build yet.", command.spec().label.trim_end_matches('…')).into());
-        cx.notify();
+    /// Opens a file or folder of the project in its program, or says it isn't there.
+    fn open_path(&mut self, path: &Path, what: &str, cx: &mut Context<Self>) {
+        if path.exists() {
+            cx.open_with_system(path);
+        } else {
+            self.set_status(&format!("This project has no {what}."), cx);
+        }
+    }
+
+    /// Opens or copies a place that belongs to the project.
+    fn project_place(&mut self, command: Command, project: &Project, game: &str, cx: &mut Context<Self>) {
+        use Command::*;
+        let map_source = PathBuf::from(bb_core::build::plan::map_source_path(game, &project.name));
+        let zone_source = project.path.join("zone_source");
+        match command {
+            OpenFolder => self.open_path(&project.path, "folder", cx),
+            OpenZoneSourceFolder => self.open_path(&zone_source, "zone_source folder", cx),
+            OpenZone => {
+                let zone = project.zones.first().map_or(project.name.as_str(), |z| z.name.as_str());
+                self.open_path(&zone_source.join(format!("{zone}.zone")), "zone file", cx);
+            }
+            OpenMapSource => self.open_path(&map_source, "map source file", cx),
+            OpenMapSourceFolder => self.open_path(map_source.parent().unwrap_or(&map_source), "map source folder", cx),
+            OpenSzc => {
+                let szc = project.path.join("sound").join("zoneconfig").join(format!("{}.szc", project.name));
+                self.open_path(&szc, "sound zone config", cx);
+            }
+            OpenWorkshopContentFolder => self.open_path(&project.path.join("zone"), "Workshop content folder yet. Build it first", cx),
+            OpenWorkshopJson => self.open_path(&project.path.join("zone").join("workshop.json"), "workshop.json yet. Publish writes it", cx),
+            OpenWorkshopPage | CopyWorkshopUrl => match bb_workshop::published::project_workshop_file_id(&project.path) {
+                Some(id) => {
+                    let url = bb_workshop::published::page_url(id);
+                    if command == OpenWorkshopPage {
+                        cx.open_url(&url);
+                    } else {
+                        cx.write_to_clipboard(ClipboardItem::new_string(url));
+                        self.set_status("Copied the Workshop URL.", cx);
+                    }
+                }
+                None => self.set_status("This project isn't on the Workshop yet.", cx),
+            },
+            _ => {}
+        }
     }
 }

@@ -9,6 +9,7 @@
 
 pub mod batch;
 pub mod command;
+pub mod crucible;
 pub mod dragon;
 pub mod gate;
 pub mod lang;

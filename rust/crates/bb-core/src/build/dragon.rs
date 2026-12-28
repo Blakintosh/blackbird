@@ -20,9 +20,9 @@ pub const STOCK_SOUND_CAPABILITY: &str = "stock-sound";
 /// The stock-carry contract this launcher and the Stock Library understand.
 pub const CARRY_CONTRACT: i32 = 1;
 
-pub const CARRY_HINT: &str = "Create a local copy in Apex, or turn on Link with Dragon.";
-pub const SOUND_HINT: &str = "Apex's Stock sounds view can make local copies of them, or turn on Link with Dragon.";
-pub const SWITCHED_OFF_NOTE: &str = "Dragon is installed, but Tools > Link with Dragon is off.";
+pub const CARRY_HINT: &str = "Create a local copy in Apex, or choose Dragon as the linker.";
+pub const SOUND_HINT: &str = "Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker.";
+pub const SWITCHED_OFF_NOTE: &str = "Dragon is installed, but the stock linker is chosen.";
 pub const PUBLISH_NOTE: &str = "Prepare for publish always links with it.";
 /// Names a Dragon to use instead of the installed one (a developer's own build).
 pub const OVERRIDE_VARIABLE: &str = "BLACKBIRD_DRAGON";
@@ -140,7 +140,7 @@ pub fn configured_path(override_var: Option<&str>, tools_path: &str) -> String {
     }
 }
 
-/// Why Tools > Link with Dragon can't be turned on, or None when the configured Dragon exists.
+/// Why Dragon can't be chosen as the linker, or None when the configured Dragon exists.
 pub fn missing_reason(override_var: Option<&str>, configured: &str, exists: bool) -> Option<String> {
     if exists {
         return None;
@@ -316,7 +316,7 @@ pub fn carry_blocked_reason(
     let head = format!("This project uses {} that only Dragon can link", what_of(dependency));
     let hint = hint_of(dependency);
     let why = if !use_dragon {
-        "Link with Dragon is off".to_string()
+        "Dragon isn't chosen as the linker".to_string()
     } else if !linker_found {
         "Dragon isn't installed".to_string()
     } else if !has_stock_carry {

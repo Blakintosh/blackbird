@@ -27,7 +27,7 @@ fn carry(_: &str, _: &str) -> Option<StockDependency> {
 }
 
 fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
-    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, stock_carry, link_stock_anyway: false }
+    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, compiler: Compiler::default(), stock_carry, link_stock_anyway: false }
 }
 
 fn build(language: &str) -> Purpose {
@@ -103,7 +103,7 @@ fn bb_build_08_dragon_link_and_fallback() {
     let step = &plan.steps[1];
     assert_eq!(step.command.to_command_line(), "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux -debug -env dev");
     assert_eq!(step.command.description, "Link zm_castle_redux (Dragon)");
-    assert!(step.reports_progress());
+    assert!(step.is_dragon());
     assert_eq!(
         step.environment(),
         vec![
@@ -127,7 +127,7 @@ fn bb_build_08_dragon_link_and_fallback() {
     let plan = super::plan(&inputs(&project, build("german"), off, &none));
     assert_eq!(
         plan.steps[1].link().unwrap().header.as_deref(),
-        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but Tools > Link with Dragon is off.")
+        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but the stock linker is chosen.")
     );
     // Switched on but missing: plain stock.
     let missing = DragonSetup { use_dragon: true, exe: None };
@@ -151,7 +151,7 @@ fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
     let link = refused.steps[1].link().unwrap();
     assert_eq!(
         link.blocked.as_deref(),
-        Some("This project uses stock assets that only Dragon can link, and Link with Dragon is off, so the stock linker would drop them. Create a local copy in Apex, or turn on Link with Dragon.")
+        Some("This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.")
     );
     assert!(link.header.is_none());
     assert_eq!(STOCK_ANYWAY_DECLINED, "Build not started. This map needs Dragon for its stock assets.");
@@ -206,7 +206,7 @@ fn bb_drag_04_prepare_for_publish_links_with_stock_unless_carry_and_dragon() {
     );
     let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
     let plan = super::plan(&inputs(&project, Purpose::PreparePublish, off, &none));
-    assert!(plan.steps[1].link().unwrap().header.as_deref().unwrap().ends_with("Link with Dragon is off."));
+    assert!(plan.steps[1].link().unwrap().header.as_deref().unwrap().ends_with("the stock linker is chosen."));
     // A carry project with Dragon on links with Dragon.
     let plan = super::plan(&inputs(&project, Purpose::PreparePublish, DRAGON_ON, &carry));
     assert_eq!(plan.steps[1].link().unwrap().linker, Linker::Dragon);
@@ -243,4 +243,21 @@ fn module_arguments_and_environment_only_reach_the_right_steps() {
     assert_eq!(ready.steps[1].env, input.modules.compile_env);
     assert!(ready.steps[2].env.contains(&("BO3_LUA_DEBUG".into(), "1".into())));
     assert!(!ready.steps[2].link().unwrap().fallback.as_ref().unwrap().command.args.contains(&"-modules".into()));
+}
+
+#[test]
+fn bb_cru_01_compile_with_crucible_changes_only_the_program() {
+    for mode in [CompileMode::Full, CompileMode::Ents] {
+        let project = map(true, mode, false, LightQuality::High, false);
+        let stock = plan(&inputs(&project, build("english"), NO_DRAGON, &none)).steps.remove(1);
+        let compiler = Compiler::Crucible { exe: "C:\\BO3\\bin\\hexagon.exe".into(), header: "^4Crucible".into(), progress: true };
+        let crucible = plan(&PlanInputs { compiler: compiler.clone(), ..inputs(&project, build("english"), NO_DRAGON, &none) }).steps.remove(1);
+        assert_eq!(stock.command.exe, "C:\\BO3\\bin\\cod2map64.exe");
+        assert_eq!(crucible.command.exe, "C:\\BO3\\bin\\hexagon.exe");
+        assert_eq!(crucible.command.args, stock.command.args);
+        assert_eq!(crucible.command.working_dir(), stock.command.working_dir());
+        assert_eq!(crucible.environment(), stock.environment());
+        assert_eq!(crucible.command.description, "Compile zm_castle_redux (Crucible)");
+        assert_eq!(crucible.kind, StepKind::Compile(compiler));
+    }
 }

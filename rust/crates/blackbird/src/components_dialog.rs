@@ -37,12 +37,16 @@ impl Workbench {
     pub(crate) fn open_components_with(&mut self, zip: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let updates = self.updates.clone();
         let Some(io) = updates.read(cx).component_io() else { return };
-        let use_dragon = self.settings.read(cx).snapshot.use_dragon;
+        let (use_dragon, use_crucible) = {
+            let settings = &self.settings.read(cx).snapshot;
+            (settings.use_dragon, settings.use_crucible)
+        };
         let install = bb_services::build_inputs::Install { game: io.game_path.clone(), tools: io.tools_path.clone() };
         let modules = cx.new(|_| Modules { zip: zip.clone().map(ZipState::Checking), ..Default::default() });
         let state = modules.clone();
         let scan = cx.guarded_spawn(async move {
-            let report = io.scan(use_dragon, APP_VERSION);
+            let crucible = bb_services::crucible_probe::component(&install.tools, use_crucible);
+            let report = io.scan(use_dragon, crucible.as_ref(), APP_VERSION);
             let mut modules = Modules::scan(install, None);
             if let Some(zip) = zip {
                 modules.zip = Some(modules.inspect(&zip));

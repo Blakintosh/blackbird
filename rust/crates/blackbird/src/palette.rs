@@ -46,7 +46,7 @@ impl PaletteSource for PaletteModel {
     fn items(&mut self, query: &str, cx: &mut App) -> Vec<PaletteItem> {
         let Some(bench) = self.bench.upgrade() else { return Vec::new() };
         let bench = bench.read(cx);
-        let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.can_run(*c, cx)).collect();
+        let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.blocked(*c, cx).is_none()).collect();
         let projects: Vec<(String, String, &'static str)> = bench.palette_projects(cx);
         let extras = bench.palette_extras(cx);
         let tools = pinned_tools(bench, cx);

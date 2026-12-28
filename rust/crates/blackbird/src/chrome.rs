@@ -12,22 +12,21 @@ fn run(bench: &Entity<Workbench>, command: Command) -> impl Fn(&mut Window, &mut
     move |window, cx| bench.update(cx, |b, cx| b.run_command(command, window, cx))
 }
 
-/// A menu line from the command catalogue: the palette's label, so the two never disagree.
-fn item(bench: &Entity<Workbench>, command: Command) -> MenuEntry {
-    MenuEntry::item(command.spec().label, run(bench, command)).keys(crate::keys::action_for(command))
-}
-
-fn edit_menu(bench: &Entity<Workbench>) -> Vec<MenuEntry> {
+/// F5 is shown on whichever of these it does now.
+fn edit_menu(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
+    let item = |c| this.menu_item(bench, c, cx);
+    let build_and_run =
+        if this.mode.ignores_errors() { Command::BuildRunIgnoreErrorsOnce } else { Command::BuildRunOnce };
     vec![
-        item(bench, Command::Build),
-        item(bench, Command::BuildRunOnce),
-        item(bench, Command::Run),
+        item(Command::Build),
+        item(build_and_run),
+        item(Command::Run),
         MenuEntry::Separator,
-        item(bench, Command::Publish),
+        item(Command::Publish),
         MenuEntry::Separator,
-        item(bench, Command::FindInLog),
-        item(bench, Command::CopyLog),
-        item(bench, Command::ClearLog),
+        item(Command::FindInLog),
+        item(Command::CopyLog),
+        item(Command::ClearLog),
     ]
 }
 
@@ -56,7 +55,7 @@ pub fn title_bar(
     let menus = MenuBar::new("menu-bar")
         .state(&bench.menu_bar)
         .menu("File", file)
-        .menu("Edit", edit_menu(&this))
+        .menu("Edit", edit_menu(bench, &this, cx))
         .menu("Tools", tools)
         .menu("Help", help_menu(bench, &this, cx));
     let bar = TitleBar::new()
@@ -88,31 +87,30 @@ pub fn title_bar(
 
 pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoElement {
     let this = cx.entity();
+    let blocked = |command| bench.blocked(command, cx);
     let tool = |id: &'static str, label: &'static str, icon: Icon, command: Command| {
-        Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).on_click({
+        let button = Button::new(id, label).kind(ButtonKind::Ghost).icon(icon).on_click({
             let run = run(&this, command);
             move |_, window, cx| run(window, cx)
-        })
+        });
+        if let Some(reason) = blocked(command) { button.disabled(reason) } else { button }
     };
     let t = bench.tools.read(cx);
     let probe = t.probe.as_ref();
-    let missing = |present: bool, what: &str| {
-        (!present).then(|| format!("{what} wasn't found. Open Setup Doctor from the title bar."))
-    };
     // Prefer the programs' own cached icons. Only hide the names when pins need the space.
-    let builtin = |id: &'static str, label: &'static str, icon, command, image, tip: &'static str, reason: Option<String>| {
+    let builtin = |id: &'static str, label: &'static str, icon, command: Command, image, tip: &'static str| {
         let button = ToolButton::new(id, label)
             .image(image)
             .fallback(icon)
             .show_label(t.pinned.len() < 4)
             .tooltip(tip)
             .on_click(run(&this, command));
-        (if let Some(reason) = reason { button.disabled(reason) } else { button }).into_any_element()
+        (if let Some(reason) = blocked(command) { button.disabled(reason) } else { button }).into_any_element()
     };
     let mut tools: Vec<AnyElement> = Vec::new();
     if probe.is_some_and(|p| p.apex.is_some()) {
         let tip = if t.ape_is_apex { "Apex (Ctrl+Shift+A)" } else { "Apex" };
-        tools.push(builtin("apex", "Apex", Icon::Model, Command::Apex, t.icons.apex.clone(), tip, None));
+        tools.push(builtin("apex", "Apex", Icon::Model, Command::Apex, t.icons.apex.clone(), tip));
     }
     tools.push(builtin(
         "radiant",
@@ -121,25 +119,23 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
         Command::Radiant,
         t.icons.radiant.clone(),
         "Radiant (Ctrl+Shift+R)",
-        probe.and_then(|p| missing(p.radiant.is_some(), "Radiant")),
     ));
     if !t.ape_is_apex {
         tools.push(builtin(
             "asset-editor",
             "Asset Editor",
-            Icon::Material,
+            Icon::Gdt,
             Command::AssetEditor,
             t.icons.asset_editor.clone(),
             "Asset Editor (Ctrl+Shift+A)",
-            probe.and_then(|p| missing(p.asset_editor.is_some(), "Asset Editor")),
         ));
     }
     let mut folder = IconButton::new("open-project-folder", Icon::Folder, "Open project folder").on_click({
         let open = run(&this, Command::OpenFolder);
         move |_, w, cx| open(w, cx)
     });
-    if bench.projects.read(cx).active().is_none() {
-        folder = folder.disabled("Select one project to open its folder.");
+    if let Some(reason) = blocked(Command::OpenFolder) {
+        folder = folder.disabled(reason);
     }
     tools.push(folder.into_any_element());
     for (i, pinned) in t.pinned.iter().enumerate() {
@@ -164,17 +160,10 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
         );
     }
     tools.push(
-        ToolButton::new("pin-tool", "Add a tool")
-            .fallback(Icon::Plus)
-            .tooltip("Add a tool. You can also drop an .exe here.")
+        ToolButton::new("pin-tool", "Pin a tool")
+            .fallback(Icon::Pin)
+            .tooltip("Pin a tool… You can also drop an .exe here.")
             .on_click(run(&this, Command::AddTool))
-            .into_any_element(),
-    );
-    let (linker, entries) = crate::menus::toolchain(bench, &this, cx);
-    tools.push(spacer().into_any_element());
-    tools.push(
-        MenuButton::new("toolchain", format!("cod2map64 / {linker}"), entries)
-            .size(ControlSize::Compact)
             .into_any_element(),
     );
     Toolbar::new()
@@ -215,7 +204,7 @@ pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
         bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
     }
     if activity.is_none() {
-        let f5 = if bench.mode == crate::workbench::BuildMode::Build { "Run" } else { bench.mode.label() };
+        let f5 = bench.f5(cx).label();
         let duration = bench
             .projects
             .read(cx)

@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use crate::guard::GuardedSpawn as _;
 use bb_core::build::batch;
-use bb_core::build::mode::{self, BuildContext, Trigger};
+use bb_core::build::mode::{self, BuildContext, F5};
+use bb_core::build::BuildMode;
 use bb_core::build::plan::StockAnywayQuestion;
 use bb_core::build::run::BuildKind;
 use bb_core::launch::{self, RunContext, RunTarget, Selected};
@@ -15,19 +16,14 @@ use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
+use crate::commands::Command as UserCommand;
 use crate::projects::InstallState;
-use crate::workbench::{BuildMode, Workbench};
+use crate::workbench::Workbench;
 
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
-
-fn core_mode(mode: BuildMode) -> bb_core::build::BuildMode {
-    match mode {
-        BuildMode::Build => bb_core::build::BuildMode::Build,
-        BuildMode::BuildAndRun => bb_core::build::BuildMode::BuildAndRun,
-        BuildMode::BuildAndRunIgnoringErrors => bb_core::build::BuildMode::BuildAndRunIgnoringErrors,
-    }
-}
+const PLANNING: &str = "Getting the build ready…";
+const UPLOADING: &str = "Wait for the Workshop upload to finish.";
 
 /// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
 #[derive(Clone)]
@@ -94,6 +90,11 @@ impl Workbench {
         self.launch_env.clone().unwrap_or_default()
     }
 
+    /// Until the first look at the disk, the launcher counts as there; a launch that finds it gone says so.
+    fn can_launch(&self, online: bool) -> bool {
+        self.launch_env.as_ref().is_none_or(|e| e.can_launch(online))
+    }
+
     fn run_map(&self, project: &Project) -> Option<RunMapState> {
         if project.kind != ProjectKind::Mod {
             return None;
@@ -106,7 +107,7 @@ impl Workbench {
         let mut context = RunContext {
             has_project: false,
             game_running: session.game.is_running(),
-            build_running: session.is_running(),
+            build_running: session.is_running() || self.planning,
             ..RunContext::default()
         };
         let Some(project) = self.projects.read(cx).active().cloned() else { return context };
@@ -116,9 +117,31 @@ impl Workbench {
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
         context.has_project = true;
         context.launch_online = ps.launch_online;
-        context.can_launch = self.env().can_launch(ps.launch_online);
+        context.can_launch = self.can_launch(ps.launch_online);
         context.run_map = self.run_map(&project);
         context
+    }
+
+    /// What else is under way that a build can't share the project's files with.
+    fn busy_reason(&self) -> Option<String> {
+        match (self.planning, self.uploading) {
+            (true, _) => Some(PLANNING.into()),
+            (_, true) => Some(UPLOADING.into()),
+            _ => None,
+        }
+    }
+
+    /// What F5 does now: the status bar and the Edit menu show the same answer.
+    pub(crate) fn f5(&self, cx: &App) -> F5 {
+        self.build_context(cx).f5(self.mode)
+    }
+
+    pub(crate) fn f5_command(&self, cx: &App) -> UserCommand {
+        match self.f5(cx) {
+            F5::Run => UserCommand::Run,
+            F5::Build(mode) if mode.ignores_errors() => UserCommand::BuildRunIgnoreErrorsOnce,
+            F5::Build(_) => UserCommand::BuildRunOnce,
+        }
     }
 
     pub(crate) fn build_context(&self, cx: &App) -> BuildContext {
@@ -127,7 +150,7 @@ impl Workbench {
         let mut context = BuildContext {
             has_project: !projects.selected.is_empty(),
             build_running: session.is_running(),
-            scanning: false,
+            busy: self.busy_reason(),
             ..BuildContext::default()
         };
         if self.install(cx).is_none() {
@@ -137,47 +160,57 @@ impl Workbench {
         let selected = projects.selected_projects();
         let steps_of = |p: &Project| build_inputs::project_steps(p, &settings.project_or_default(&p.key().to_string()));
         context.has_steps = selected.iter().any(|p| steps_of(p).has_steps());
-        let env = self.env();
         if let [project] = selected.as_slice() {
             let ps = settings.project_or_default(&project.key().to_string());
             context.is_map = project.kind == ProjectKind::Map;
             context.link_checked = steps_of(project).link_checked();
             context.launch_online = ps.launch_online;
-            context.can_launch = env.can_launch(ps.launch_online);
+            context.can_launch = self.can_launch(ps.launch_online);
             context.run_map_missing = self.run_map(project).filter(RunMapState::is_missing).map(|r| r.missing_reason());
         } else {
             // A batch runs the chosen run target (BB-BATCH-03).
-            context.can_launch = self.current_run_target(cx).is_some() && (env.offline_exe || env.steam_exe.is_some());
+            context.can_launch = self.current_run_target(cx).is_some() && (self.can_launch(false) || self.can_launch(true));
         }
         context
     }
 
-    /// The Build button's face and why it can't start ("" when it can).
-    pub(crate) fn build_button(&self, cx: &App) -> (String, String) {
-        let count = self.projects.read(cx).selected.len();
-        let label = if self.session.read(cx).is_running() {
-            "Cancel".to_string()
-        } else if count > 1 {
-            batch::build_button_text(count, core_mode(self.mode))
+    /// The Build button's face.
+    pub(crate) fn build_face(&self, cx: &App) -> crate::steps::BuildFace {
+        use crate::steps::BuildFace;
+        if self.session.read(cx).is_running() || self.planning {
+            return BuildFace::Building { cancelling: self.session.read(cx).state.is_cancelling() };
+        }
+        let rows = self.projects.read(cx).selected.len();
+        let label = if rows > 1 {
+            let runnable = self.batch_rows(cx).iter().filter(|r| r.skipped.is_none()).count();
+            batch::build_button_text(rows, runnable, self.mode)
         } else {
             self.mode.label().to_string()
         };
-        (label, self.build_context(cx).blocked_reason(core_mode(self.mode)))
+        BuildFace::Ready { label, blocked: Some(self.build_context(cx).blocked_reason(self.mode)).filter(|r| !r.is_empty()) }
     }
 
-    /// Each selected project's line in the batch column: its name, then what it builds and in which language.
-    pub(crate) fn batch_summaries(&self, cx: &App) -> Vec<(String, String)> {
+    /// Each selected project's line in the batch column, in the order they build; what's left out comes first, so it
+    /// is seen before the button is pressed.
+    pub(crate) fn batch_rows(&self, cx: &App) -> Vec<crate::steps::BatchRow> {
         let settings = &self.settings.read(cx).snapshot;
         let env = self.env();
-        self.projects
+        let mut rows: Vec<_> = self
+            .projects
             .read(cx)
             .selected_projects()
             .into_iter()
             .map(|p| {
                 let ps = settings.project_or_default(&p.key().to_string());
-                (p.name.clone(), step_summary(p, &ps, &env))
+                crate::steps::BatchRow {
+                    name: p.name.clone(),
+                    what: step_summary(p, &ps, &env),
+                    skipped: batch::skipped(&build_inputs::project_steps(p, &ps)),
+                }
             })
-            .collect()
+            .collect();
+        rows.sort_by_key(|r| r.skipped.is_none());
+        rows
     }
 
     pub(crate) fn compare_steps(&self, window: &mut Window, cx: &mut App) {
@@ -276,46 +309,41 @@ impl Workbench {
             let session = self.session.read(cx);
             return match self.current_run_target(cx) {
                 _ if session.game.is_running() => (false, "Black Ops III is already running. Close it from the status bar.".to_string()),
-                _ if session.is_running() => (false, "Wait for the build to finish.".to_string()),
+                _ if session.is_running() || self.planning => (false, "Wait for the build to finish.".to_string()),
                 Some(t) => (true, format!("Run {}", t.label())),
                 None => (false, "Select one project to run it.".to_string()),
             };
         }
         let context = self.run_context(cx);
-        (context.can_run(), context.tooltip(core_mode(self.mode)))
+        (context.can_run(), context.tooltip(self.mode))
     }
 
-    /// Build (BB-BUILD-14): the button, Ctrl+B, F5 and the palette. While a build runs, the button cancels it.
-    pub(crate) fn build(&mut self, trigger: Trigger, window: &mut Window, cx: &mut Context<Self>) {
-        if self.session.read(cx).is_running() {
-            if matches!(trigger, Trigger::Button(_)) {
-                self.session.update(cx, |s, cx| s.cancel(cx));
-            } else {
-                self.set_status(mode::ALREADY_RUNNING, cx);
-            }
+    /// Build (BB-BUILD-14): the button, Ctrl+B, F5 and the palette.
+    pub(crate) fn build(&mut self, mode: BuildMode, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(reason) = self.build_blocked(mode, cx) {
+            self.set_status(&reason, cx);
             return;
         }
         let Some(install) = self.install(cx) else { return };
         let selected: Vec<Project> = self.projects.read(cx).selected_projects().into_iter().cloned().collect();
-        let (run_after, ignore_errors) = trigger.request();
-        let mode = match (run_after, ignore_errors) {
-            (false, _) => BuildMode::Build,
-            (true, false) => BuildMode::BuildAndRun,
-            (true, true) => BuildMode::BuildAndRunIgnoringErrors,
-        };
-        let reason = self.build_context(cx).blocked_reason(core_mode(mode));
-        if !reason.is_empty() {
-            self.set_status(&reason, cx);
-            return;
-        }
-        self.plan_and_start(Request { install, selected, run_after, ignore_errors, publish: false }, false, window, cx);
+        self.plan_and_start(Request {
+            install,
+            selected,
+            run_after: mode.runs_after(),
+            ignore_errors: mode.ignores_errors(),
+            publish: false,
+        }, false, window, cx);
     }
 
     /// Prepare for publish (Publish's "Prepare now"): clean generated XPaks to the Recycle Bin, then link all
     /// languages without running the game.
     pub(crate) fn prepare_for_publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.session.read(cx).is_running() {
-            self.set_status("A build is already running.", cx);
+            self.set_status(mode::ALREADY_RUNNING, cx);
+            return;
+        }
+        if let Some(busy) = self.busy_reason() {
+            self.set_status(&busy, cx);
             return;
         }
         let (Some(install), Some(project)) = (self.install(cx), self.projects.read(cx).active().cloned()) else {
@@ -334,7 +362,7 @@ impl Workbench {
         let selected: Vec<Project> = projects.selected_projects().into_iter().cloned().collect();
         let tree: Vec<String> = projects.projects.iter().map(|p| p.key().to_string()).collect();
         let env = self.env();
-        let (run_after, _) = Trigger::Button(core_mode(self.mode)).request();
+        let run_after = self.mode.runs_after();
         let launch = (run_after && selected.len() > 1).then(|| self.current_run_target(cx)).flatten()
             .map(|t| self.target_command(&install, &t, cx));
         let preview = cx.guarded_spawn(async move {
@@ -412,9 +440,11 @@ impl Workbench {
                 }
             })
         };
+        self.set_planning(true, cx);
         let window_handle = window.window_handle();
         self.plan_task = Some(cx.spawn(async move |this, cx| {
             let decision = planning.await;
+            this.update(cx, |this, cx| this.set_planning(false, cx)).ok();
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |this, cx| match decision {
                     Planned::Decision(BatchDecision::Ready { plans, launch }) => this.start_planned(request, plans, launch, None, summaries, cx),
@@ -427,6 +457,28 @@ impl Workbench {
             })
             .ok();
         }));
+    }
+
+    /// Planning reads the disk and may take a moment: the selection and every other build wait for it, so what
+    /// starts is what was asked for.
+    fn set_planning(&mut self, planning: bool, cx: &mut Context<Self>) {
+        self.planning = planning;
+        self.projects.update(cx, |p, cx| {
+            p.locked = planning.then(|| PLANNING.into());
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Stops the build, or drops the one being planned.
+    pub(crate) fn cancel_build(&mut self, cx: &mut Context<Self>) {
+        if self.planning {
+            self.plan_task = None;
+            self.set_planning(false, cx);
+            self.set_status("Build cancelled.", cx);
+        } else {
+            self.session.update(cx, |s, cx| s.cancel(cx));
+        }
     }
 
     fn start_planned(
@@ -479,35 +531,42 @@ impl Workbench {
     /// Run (BB-GAME-01/02/08): the selected project's default target, or the picked target of a multi-selection,
     /// without building.
     pub(crate) fn run_game(&mut self, cx: &mut Context<Self>) {
-        let Some(install) = self.install(cx) else { return };
-        if self.projects.read(cx).selected.len() > 1 {
-            let (can_run, reason) = self.run_button(cx);
-            let (Some(target), true) = (self.current_run_target(cx), can_run) else {
-                self.set_status(&reason, cx);
-                return;
-            };
-            let command = self.target_command(&install, &target, cx);
-            self.session.update(cx, |s, cx| s.launch(command, None, cx));
-            return;
-        }
-        let context = self.run_context(cx);
-        if !context.can_run() {
-            let reason = if context.game_running {
-                launch::ALREADY_RUNNING.to_string()
-            } else if context.build_running {
-                launch::WAIT_FOR_BUILD.to_string()
-            } else if !context.can_launch && context.has_project {
-                launch::launcher_missing_status(context.launch_online).to_string()
-            } else {
-                context.tooltip(core_mode(self.mode))
-            };
+        if let Some(reason) = self.run_blocked(cx) {
             self.set_status(&reason, cx);
             return;
         }
-        let Some(project) = self.projects.read(cx).active().cloned() else { return };
+        let Some(install) = self.install(cx) else { return };
+        let command = if self.projects.read(cx).selected.len() > 1 {
+            let Some(target) = self.current_run_target(cx) else { return };
+            self.target_command(&install, &target, cx)
+        } else {
+            let Some(project) = self.projects.read(cx).active().cloned() else { return };
+            let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
+            build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps))
+        };
+        self.session.update(cx, |s, cx| s.launch(command, None, cx));
+    }
+
+    /// Copies the launch command Run uses for the selected project.
+    pub(crate) fn copy_run_command(&mut self, cx: &mut Context<Self>) {
+        let (Some(install), Some(project)) = (self.install(cx), self.projects.read(cx).active().cloned()) else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
         let command = build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps));
-        self.session.update(cx, |s, cx| s.launch(command, None, cx));
+        cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
+        self.set_status(launch::COPIED_RUN_COMMAND, cx);
+    }
+
+    /// Why a build in `mode` can't start now.
+    pub(crate) fn build_blocked(&self, mode: BuildMode, cx: &App) -> Option<String> {
+        if self.session.read(cx).is_running() {
+            return Some(mode::ALREADY_RUNNING.into());
+        }
+        Some(self.build_context(cx).blocked_reason(mode)).filter(|r| !r.is_empty())
+    }
+
+    pub(crate) fn run_blocked(&self, cx: &App) -> Option<String> {
+        let (can_run, reason) = self.run_button(cx);
+        (!can_run).then_some(reason)
     }
 
     pub(crate) fn close_game(&mut self, cx: &mut Context<Self>) {
@@ -533,9 +592,10 @@ impl Workbench {
             let p = self.projects.read(cx);
             (p.locked.is_some(), p.queued.clone())
         };
-        if (locked && !running) || queued != was_queued {
+        if (locked && !running && !self.planning) || queued != was_queued {
+            let planning = self.planning;
             self.projects.update(cx, |p, cx| {
-                if !running {
+                if !running && !planning {
                     p.locked = None;
                 }
                 p.queued = queued;

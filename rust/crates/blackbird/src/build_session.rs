@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use bb_core::build::command::Command;
+use bb_core::build::command::{Command, ProgressFlag};
 use bb_core::build::progress::{self, BatchPosition, LinkerEvent};
 use bb_core::build::run::{BuildEffect, BuildEvent, BuildKind, BuildState, ProjectPlan, ProjectResult, RunId, StepKey};
 use bb_core::build::{BuildStatus, reduce};
@@ -247,7 +247,9 @@ impl BuildSession {
                     cx.guarded_spawn(async move { if clean { gate.record_clean() } else { gate.forget() } }).detach();
                 }
             }
-            BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => self.spawn(key, exe, args, working_dir, env, progress, cx),
+            BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => {
+                self.spawn(key, exe, args, working_dir, env, progress, cx);
+            }
             BuildEffect::KillRun { run } => match &self.step {
                 Some(step) if step.key.run == run => {
                     let process = step.process.clone();
@@ -284,14 +286,14 @@ impl BuildSession {
         mut args: Vec<String>,
         working_dir: String,
         env: Vec<(String, String)>,
-        progress: bool,
+        progress: Option<ProgressFlag>,
         cx: &mut Context<Self>,
     ) {
         let (progress_tx, progress_rx) = smol::channel::unbounded::<LinkerEvent>();
-        let listener = if progress {
+        let listener = if let Some(flag) = progress {
             match Listener::start(move |event| progress_tx.send_blocking(event).is_ok()) {
                 Ok(listener) => {
-                    args.extend(["-progress".to_string(), listener.target().to_string()]);
+                    flag.add_to(&mut args, listener.target());
                     Some(listener)
                 }
                 Err(_) => None,

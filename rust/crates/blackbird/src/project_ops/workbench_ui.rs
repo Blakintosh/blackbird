@@ -18,6 +18,7 @@ pub fn attach_row_menu(projects: &Entity<Projects>, ops: &Entity<ProjectOps>, cx
     let workbench = cx.entity().downgrade();
     // Weak: the tree is owned below the operations, which hold it.
     let ops = ops.downgrade();
+    let row_bench = workbench.clone();
     let menu: ProjectMenu = Rc::new(move |project, cx| {
         let key = project.key().as_str().to_string();
         let workbench = workbench.clone();
@@ -34,11 +35,11 @@ pub fn attach_row_menu(projects: &Entity<Projects>, ops: &Entity<ProjectOps>, cx
                 })
                 .ok();
         });
-        let Some(ops) = ops.upgrade() else { return Vec::new() };
+        let (Some(ops), Some(bench)) = (ops.upgrade(), row_bench.upgrade()) else { return Vec::new() };
         let ops = ops.read(cx);
         let favourite = ops.settings.read(cx).snapshot.project(&key).is_some_and(|p| p.is_favorite);
         let label = if favourite { "Remove from favorites" } else { "Add to favorites" };
-        project_actions(run, project.kind, label, ops.blocked(cx))
+        project_actions(run, project.kind, label, &|c| bench.read(cx).blocked_for(c, Some(project), cx))
     });
     projects.update(cx, |p, _| p.menu = Some(menu));
 }
@@ -55,7 +56,7 @@ impl Workbench {
     pub(crate) fn project_actions_button(&self, cx: &Context<Self>) -> Option<MenuButton> {
         let project = self.projects.read(cx).active()?;
         let ops = self.ops.read(cx);
-        let entries = project_actions(Self::run_from_menu(cx), project.kind, ops.favorite_label(cx), ops.blocked(cx));
+        let entries = project_actions(Self::run_from_menu(cx), project.kind, ops.favorite_label(cx), &|c| self.blocked(c, cx));
         Some(MenuButton::new("project-actions", "Project actions", entries).icon(Icon::More))
     }
 

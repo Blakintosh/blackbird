@@ -772,6 +772,7 @@ dependencies = [
  "bb-export2rust",
  "bb-modules",
  "bb-settings",
+ "bb-updates",
  "bo3",
  "chrono",
  "png 0.17.16",
@@ -1173,7 +1174,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7e4fb35a773c045d0a2b65517430356b76eb6bcf#7e4fb35a773c045d0a2b65517430356b76eb6bcf"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=f206e60bbf195a61dac97a157e978fe5064e09a4#f206e60bbf195a61dac97a157e978fe5064e09a4"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7457,7 +7458,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7e4fb35a773c045d0a2b65517430356b76eb6bcf#7e4fb35a773c045d0a2b65517430356b76eb6bcf"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=f206e60bbf195a61dac97a157e978fe5064e09a4#f206e60bbf195a61dac97a157e978fe5064e09a4"
 dependencies = [
  "anyhow",
  "chase",
@@ -8995,7 +8996,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=7e4fb35a773c045d0a2b65517430356b76eb6bcf#7e4fb35a773c045d0a2b65517430356b76eb6bcf"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=f206e60bbf195a61dac97a157e978fe5064e09a4#f206e60bbf195a61dac97a157e978fe5064e09a4"
 dependencies = [
  "async-channel",
  "notify 8.2.0",

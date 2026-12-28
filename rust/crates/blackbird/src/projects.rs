@@ -159,6 +159,11 @@ impl Projects {
         self.rescan(cx);
     }
 
+    /// Whether the project has a published Workshop item, from the last scan.
+    pub fn is_published(&self, key: &ProjectKey) -> bool {
+        self.published.contains(key)
+    }
+
     fn apply_scan(&mut self, install: InstallState, projects: Vec<Project>, published: HashSet<ProjectKey>, cx: &mut Context<Self>) {
         let had_selection = !self.selected.is_empty();
         let first_scan = self.projects.is_empty();
@@ -620,6 +625,11 @@ fn project_to_cached(p: &Project, published: bool) -> bb_settings::CachedProject
     }
 }
 
+/// A map's folded map, a mod's stacked layers: the tree and the steps column show the same pair.
+pub(crate) fn icon(kind: ProjectKind) -> Icon {
+    if kind == ProjectKind::Map { Icon::Map } else { Icon::Layers }
+}
+
 pub(crate) fn last_duration(ps: &bb_settings::ProjectSettings) -> Option<String> {
     ps.last_build_status.as_ref()?;
     let ms = u64::try_from(ps.last_build_duration_ms).ok()?;
@@ -685,7 +695,7 @@ impl TreeSource for Projects {
                 ];
                 let selected = self.selected.contains(&key);
                 let mut node = TreeNode::new(key.to_string(), p.name.clone())
-                    .icon(if p.kind == ProjectKind::Map { Icon::MapGrid } else { Icon::Layers })
+                    .icon(icon(p.kind))
                     .selection_box(self.locked.clone())
                     .depth(0)
                     .favourite(ps.is_some_and(|s| s.is_favorite))

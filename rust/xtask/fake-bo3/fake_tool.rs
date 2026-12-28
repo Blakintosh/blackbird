@@ -3,6 +3,7 @@
 //!
 //! - `dragon.exe -capabilities` prints JSON; bare, it prints usage listing `-progress`; with `-progress <pipe>`
 //!   it writes progress events to the pipe while it "links".
+//! - `hexagon.exe` (Crucible) does the same for `--hx-capabilities` and `--hx-progress <pipe>`.
 //! - Every tool prints its arguments and a few lines over about two seconds, then exits 0.
 //! - `FAKE_TOOL_ERRORS=1` adds a `^1ERROR:` line; `FAKE_TOOL_EXIT=<n>` changes the exit code.
 //! - `BlackOps3.exe` stays up until killed (for Close game).
@@ -28,13 +29,18 @@ fn main() {
             return;
         }
     }
+    if exe == "hexagon.exe" && args.first().is_some_and(|a| a == "--hx-capabilities") {
+        println!(r#"{{"id":"hexagon","version":"0.1.0-fake","capabilities":["progress"]}}"#);
+        return;
+    }
     println!("{exe} {}", args.join(" "));
-    let pipe = args.iter().position(|a| a == "-progress").and_then(|i| args.get(i + 1)).and_then(|p| std::fs::OpenOptions::new().write(true).open(p).ok());
+    let pipe = args.iter().position(|a| a == "-progress" || a == "--hx-progress").and_then(|i| args.get(i + 1)).and_then(|p| std::fs::OpenOptions::new().write(true).open(p).ok());
     let mut pipe = pipe;
     if let Some(p) = pipe.as_mut() {
         writeln!(p, r#"{{"event":"run","zones":1}}"#).ok();
         writeln!(p, r#"{{"event":"zone","zone":"zm_fake","index":0,"count":1}}"#).ok();
     }
+    let stage = if exe == "hexagon.exe" { "Processing brushes" } else { "Linking assets" };
     for i in 1..=20 {
         println!("^7Processing asset {i} of 20");
         if i == 10 {
@@ -44,7 +50,7 @@ fn main() {
             println!("^1ERROR: fake error from {exe}");
         }
         if let Some(p) = pipe.as_mut() {
-            writeln!(p, r#"{{"event":"progress","pct":{},"label":"Linking assets","done":{i},"total":20,"eta":{}}}"#, i * 5, (20 - i) / 10).ok();
+            writeln!(p, r#"{{"event":"progress","pct":{},"label":"{stage}","done":{i},"total":20,"eta":{}}}"#, i * 5, (20 - i) / 10).ok();
         }
         std::io::stdout().flush().ok();
         std::thread::sleep(Duration::from_millis(100));

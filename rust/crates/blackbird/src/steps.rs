@@ -1,68 +1,72 @@
 //! The steps column: build preset, Compile / Light / Link, launch config, Run and the Build split button.
 
+use bb_core::build::BuildMode;
 use bb_core::launch::RunTarget;
 use bo3::project::ProjectKind;
 use titanium::prelude::*;
 use titanium::primitives::Stack;
 
-use crate::workbench::{BuildMode, Steps, Workbench};
+use crate::workbench::{Steps, Workbench};
 
-/// The Build button's face and why it can't start (empty when it can).
-pub type BuildFace = (String, String);
+/// The Build button: what it says, and why it can't start.
+pub enum BuildFace {
+    Ready { label: String, blocked: Option<String> },
+    Building { cancelling: bool },
+}
 /// Whether Run can start, and its tooltip.
 pub type RunFace = (bool, String);
 
-fn build_button(bench: &Entity<Workbench>, (label, blocked): BuildFace, mode: BuildMode) -> Button {
-    let cancel = label == "Cancel";
-    let bench = bench.clone();
-    let face = if !cancel && mode == BuildMode::BuildAndRunIgnoringErrors && label == mode.label() {
-        "Build & run".to_owned()
-    } else {
-        label.clone()
+/// What the rail's two buttons show.
+pub struct Faces {
+    pub mode: BuildMode,
+    pub build: BuildFace,
+    pub run: RunFace,
+}
+
+/// A menu's current choice and its entries.
+pub type Choice = (String, Vec<MenuEntry>);
+
+/// The two actions never move: Run's place holds Cancel while a build runs, so a click meant for Build can't land on
+/// Cancel.
+fn actions(bench: &Entity<Workbench>, faces: Faces) -> Stack {
+    let mode = faces.mode;
+    let on = |f: fn(&mut Workbench, &mut Window, &mut Context<Workbench>)| {
+        let bench = bench.clone();
+        move |_: &titanium::actions::gpui::ClickEvent, window: &mut Window, cx: &mut App| bench.update(cx, |b, cx| f(b, window, cx))
     };
-    let mut button = Button::new("build", face)
-        .accessible_name(label)
-        .kind(if cancel { ButtonKind::Secondary } else { ButtonKind::Primary })
-        .icon(if cancel { Icon::Close } else { Icon::Build })
-        .size(ControlSize::Large)
-        .full_width()
-        .on_click(move |_, window, cx| {
-            bench.update(cx, |b, cx| b.build(bb_core::build::mode::Trigger::Button(core(mode)), window, cx))
-        });
-    if !blocked.is_empty() && !cancel {
-        button = button.disabled(blocked).show_reason();
-    }
-    button
+    let primary = |label: String| Button::new("build", label).kind(ButtonKind::Primary).icon(Icon::Build).size(ControlSize::Large).full_width();
+    let (side, build, building) = match faces.build {
+        BuildFace::Building { cancelling } => {
+            let cancel = Button::new("cancel-build", "Cancel").icon(Icon::Stop).on_click(on(|b, _, cx| b.cancel_build(cx)));
+            let cancel = if cancelling { cancel.disabled("Stopping the build…") } else { cancel };
+            (cancel, primary("Building…".into()).disabled("A build is running."), true)
+        }
+        BuildFace::Ready { label, blocked } => {
+            let (can_run, tooltip) = faces.run;
+            let run = Button::new("run", "Run").icon(Icon::Play).tooltip(tooltip.clone()).on_click(on(|b, _, cx| b.run_game(cx)));
+            let build = primary(label).tooltip(mode.tooltip()).on_click(on(|b, window, cx| b.build(b.mode, window, cx)));
+            let build = match blocked {
+                Some(reason) => build.disabled(reason).show_reason(),
+                None => build,
+            };
+            (if can_run { run } else { run.disabled(tooltip) }, build, false)
+        }
+    };
+    hstack()
+        .align(Align::Center)
+        .gap(Space::S1_5)
+        .min_height(ControlSize::Large)
+        .child(side.size(ControlSize::Large).width(Width::Column96))
+        .child(SplitButton::new(build, "build-mode", "After build", mode_entries(bench, mode)).hide_menu(building))
 }
 
-fn run_button(bench: &Entity<Workbench>, (can_run, tooltip): RunFace) -> Button {
-    let bench = bench.clone();
-    let button = Button::new("run", "Run")
-        .icon(Icon::Play)
-        .size(ControlSize::Large)
-        .tooltip(tooltip.clone())
-        .on_click(move |_, _, cx| bench.update(cx, |b, cx| b.run_game(cx)));
-    if can_run { button } else { button.disabled(tooltip) }
-}
-
-/// The Build split's menu: the three modes, the current one checked.
+/// The Build split's menu: what happens once the build ends, the current choice ticked.
 fn mode_entries(bench: &Entity<Workbench>, mode: BuildMode) -> Vec<MenuEntry> {
-    [BuildMode::Build, BuildMode::BuildAndRun, BuildMode::BuildAndRunIgnoringErrors]
-        .into_iter()
-        .map(|m| {
-            let bench = bench.clone();
-            MenuEntry::item(Workbench::mode_label(m), move |_, cx| bench.update(cx, |b, cx| b.set_mode(m, cx)))
-                .checked(m == mode)
-        })
-        .collect()
-}
-
-fn core(mode: BuildMode) -> bb_core::build::BuildMode {
-    match mode {
-        BuildMode::Build => bb_core::build::BuildMode::Build,
-        BuildMode::BuildAndRun => bb_core::build::BuildMode::BuildAndRun,
-        BuildMode::BuildAndRunIgnoringErrors => bb_core::build::BuildMode::BuildAndRunIgnoringErrors,
-    }
+    let choices = BuildMode::ALL.into_iter().map(|m| {
+        let bench = bench.clone();
+        MenuEntry::item(m.after_build(), move |_, cx| bench.update(cx, |b, cx| b.set_mode(m, cx))).radio(m == mode)
+    });
+    std::iter::once(MenuEntry::Header("After build".into())).chain(choices).collect()
 }
 
 /// What the column builds: the project's name, and what its Link covers (a map's zone, a mod's ticked zones).
@@ -70,14 +74,16 @@ pub struct Target {
     pub compact: bool,
     pub name: String,
     pub actions: Option<MenuButton>,
-    pub linker: MenuButton,
+    /// Offered only where Crucible is installed.
+    pub compiler: Option<Choice>,
+    pub linker: Choice,
     pub link_scope: Vec<String>,
 }
 
 /// The two menus the column shows: their faces and entries ("Custom", "Dev · Offline").
 pub struct ColumnMenus {
-    pub preset: (String, Vec<MenuEntry>),
-    pub launch: (String, Vec<MenuEntry>),
+    pub preset: Choice,
+    pub launch: Choice,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -87,10 +93,8 @@ pub fn column(
     kind: ProjectKind,
     target: Target,
     steps: Steps,
-    mode: BuildMode,
     menus: ColumnMenus,
-    build: BuildFace,
-    run: RunFace,
+    faces: Faces,
     run_map: Option<bb_core::runmap::RunMapState>,
     controls: Vec<bb_modules::Control>,
 ) -> impl IntoElement {
@@ -113,7 +117,7 @@ pub fn column(
         }
     };
     // The project this column builds, as the batch column says how many it builds.
-    let icon = if kind == ProjectKind::Map { Icon::MapGrid } else { Icon::Layers };
+    let icon = crate::projects::icon(kind);
     let heading = hstack()
         .gap(Space::S1_5)
         .align(Align::Center)
@@ -152,6 +156,7 @@ pub fn column(
                         .on_pick(set(|s, v| s.compile_full = v == 1, &bench, &key)),
                     ),
             )
+            .children(target.compiler.map(compiler_row))
             .children(slot(AfterCompile))
             .child(
                 row()
@@ -176,18 +181,19 @@ pub fn column(
     body = body.children(slot(AfterLight)).child(
         row()
             .child(Checkbox::new("step-link", "Link", steps.link).on_toggle(check(|s, v| s.link = v, &bench, &key)))
-            .child(target.linker),
+            .child(tool_menu("linker", "Linker", target.linker)),
     );
     if kind == ProjectKind::Mod {
         body = body.child(zone_summary(&target.link_scope));
     }
     body =
-        body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(row().child(run_after(&bench, mode)).child(
+        body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(row().child(run_after(&bench, faces.mode)).child(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
         ));
     if let Some(state) = run_map {
         let bench = bench.clone();
-        let mut picker = Button::new("run-map", short_option(state.face()))
+        let mut picker = Button::new("run-map", short_option(&state.title()))
+            .accessible_name(state.accessible_name())
             .size(ControlSize::Compact)
             .tooltip(state.tooltip())
             .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
@@ -196,7 +202,26 @@ pub fn column(
         }
         body = body.child(row().child(text(Text::Body, "Run map").fg(Fg::Muted)).child(picker));
     }
-    rail(body, &bench, mode, build, run)
+    rail(body, &bench, faces)
+}
+
+/// The rail with nothing selected: what to do next, where the steps will appear.
+pub fn empty_column() -> Card {
+    Card::new().width(Width::StepsColumn).child(
+        vstack().fill().pad(Space::S3).gap(Space::S1).child(text(Text::BodyStrong, "Build")).child(
+            text(Text::Body, "Select a map or mod to choose its steps. Ctrl+click or tick several to build them together.")
+                .fg(Fg::Muted),
+        ),
+    )
+}
+
+/// A choice of program for a step. It holds for every project, which the menu's header says.
+fn tool_menu(id: &'static str, what: &str, (face, entries): Choice) -> MenuButton {
+    MenuButton::new(id, face.clone(), entries).accessible_name(format!("{what}: {face}")).outlined().size(ControlSize::Compact)
+}
+
+fn compiler_row(choice: Choice) -> Stack {
+    row().child(text(Text::Body, "Compiler").fg(Fg::Muted)).child(tool_menu("compiler", "Compiler", choice))
 }
 
 fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control) -> AnyElement {
@@ -256,17 +281,13 @@ fn run_after(bench: &Entity<Workbench>, mode: BuildMode) -> Checkbox {
 }
 
 /// Keep the actions reachable regardless of the seam position or the batch size.
-fn rail(body: Stack, bench: &Entity<Workbench>, mode: BuildMode, build: BuildFace, run: RunFace) -> Card {
-    let busy = build.0 == "Cancel";
-    let actions = hstack()
-        .align(Align::Center)
-        .gap(Space::S1_5)
-        .min_height(ControlSize::Large)
-        .children((!busy).then(|| run_button(bench, run)))
-        .child(
-            SplitButton::new(build_button(bench, build, mode), "build-mode", "Build mode", mode_entries(bench, mode))
-                .hide_menu(busy),
-        );
+fn rail(body: Stack, bench: &Entity<Workbench>, faces: Faces) -> Card {
+    // Why Build is off, in words beside it: a tooltip on a dead button is found too late.
+    let note = match &faces.build {
+        BuildFace::Building { .. } => None,
+        BuildFace::Ready { blocked: Some(reason), .. } => Some(reason.clone()),
+        BuildFace::Ready { .. } => faces.mode.ignores_errors().then(|| "Runs the game even if the build reports errors.".to_string()),
+    };
     Card::new().width(Width::StepsColumn).child(
         vstack()
             .fill()
@@ -274,11 +295,8 @@ fn rail(body: Stack, bench: &Entity<Workbench>, mode: BuildMode, build: BuildFac
             .pad_y(Space::S2)
             .gap(Space::S2)
             .child(vstack().grow().scroll("build-options").child(body))
-            .children(
-                (mode == BuildMode::BuildAndRunIgnoringErrors && !busy)
-                    .then(|| text(Text::Caption, "Run even if the build reports errors").intent(Intent::Caution)),
-            )
-            .child(actions),
+            .children(note.map(|n| text(Text::Caption, n).intent(Intent::Caution)))
+            .child(actions(bench, faces)),
     )
 }
 
@@ -310,31 +328,41 @@ fn target_menu(
         .size(ControlSize::Compact)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn batch_column(
-    bench: Entity<Workbench>,
-    count: usize,
-    summaries: Vec<(String, String)>,
-    mode: BuildMode,
-    build: BuildFace,
-    run: RunFace,
-    targets: Vec<(&'static str, Vec<RunTarget>)>,
-    current: Option<RunTarget>,
-) -> impl IntoElement {
+/// One selected project in the batch column.
+pub struct BatchRow {
+    pub name: String,
+    pub what: String,
+    /// Why this batch leaves it out.
+    pub skipped: Option<&'static str>,
+}
+
+/// What the column shows for several selected projects.
+pub struct Batch {
+    pub rows: Vec<BatchRow>,
+    pub targets: Vec<(&'static str, Vec<RunTarget>)>,
+    pub current: Option<RunTarget>,
+    pub compiler: Option<Choice>,
+    pub linker: Choice,
+}
+
+pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> impl IntoElement {
     let body = vstack()
         .gap(Space::S1_5)
-        .child(text(Text::BodyStrong, format!("{count} projects selected")))
-        .child(text(Text::Caption, "Select one project to edit its saved steps.").fg(Fg::Muted))
+        .child(text(Text::BodyStrong, format!("{} projects selected", batch.rows.len())))
+        .child(text(Text::Caption, "Each builds with its own saved steps. Select one to change them.").fg(Fg::Muted))
         .child(divider())
-        .child(row().child(run_after(&bench, mode)))
+        .children(batch.compiler.map(compiler_row))
+        .child(row().child(text(Text::Body, "Linker").fg(Fg::Muted)).child(tool_menu("linker", "Linker", batch.linker)))
+        .child(row().child(run_after(&bench, faces.mode)))
         .child(text(Text::Caption, "Run target").fg(Fg::Muted))
-        .child(target_menu(&bench, targets, current))
+        .child(target_menu(&bench, batch.targets, batch.current))
         .child(divider())
-        .child(vstack().gap(Space::S2).children(summaries.into_iter().map(|(name, what)| {
-            vstack()
-                .gap(Space::S0_5)
-                .child(text(Text::Mono, middle_trim(&name)).truncate().tooltip(name))
-                .child(text(Text::Caption, what).fg(Fg::Muted))
+        .child(vstack().gap(Space::S2).children(batch.rows.into_iter().map(|r| {
+            let what = match r.skipped {
+                Some(why) => text(Text::Caption, why).intent(Intent::Caution),
+                None => text(Text::Caption, r.what).fg(Fg::Muted),
+            };
+            vstack().gap(Space::S0_5).child(text(Text::Mono, middle_trim(&r.name)).truncate().tooltip(r.name)).child(what)
         })));
-    rail(body, &bench, mode, build, run)
+    rail(body, &bench, faces)
 }

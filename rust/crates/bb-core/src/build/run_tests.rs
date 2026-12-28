@@ -1,5 +1,6 @@
 use super::*;
 use crate::build::dragon::{EXIT_INTERNAL, EXIT_OUTPUTS_HELD, EXIT_STOCK_CARRY, EXIT_UNSUPPORTED, StockDependency};
+use crate::build::crucible::Compiler;
 use crate::build::plan::{DragonSetup, PlanInputs, Purpose, plan};
 use crate::build::steps::{MapSteps, ProjectSteps};
 use crate::dvars::LaunchConfig;
@@ -17,6 +18,7 @@ fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan
         purpose: Purpose::Build { language: "english".into(), run: None },
         config: LaunchConfig::Dev,
         dragon: DragonSetup { use_dragon: dragon, exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe") },
+        compiler: Compiler::default(),
         stock_carry: &carry_of,
         link_stock_anyway: false,
     };
@@ -70,7 +72,7 @@ impl Sim {
         self.effects
             .iter()
             .filter_map(|e| match e {
-                BuildEffect::Spawn { exe, progress, .. } => Some((exe.clone(), *progress)),
+                BuildEffect::Spawn { exe, progress, .. } => Some((exe.clone(), progress.is_some())),
                 _ => None,
             })
             .collect()
@@ -168,7 +170,7 @@ fn bb_build_09_carry_project_fails_instead_of_falling_back() {
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe: carrying });
     sim.exit(0, 1, EXIT_UNSUPPORTED, &[]);
-    assert!(sim.log("map:zm_a").contains("\n[launcher] Dragon couldn't link this project (exit 0x0BB10001), and it uses stock assets only Dragon can link, so the stock linker wasn't used. Create a local copy in Apex, or turn on Link with Dragon.\n"));
+    assert!(sim.log("map:zm_a").contains("\n[launcher] Dragon couldn't link this project (exit 0x0BB10001), and it uses stock assets only Dragon can link, so the stock linker wasn't used. Create a local copy in Apex, or choose Dragon as the linker.\n"));
     assert_eq!(sim.results(), vec![("map:zm_a".to_string(), BuildStatus::Failed)]);
     assert_eq!(sim.spawns().len(), 1);
 
@@ -193,7 +195,7 @@ fn bb_build_09_carry_project_fails_instead_of_falling_back() {
 fn bb_drag_03_preflight_refuses_a_dragon_without_stock_carry() {
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", true, true, true)], None);
     sim.send(BuildEvent::DragonProbed { key: key(0, 2), probe: DragonProbe::default() });
-    assert!(sim.log("map:zm_a").contains("\n[launcher] Link zm_a (Dragon): This project uses stock assets that only Dragon can link, and this Dragon can't carry stock assets, so the stock linker would drop them. Create a local copy in Apex, or turn on Link with Dragon.\n"));
+    assert!(sim.log("map:zm_a").contains("\n[launcher] Link zm_a (Dragon): This project uses stock assets that only Dragon can link, and this Dragon can't carry stock assets, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.\n"));
     assert!(sim.spawns().is_empty());
     assert_eq!(sim.results()[0].1, BuildStatus::Failed);
     assert!(sim.effects.iter().any(|e| matches!(e, BuildEffect::RecordLink { outcome, .. } if !outcome.ran && outcome.exit_code == EXIT_STOCK_CARRY)));
@@ -360,4 +362,37 @@ fn bb_build_17_progress_follows_the_current_step() {
     assert_eq!(sim.state.batch.as_ref().unwrap().current.progress.as_ref().unwrap().describe(), "50% · Linking");
     sim.send(BuildEvent::Progress { key: key(0, 1), event: LinkerEvent::StepEnded });
     assert!(sim.state.batch.as_ref().unwrap().current.progress.is_none());
+}
+
+fn crucible_sim(progress: bool) -> Sim {
+    let mut plan = map_plan("zm_a", false, false, true);
+    plan.steps.truncate(2);
+    plan.steps[1].kind = StepKind::Compile(Compiler::Crucible { exe: String::new(), header: "^4Crucible 0.1.0".into(), progress });
+    let mut sim = Sim::start(build(false), vec![plan], None);
+    sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
+    sim
+}
+
+#[test]
+fn bb_cru_03_a_crucible_compile_opens_with_its_header_and_reports_progress_when_it_can() {
+    for (can, flag) in [(true, Some(ProgressFlag::Crucible)), (false, None)] {
+        let mut sim = crucible_sim(can);
+        assert!(sim.log("map:zm_a").contains("\n^4Crucible 0.1.0\n"));
+        let progress = sim.effects.iter().find_map(|e| match e {
+            BuildEffect::Spawn { progress, .. } => Some(*progress),
+            _ => None,
+        });
+        assert_eq!(progress, Some(flag));
+        sim.exit(0, 1, 0, &["Writing zm_a.d3dbsp"]);
+        assert_eq!(sim.results(), vec![("map:zm_a".to_string(), BuildStatus::Succeeded)]);
+    }
+}
+
+#[test]
+fn bb_cru_04_a_failed_crucible_compile_stands_and_says_how_to_switch() {
+    let mut sim = crucible_sim(true);
+    sim.exit(0, 1, 3, &["^1ERROR: something"]);
+    assert!(sim.log("map:zm_a").contains("Crucible stopped (exit 3). To use the stock compiler, choose cod2map64 beside Compile."));
+    assert_eq!(sim.spawns().len(), 1, "cod2map64 doesn't run in its place");
+    assert_eq!(sim.results(), vec![("map:zm_a".to_string(), BuildStatus::Failed)]);
 }

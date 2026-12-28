@@ -177,8 +177,8 @@ impl Workbench {
             MenuEntry::item(label, move |window, cx| {
                 this.update(cx, |b, cx| b.run_command(command, window, cx));
             })
+            .disabled(self.blocked(command, cx))
         };
-        let has_project = self.projects.read(cx).active().is_some();
         let entries = vec![
             item("Copy log", Command::CopyLog),
             item("Copy errors", Command::CopyLogErrors),
@@ -186,7 +186,7 @@ impl Workbench {
             MenuEntry::Separator,
             item("Export log…", Command::ExportLog),
             MenuEntry::Separator,
-            item("Clear log…", Command::ClearLog).disabled((!has_project).then_some("Choose a project first.")),
+            item("Clear log…", Command::ClearLog),
         ];
         MenuButton::new("log-actions", "Log actions", entries).icon(Icon::More).size(ControlSize::Compact)
     }

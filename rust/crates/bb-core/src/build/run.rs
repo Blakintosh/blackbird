@@ -5,7 +5,8 @@
 //! The entity runs each [`BuildEffect`] in order and reports back with a [`BuildEvent`]. Events for a step that
 //! isn't the current one ([`StepKey`]) are ignored, so a late result can't touch a newer run.
 
-use super::command::{Command, LinkOutcome, Step, StepKind};
+use super::command::{Command, LinkOutcome, ProgressFlag, Step, StepKind};
+use super::crucible::Compiler;
 use super::dragon::{self, DragonInfo, Next};
 use super::gate::SKIPPED_LINE;
 use super::outcome::{self, BuildStatus, DiagnosticCounter};
@@ -84,8 +85,8 @@ pub enum BuildEffect {
     CheckGate { key: StepKey },
     /// After gdtdb ran: record the clean update, or forget the state when it failed.
     RecordGate { clean: bool },
-    /// Start the step: `args` already final except `-progress <pipe>`, which is added when `progress`.
-    Spawn { key: StepKey, exe: String, args: Vec<String>, working_dir: String, env: Vec<(String, String)>, progress: bool },
+    /// Start the step. `args` are final except for the progress pipe, which `progress` adds.
+    Spawn { key: StepKey, exe: String, args: Vec<String>, working_dir: String, env: Vec<(String, String)>, progress: Option<ProgressFlag> },
     /// Kill the run's whole process tree (its job object).
     KillRun { run: RunId },
     /// The component registry's last builds (BB-DRAG-06).
@@ -395,7 +396,7 @@ fn dragon_probed(state: &mut BuildState, fx: &mut Vec<BuildEffect>, probe: &Drag
             let Some(step) = batch.current.queue.get(batch.current.step) else { return };
             let header = dragon::header(&step.command.exe, probe.info.as_ref(), probe.dev_build, probe.written);
             log(state, fx, format!("\n{header}\n"));
-            spawn(state, fx, probe.supports_progress);
+            spawn(state, fx, probe.supports_progress.then_some(ProgressFlag::Dragon));
         }
         Phase::Gate | Phase::Running => {}
     }
@@ -421,19 +422,21 @@ fn advance(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize) {
 fn begin_process(state: &mut BuildState, fx: &mut Vec<BuildEffect>) {
     let Some(batch) = state.batch.as_mut() else { return };
     let Some(step) = batch.current.queue.get(batch.current.step) else { return };
-    if step.reports_progress() {
+    if step.is_dragon() {
         batch.current.phase = Phase::Probing;
         fx.push(BuildEffect::ProbeDragon { key: current_key(batch), exe: step.command.exe.clone(), env: step.environment() });
         return;
     }
-    let header = step.link().and_then(|l| l.header.clone());
+    let compiler = step.compiler();
+    let header = step.link().and_then(|l| l.header.clone()).or_else(|| compiler?.log_header());
+    let progress = compiler.and_then(Compiler::progress_flag);
     if let Some(header) = header {
         log(state, fx, format!("\n{header}\n"));
     }
-    spawn(state, fx, false);
+    spawn(state, fx, progress);
 }
 
-fn spawn(state: &mut BuildState, fx: &mut Vec<BuildEffect>, progress: bool) {
+fn spawn(state: &mut BuildState, fx: &mut Vec<BuildEffect>, progress: Option<ProgressFlag>) {
     let Some(batch) = state.batch.as_ref() else { return };
     let Some(step) = batch.current.queue.get(batch.current.step).cloned() else { return };
     let key = current_key(batch);
@@ -513,6 +516,9 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     };
     if let Some(outcome) = outcome {
         record_link(state, fx, outcome);
+    }
+    if failed && let Some(note) = step.compiler().and_then(|c| c.failure_note(exit_code)) {
+        log(state, fx, format!("\n{note}\n"));
     }
     if failed {
         if let Some(batch) = state.batch.as_mut() {

@@ -238,6 +238,9 @@ pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose
     let ps = settings.project_or_default(&project.key().to_string());
     let steps = project_steps(project, &ps);
     let exe = dragon_exe(install);
+    // Only a map's compile step asks which compiler runs.
+    let compiles = matches!(&steps, ProjectSteps::Map { steps, .. } if steps.compile) && !matches!(purpose, Purpose::PreparePublish);
+    let compiler = crate::crucible_probe::compiler(&install.tools, settings.use_crucible && compiles);
     let stock_carry = |folder: &str, zone: &str| stock_carry(folder, zone);
     let mut context = module_context(project.kind, &ps);
     context.ship |= matches!(purpose, Purpose::PreparePublish);
@@ -259,13 +262,14 @@ pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose
         purpose,
         config: launch_config(&ps),
         dragon: DragonSetup { use_dragon: settings.use_dragon, exe: exe.as_deref() },
+        compiler,
         stock_carry: &stock_carry,
         link_stock_anyway,
     };
     let mut decision = plan::decide(&inputs);
     if let (Some(error), PlanDecision::Ready(plan)) = (failure, &mut decision) {
         for step in &mut plan.steps {
-            if step.reports_progress() && let bb_core::build::command::StepKind::Link(link) = &mut step.kind {
+            if step.is_dragon() && let bb_core::build::command::StepKind::Link(link) = &mut step.kind {
                 link.blocked = Some(error.clone());
             }
         }

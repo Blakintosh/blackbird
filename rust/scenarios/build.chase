@@ -6,13 +6,14 @@ expect role:status | value = Ready
 
 # A fresh data folder has no steps chosen, and says so instead of building.
 key ctrl-b
-expect role:status | value ~ Select Compile, Light or Link
+expect role:status | value ~ Tick Compile, Light or Link
 click role:checkbox "Link"
 expect role:checkbox "Link" | checked
 
 key ctrl-b
 expect role:status | value ^= Building
-expect role:button "Cancel"
+expect #cancel-build | not disabled
+expect role:button "Building…" | disabled
 timeout 20000
 expect role:status | value ~ Build succeeded
 timeout 3000

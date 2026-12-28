@@ -138,9 +138,3 @@ fn bb_runmap_05_rename_rewrites_references() {
     assert_eq!(renamed_reference("", "zm_old", "zm_new"), None);
 }
 
-#[test]
-fn bb_runmap_07_palette_entry() {
-    let entry = palette_entry(&RunMapState { map: "zm_castle".into(), found: true });
-    assert_eq!((entry.id, entry.title), ("run-in-map", "Run in map…"));
-    assert_eq!(entry.description, "Pick the map this mod runs into (zm_castle now)");
-}

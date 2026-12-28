@@ -7,8 +7,6 @@ use super::mode::BuildMode;
 use super::preset::BuildPreset;
 use super::steps::ProjectSteps;
 
-/// The steps column's note with more than one project selected.
-pub const MULTI_SELECT_NOTE: &str = "Each project builds with its own saved steps. Select one project to change them.";
 /// The tree's Last build cell for a project waiting its turn, and for one a cancel left unbuilt.
 pub const QUEUED: &str = "Queued";
 pub const NOT_BUILT: &str = "Not built";
@@ -19,15 +17,21 @@ pub fn in_tree_order<K: PartialEq + Clone>(selected: &[K], tree: &[K]) -> Vec<K>
     tree.iter().filter(|k| selected.contains(k)).cloned().collect()
 }
 
-/// The Build button: "Build 3 projects" for a batch, else the mode's label.
-pub fn build_button_text(selected: usize, mode: BuildMode) -> String {
-    if selected > 1 { format!("Build {selected} projects") } else { mode.label().to_string() }
+/// The Build button for a selection of `selected` projects, of which `runnable` have something to build: "Build 2 & run",
+/// "Build 1 of 3". The count is what will build, never what is ticked.
+pub fn build_button_text(selected: usize, runnable: usize, mode: BuildMode) -> String {
+    let count = if runnable == selected { runnable.to_string() } else { format!("{runnable} of {selected}") };
+    format!("Build {count}{}", if mode.runs_after() { " & run" } else { "" })
 }
 
-/// One line of the read-only summary (BB-BATCH-02): "zm_castle_redux · Compile · Light (high) · Link ·
-/// English". `effective_language` is the project's own saved language, resolved for its launch config.
-pub fn summary_line(name: &str, steps: &ProjectSteps, effective_language: &str) -> String {
-    format!("{name} · {}", step_summary(steps, effective_language))
+/// Why a batch leaves a project out, or `None` when it builds.
+pub fn skipped(steps: &ProjectSteps) -> Option<&'static str> {
+    match steps {
+        _ if steps.has_steps() => None,
+        ProjectSteps::Map { .. } => Some("Skipped: no steps are ticked"),
+        ProjectSteps::Mod { link: false, .. } => Some("Skipped: Link is off"),
+        ProjectSteps::Mod { .. } => Some("Skipped: no zone is ticked"),
+    }
 }
 
 /// The requested steps and language, independent of any later edits to a project's name or presets.
@@ -55,27 +59,22 @@ mod tests {
     }
 
     #[test]
-    fn bb_batch_03_button_text() {
-        assert_eq!(build_button_text(3, BuildMode::BuildAndRun), "Build 3 projects");
-        assert_eq!(build_button_text(1, BuildMode::BuildAndRun), "Build & run");
+    fn bb_batch_03_the_button_counts_what_builds() {
+        assert_eq!(build_button_text(3, 3, BuildMode::Build), "Build 3");
+        assert_eq!(build_button_text(3, 1, BuildMode::BuildAndRun), "Build 1 of 3 & run");
     }
 
     #[test]
-    fn bb_batch_02_summary_lines() {
-        let map = ProjectSteps::Map {
-            name: "zm_a".into(),
-            steps: MapSteps { compile: true, compile_mode: CompileMode::Full, light: true, light_quality: LightQuality::High, link: true },
-        };
-        assert_eq!(summary_line("zm_a", &map, "english"), "zm_a · Compile · Light (high) · Link · English");
-        let zones = vec![
-            Zone { mod_name: "m".into(), name: "core".into(), checked: true },
-            Zone { mod_name: "m".into(), name: "extra".into(), checked: false },
-            Zone { mod_name: "m".into(), name: "guns".into(), checked: true },
-        ];
-        let m = ProjectSteps::Mod { name: "m".into(), link: true, zones: zones.clone() };
-        assert_eq!(summary_line("m", &m, "All"), "m · Link core, guns · All languages");
-        let off = ProjectSteps::Mod { name: "m".into(), link: false, zones };
-        assert_eq!(summary_line("m", &off, "All"), "m · No steps · All languages");
-        assert_eq!(MULTI_SELECT_NOTE, "Each project builds with its own saved steps. Select one project to change them.");
+    fn bb_batch_02_step_summaries_and_skips() {
+        let steps = MapSteps { compile: true, compile_mode: CompileMode::Full, light: true, light_quality: LightQuality::High, link: true };
+        let map = ProjectSteps::Map { name: "zm_a".into(), steps };
+        assert_eq!(step_summary(&map, "english"), "Compile · Light (high) · Link · English");
+        assert_eq!(skipped(&map), None);
+        let zone = |name: &str, checked| Zone { mod_name: "m".into(), name: name.into(), checked };
+        let mod_with = |link, zones| ProjectSteps::Mod { name: "m".into(), link, zones };
+        assert_eq!(step_summary(&mod_with(true, vec![zone("core", true), zone("extra", false), zone("guns", true)]), "All"), "Link core, guns · All languages");
+        assert_eq!(skipped(&mod_with(false, vec![zone("core", true)])), Some("Skipped: Link is off"));
+        assert_eq!(skipped(&mod_with(true, vec![zone("core", false)])), Some("Skipped: no zone is ticked"));
+        assert_eq!(skipped(&ProjectSteps::Map { name: "zm_a".into(), steps: MapSteps::default() }), Some("Skipped: no steps are ticked"));
     }
 }

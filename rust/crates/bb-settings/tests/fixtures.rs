@@ -224,3 +224,16 @@ fn bb_set_06_name_only_keys_move_to_typed_keys() {
     assert!(!again.changed);
     assert_eq!(&again.settings, migrated);
 }
+
+#[test]
+fn bb_cru_01_crucible_is_off_until_chosen_and_the_old_key_carries_over() {
+    let settings = parse("{}").unwrap();
+    assert!(!settings.use_crucible);
+    assert!(!to_json(&settings).contains("UseCrucible"));
+
+    let on = parse(r#"{"UseHexagon": true}"#).unwrap();
+    assert!(on.use_crucible);
+    let written = to_json(&on);
+    assert!(written.contains("\"UseCrucible\": true") && !written.contains("UseHexagon"));
+    assert!(parse(&written).unwrap().use_crucible);
+}

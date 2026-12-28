@@ -12,6 +12,7 @@ bb-modules = { path = "../bb-modules" }
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-settings = { path = "../bb-settings" }
+bb-updates = { path = "../bb-updates" }
 bb-export2rust = { path = "../bb-export2rust" }
 winx.workspace = true
 anyhow.workspace = true

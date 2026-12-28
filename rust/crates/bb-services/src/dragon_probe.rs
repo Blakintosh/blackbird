@@ -42,39 +42,41 @@ pub fn capture(exe: &str, args: &[&str], env: &[(String, String)], timeout: Dura
     }
 }
 
-type Key = (String, u64, SystemTime);
+/// What an exe said about itself, kept until the file changes (size or write time).
+pub(crate) struct ProbeCache<T>(Mutex<HashMap<(String, u64, SystemTime), T>>);
 
-fn exe_key(exe: &str) -> Option<Key> {
-    let meta = std::fs::metadata(exe).ok()?;
-    Some((exe.to_lowercase(), meta.len(), meta.modified().ok()?))
+impl<T> Default for ProbeCache<T> {
+    fn default() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
 }
 
-fn cache() -> &'static Mutex<HashMap<Key, DragonProbe>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, DragonProbe>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+impl<T: Clone> ProbeCache<T> {
+    pub(crate) fn get(&self, exe: &str, probe: impl FnOnce() -> T) -> T {
+        let key = std::fs::metadata(exe).ok().and_then(|m| Some((exe.to_lowercase(), m.len(), m.modified().ok()?)));
+        if let Some(hit) = key.as_ref().and_then(|key| self.0.lock().ok()?.get(key).cloned()) {
+            return hit;
+        }
+        let fresh = probe();
+        if let (Some(key), Ok(mut cache)) = (key, self.0.lock()) {
+            cache.insert(key, fresh.clone());
+        }
+        fresh
+    }
 }
 
 /// What the reducer's `ProbeDragon` asks for: capabilities, the exe's local write time, whether it's the
 /// `BLACKBIRD_DRAGON` build and whether its usage lists `-progress`. Cached per exe build (size and write time).
 pub fn probe_dragon(exe: &str, env: &[(String, String)]) -> DragonProbe {
+    static CACHE: OnceLock<ProbeCache<DragonProbe>> = OnceLock::new();
     let override_var = std::env::var(OVERRIDE_VARIABLE).ok();
-    let dev_build = dragon::is_override(override_var.as_deref(), exe);
-    let key = exe_key(exe);
-    if let Some(key) = &key
-        && let Some(hit) = cache().lock().ok().and_then(|c| c.get(key).cloned())
-    {
-        return DragonProbe { dev_build, ..hit };
-    }
-    let info = dragon::parse_capabilities(&capture(exe, &["-capabilities"], env, CAPTURE_TIMEOUT));
-    let usage = capture(exe, &[], env, CAPTURE_TIMEOUT);
-    let written = std::fs::metadata(exe).and_then(|m| m.modified()).ok().map(local_stamp);
-    let probe = DragonProbe { info, written, dev_build, supports_progress: dragon::supports_option(&usage, "-progress") };
-    if let Some(key) = key
-        && let Ok(mut c) = cache().lock()
-    {
-        c.insert(key, probe.clone());
-    }
-    probe
+    let probe = CACHE.get_or_init(ProbeCache::default).get(exe, || DragonProbe {
+        info: dragon::parse_capabilities(&capture(exe, &["-capabilities"], env, CAPTURE_TIMEOUT)),
+        written: std::fs::metadata(exe).and_then(|m| m.modified()).ok().map(local_stamp),
+        dev_build: false,
+        supports_progress: dragon::supports_option(&capture(exe, &[], env, CAPTURE_TIMEOUT), "-progress"),
+    });
+    DragonProbe { dev_build: dragon::is_override(override_var.as_deref(), exe), ..probe }
 }
 
 /// A time as the local clock reads it, to the minute.

@@ -262,7 +262,7 @@ impl PublishModel {
                     bench
                         .update(cx, |b, cx| match kind {
                             ActionKind::SetupDoctor => b.run_command(crate::commands::Command::SetupDoctor, window, cx),
-                            ActionKind::BuildNow => b.build(bb_core::build::mode::Trigger::BuildOnly, window, cx),
+                            ActionKind::BuildNow => b.build(bb_core::build::BuildMode::Build, window, cx),
                             _ => b.prepare_for_publish(window, cx),
                         })
                         .ok();

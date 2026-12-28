@@ -1,5 +1,6 @@
 //! One process to run: what `Models/BuildCommand.cs` holds, minus the callbacks (they're effects now).
 
+use super::crucible::Compiler;
 use super::dragon::StockDependency;
 use super::text::file_name;
 
@@ -118,7 +119,7 @@ pub struct LinkStep {
 pub enum StepKind {
     /// `gdtdb /update`, skipped when the gdtdb gate says nothing changed (BB-BUILD-06).
     GdtDb,
-    Compile,
+    Compile(Compiler),
     Light,
     Link(LinkStep),
 }
@@ -140,8 +141,15 @@ impl Step {
         }
     }
 
-    /// Dragon: given `-progress <pipe>` when it supports it, its header read from `-capabilities`.
-    pub fn reports_progress(&self) -> bool {
+    pub fn compiler(&self) -> Option<&Compiler> {
+        match &self.kind {
+            StepKind::Compile(compiler) => Some(compiler),
+            _ => None,
+        }
+    }
+
+    /// Dragon links it: its header and whether it reports progress come from probing the exe first.
+    pub fn is_dragon(&self) -> bool {
         self.link().is_some_and(|l| l.linker == Linker::Dragon)
     }
 
@@ -153,16 +161,23 @@ impl Step {
         env.push((MANAGED_UPDATES_VARIABLE.to_string(), MANAGED_UPDATES_HOST.to_string()));
         env
     }
+}
 
-    /// The arguments the process actually gets: Dragon's `-progress <pipe>` is added at spawn, after the
-    /// command line the log shows.
-    pub fn spawn_args(&self, progress_pipe: Option<&str>) -> Vec<String> {
-        let mut args = self.command.args.clone();
-        if let Some(pipe) = progress_pipe {
-            args.push("-progress".to_string());
-            args.push(pipe.to_string());
+/// How a tool is told where to report progress. The log shows the command line without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressFlag {
+    /// `-progress <pipe>`, after Dragon's arguments.
+    Dragon,
+    /// `--hx-progress <pipe>`, before cod2map's arguments, whose last is the map.
+    Crucible,
+}
+
+impl ProgressFlag {
+    pub fn add_to(self, args: &mut Vec<String>, pipe: &str) {
+        match self {
+            ProgressFlag::Dragon => args.extend(["-progress".to_string(), pipe.to_string()]),
+            ProgressFlag::Crucible => drop(args.splice(0..0, ["--hx-progress".to_string(), pipe.to_string()])),
         }
-        args
     }
 }
 
@@ -174,6 +189,17 @@ pub fn progress_pipe_name(process_id: u32, guid_hex: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bb_cru_03_the_progress_pipe_goes_where_each_tool_reads_it() {
+        let with = |flag: ProgressFlag| {
+            let mut args = vec!["-loadFrom".to_string(), "a.map".to_string()];
+            flag.add_to(&mut args, "PIPE");
+            args.join(" ")
+        };
+        assert_eq!(with(ProgressFlag::Dragon), "-loadFrom a.map -progress PIPE");
+        assert_eq!(with(ProgressFlag::Crucible), "--hx-progress PIPE -loadFrom a.map");
+    }
 
     #[test]
     fn bb_build_01_command_lines_quote_whitespace_and_escape_quotes() {
@@ -191,14 +217,13 @@ mod tests {
     fn bb_build_08_every_step_carries_managed_updates_last() {
         let step = Step {
             command: Command::bare("d.exe", vec!["-x".into()]),
-            kind: StepKind::Compile,
+            kind: StepKind::Compile(Compiler::default()),
             env: vec![("TA_GAME_PATH".into(), "C:\\g\\".into())],
         };
         assert_eq!(
             step.environment(),
             vec![("TA_GAME_PATH".into(), "C:\\g\\".into()), ("BO3MT_UPDATES_MANAGED_BY".into(), "blackbird".into())]
         );
-        assert_eq!(step.spawn_args(Some(r"\\.\pipe\p")), vec!["-x", "-progress", r"\\.\pipe\p"]);
         assert_eq!(progress_pipe_name(42, "ab12"), r"\\.\pipe\blackbird-link-42-ab12");
     }
 }

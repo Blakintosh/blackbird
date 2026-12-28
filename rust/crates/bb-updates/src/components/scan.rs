@@ -65,6 +65,27 @@ pub struct ComponentsReport {
     pub use_directly_reason: String,
 }
 
+/// The Crucible that would compile, when there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrucibleFacts {
+    pub version: Option<String>,
+    pub dev_build: bool,
+    /// Crucible is chosen as the compiler.
+    pub chosen: bool,
+}
+
+/// Listed only where it's installed: it isn't released, so there's nothing to get.
+fn crucible_row(crucible: &CrucibleFacts) -> ComponentRow {
+    let kind = if crucible.dev_build { "dev build" } else { "installed" };
+    let text = crucible.version.as_ref().map_or_else(|| kind.to_string(), |v| format!("{v} · {kind}"));
+    let detail = if crucible.chosen {
+        "Compiles your maps in place of cod2map64."
+    } else {
+        "A map compiler that can take cod2map64's place. Choose it beside a map's Compile step."
+    };
+    ComponentRow::new("crucible", "Crucible", RowState::Ready, text, detail)
+}
+
 /// What the Dragon row found, for the local "Use directly" rules.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DragonFacts {
@@ -104,7 +125,7 @@ pub fn use_directly(dragon: &DragonFacts, stock: &StockFacts, use_dragon: bool) 
         return no("The Stock Library index isn't built yet.".into());
     }
     if !use_dragon {
-        return no("Link with Dragon is off in Tools. Projects that use stock assets won't build.".into());
+        return no("Dragon isn't chosen as the linker in Tools. Projects that use stock assets won't build.".into());
     }
     if dragon.dev_build {
         return (
@@ -145,19 +166,17 @@ fn product_version(exe: &Path) -> Option<String> {
 
 impl ComponentIo {
     /// Reads the install for Tools > Components. `app_version` is Blackbird's.
-    pub fn scan(&self, use_dragon: bool, app_version: &str) -> ComponentsReport {
+    pub fn scan(&self, use_dragon: bool, crucible: Option<&CrucibleFacts>, app_version: &str) -> ComponentsReport {
         let tools = if self.tools_path.trim().is_empty() { self.game_path.clone() } else { self.tools_path.clone() };
         let bin = Path::new(&tools).join("bin");
         let (dragon_row, dragon) = self.scan_dragon(&tools, use_dragon);
         let (stock_row, stock) = self.scan_stock(&bin);
-        let rows = vec![
+        let mut rows = vec![
             ComponentRow::new("blackbird", "Blackbird", RowState::Ready, format!("{app_version} · this app"), "Builds, runs and publishes your mods."),
             self.scan_apex(&bin),
-            dragon_row,
-            stock_row,
-            self.scan_ultrasound(),
-            radiant_row(&bin, stock.installed),
         ];
+        rows.extend(crucible.map(crucible_row));
+        rows.extend([dragon_row, stock_row, self.scan_ultrasound(), radiant_row(&bin, stock.installed)]);
         // The Stock Library's verdict is the one Apex and Radiant show; when it answers, this view shows the same.
         let (on, reason) = stock
             .exe
@@ -240,7 +259,7 @@ impl ComponentIo {
             let detail = if use_dragon {
                 "Blackbird links with Dragon, so stock assets can be used directly with no copies."
             } else {
-                "Stock assets can be used with no copies, but Link with Dragon is off in Tools."
+                "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools."
             };
             let row = ComponentRow::new("dragon", "Dragon", RowState::Ready, format!("{prefix} · stock-carry"), format!("{detail}{dev_note}"));
             return (row, facts(true, contract));

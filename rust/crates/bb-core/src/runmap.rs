@@ -162,6 +162,11 @@ impl RunMapState {
         if self.is_main_menu() { "Main menu" } else { &self.map }
     }
 
+    /// What the map is called: "Der Eisendrache", or its code name when it has no other.
+    pub fn title(&self) -> String {
+        title_of(&self.map).map_or_else(|| self.face().to_string(), |t| t.to_string())
+    }
+
     pub fn accessible_name(&self) -> String {
         format!("Map to run into: {}", self.face())
     }
@@ -180,24 +185,6 @@ impl RunMapState {
         } else {
             format!("Runs in {}. Pick another map.", self.map)
         }
-    }
-}
-
-/// The command palette's "Run in map…" (BB-RUNMAP-07), offered for a mod.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PaletteEntry {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub description: String,
-    pub keywords: &'static str,
-}
-
-pub fn palette_entry(state: &RunMapState) -> PaletteEntry {
-    PaletteEntry {
-        id: "run-in-map",
-        title: "Run in map…",
-        description: format!("Pick the map this mod runs into ({} now)", state.face()),
-        keywords: "run map devmap level launch start quick",
     }
 }
 

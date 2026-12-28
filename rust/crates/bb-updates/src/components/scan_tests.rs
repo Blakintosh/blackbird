@@ -57,7 +57,7 @@ fn carrying(_: &Path, args: &[String]) -> CliResult {
 #[test]
 fn bb_comp_03_empty_install() {
     let dir = tempfile::tempdir().unwrap();
-    let report = io(dir.path(), |_, _| CliResult::not_started(), None).scan(true, "0.4.4");
+    let report = io(dir.path(), |_, _| CliResult::not_started(), None).scan(true, None, "0.4.4");
     let ids: Vec<_> = report.rows.iter().map(|r| r.id).collect();
     assert_eq!(ids, ["blackbird", "apex", "dragon", "stocklib", "ultrasound", "radiant"]);
     assert_eq!(row(&report, "blackbird").state_text, "0.4.4 · this app");
@@ -82,7 +82,7 @@ fn bb_comp_04_detection() {
     let apex_entry = io.registry.entry(&io.game_path, "apex");
     std::fs::create_dir_all(apex_entry.parent().unwrap()).unwrap();
     std::fs::write(&apex_entry, "{\"version\":\"0.9.0\"}").unwrap();
-    let report = io.scan(true, "0.4.4");
+    let report = io.scan(true, None, "0.4.4");
     assert!(report.module_capabilities.iter().any(|c| c == "link.runtime-modules@1"));
     assert!(report.module_capabilities.iter().any(|c| c == "link.hotpatch@1"));
     assert_eq!(row(&report, "apex").state_text, "0.9.0 · installed");
@@ -103,24 +103,24 @@ fn bb_comp_04_detection() {
     std::fs::create_dir_all(db.parent().unwrap()).unwrap();
     std::fs::write(&db, "").unwrap();
     put(dir.path(), "bin/plugins/StockLibrary/StockLibrary.dll");
-    let report = io.scan(false, "0.4.4");
+    let report = io.scan(false, None, "0.4.4");
     assert!(row(&report, "stocklib").state_text.starts_with("installed · index "), "{}", row(&report, "stocklib").state_text);
     assert_eq!(row(&report, "radiant").state, RowState::Ready);
-    assert_eq!(row(&report, "dragon").detail, "Stock assets can be used with no copies, but Link with Dragon is off in Tools.");
-    assert_eq!(report.use_directly_reason, "Link with Dragon is off in Tools. Projects that use stock assets won't build.");
-    let report = io.scan(true, "0.4.4");
+    assert_eq!(row(&report, "dragon").detail, "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools.");
+    assert_eq!(report.use_directly_reason, "Dragon isn't chosen as the linker in Tools. Projects that use stock assets won't build.");
+    let report = io.scan(true, None, "0.4.4");
     assert_eq!((report.use_directly, report.use_directly_reason.as_str()), (true, "Stock assets link by name; Dragon carries them, so there are no copies to make."));
 }
 
 #[test]
 fn bb_comp_04_dragon_variants() {
     let dir = tempfile::tempdir().unwrap();
-    let missing_dev = io(dir.path(), carrying, Some("C:\\dev\\dragon.exe".into())).scan(true, "1");
+    let missing_dev = io(dir.path(), carrying, Some("C:\\dev\\dragon.exe".into())).scan(true, None, "1");
     assert_eq!(row(&missing_dev, "dragon").state_text, "dev build missing");
     assert_eq!(row(&missing_dev, "dragon").detail, "BLACKBIRD_DRAGON names C:\\dev\\dragon.exe, which doesn't exist, so builds use the stock linker.");
 
     put(dir.path(), "bin/dragon.exe");
-    let old = io(dir.path(), |_, _| CliResult { started: true, exit_code: 1, stdout: "usage".into(), stderr: String::new() }, None).scan(true, "1");
+    let old = io(dir.path(), |_, _| CliResult { started: true, exit_code: 1, stdout: "usage".into(), stderr: String::new() }, None).scan(true, None, "1");
     assert_eq!(row(&old, "dragon").state_text, "installed · no stock-carry");
     assert_eq!(old.use_directly_reason, "This Dragon can't carry stock assets. Update it.");
 
@@ -129,7 +129,7 @@ fn bb_comp_04_dragon_variants() {
         |_, _| CliResult { started: true, exit_code: 0, stdout: "{\"version\":\"2.0.0\",\"capabilities\":[\"stock-carry\"],\"carry_contract\":2}".into(), stderr: String::new() },
         None,
     )
-    .scan(true, "1");
+    .scan(true, None, "1");
     assert_eq!(row(&other_contract, "dragon").state_text, "2.0.0 · installed · carry contract 2");
     assert_eq!(
         other_contract.use_directly_reason,
@@ -162,7 +162,7 @@ fn bb_comp_05_stock_library_verdict_wins() {
         },
         None,
     )
-    .scan(true, "1");
+    .scan(true, None, "1");
     assert_eq!((report.use_directly, report.use_directly_reason.as_str()), (true, "Stock assets link by name."));
 }
 

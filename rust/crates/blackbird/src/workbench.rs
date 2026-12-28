@@ -1,6 +1,7 @@
 //! The main window in the familiar layout (CLAUDE.md "Where things go"): project tree on the left, steps
 //! column on the right, the log full width below, toolbar and status bar around them.
 
+use bb_core::build::BuildMode;
 use bb_core::log::Severity;
 use bo3::project::ProjectKind;
 use titanium::actions::{FocusHandle, Focusable};
@@ -31,34 +32,6 @@ impl Default for Steps {
     }
 }
 
-/// Build button modes (BB-BUILD-14), in the C# order of `BuildModeIndex`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BuildMode {
-    #[default]
-    BuildAndRun,
-    Build,
-    BuildAndRunIgnoringErrors,
-}
-
-impl BuildMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            BuildMode::BuildAndRun => "Build & run",
-            BuildMode::Build => "Build",
-            BuildMode::BuildAndRunIgnoringErrors => "Build & run (ignore errors)",
-        }
-    }
-
-    /// What F5 runs in this mode (BB-KEY-01).
-    pub fn f5(self) -> Command {
-        match self {
-            BuildMode::Build => Command::Run,
-            BuildMode::BuildAndRun => Command::BuildRunOnce,
-            BuildMode::BuildAndRunIgnoringErrors => Command::BuildRunIgnoreErrorsOnce,
-        }
-    }
-}
-
 pub struct Workbench {
     pub(crate) settings: Entity<SettingsModel>,
     /// The title bar's menus, owned here so Alt+F and F10 can open them.
@@ -83,6 +56,8 @@ pub struct Workbench {
     pub(crate) launch_env: Option<bb_services::build_inputs::LaunchEnv>,
     pub(crate) env_task: Option<Task<()>>,
     pub(crate) plan_task: Option<Task<()>>,
+    /// A build is being planned: nothing else may start, and the selection holds still.
+    pub(crate) planning: bool,
     /// A Workshop upload is running (BB-COMP-10).
     pub(crate) uploading: bool,
     /// Renders since the last `chase set stats renders` (debug: idle must not render).
@@ -160,6 +135,7 @@ impl Workbench {
             launch_env: None,
             env_task: None,
             plan_task: None,
+            planning: false,
             uploading: false,
             renders: 0,
             launch: Default::default(),
@@ -174,6 +150,13 @@ impl Workbench {
         crate::guard::report_failures(window, cx).detach();
         // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
         // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
+        // A focused control that goes away (a closed menu, Cancel once the build ends) hands focus back, so shortcuts
+        // keep working.
+        this._subscriptions.push(cx.on_focus_lost(window, |this, window, cx| {
+            if !titanium::overlay::is_dialog_open(window, cx) {
+                this.focus.focus(window, cx);
+            }
+        }));
         this._subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.tools.update(cx, |t, cx| t.recheck(cx));
@@ -241,11 +224,7 @@ impl Workbench {
         let key = self.projects.read(cx).active().map(|p| p.key().to_string());
         self.status = None;
         if let Some(key) = &key {
-            self.mode = match self.settings.read(cx).snapshot.project_or_default(key).build_mode {
-                bb_settings::BuildMode::Build => BuildMode::Build,
-                bb_settings::BuildMode::BuildAndRunIgnoreErrors => BuildMode::BuildAndRunIgnoringErrors,
-                _ => BuildMode::BuildAndRun,
-            };
+            self.mode = BuildMode::from_index(self.settings.read(cx).snapshot.project_or_default(key).build_mode.index());
         }
         if !self.session.read(cx).is_running() {
             self.log.update(cx, |log, cx| log.load_saved(key, cx));
@@ -298,19 +277,12 @@ impl Workbench {
     pub(crate) fn set_mode(&mut self, mode: BuildMode, cx: &mut Context<Self>) {
         self.mode = mode;
         if let Some(key) = self.projects.read(cx).active().map(|p| p.key().to_string()) {
-            let saved = match mode {
-                BuildMode::Build => bb_settings::BuildMode::Build,
-                BuildMode::BuildAndRun => bb_settings::BuildMode::BuildAndRun,
-                BuildMode::BuildAndRunIgnoringErrors => bb_settings::BuildMode::BuildAndRunIgnoreErrors,
-            };
+            let saved = bb_settings::BuildMode::from_index(mode.index());
             self.settings.update(cx, |s, cx| s.update_project(&key, cx, |p| p.build_mode = saved));
         }
         cx.notify();
     }
 
-    pub(crate) fn mode_label(mode: BuildMode) -> &'static str {
-        mode.label()
-    }
 }
 
 impl Focusable for Workbench {
@@ -322,20 +294,11 @@ impl Focusable for Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        // A dialog or menu that closed leaves nothing focused; take focus back so shortcuts keep working.
-        if window.focused(cx).is_none() && !titanium::overlay::is_dialog_open(window, cx) {
-            let focus = self.focus.clone();
-            window.defer(cx, move |window, cx| {
-                if window.focused(cx).is_none() {
-                    focus.focus(window, cx);
-                }
-            });
-        }
         let body = self.render_panes(window, cx);
         let (file_menu, tools_menu) = {
             let bench = cx.entity();
             let theme = self.settings.read(cx).snapshot.theme.clone();
-            (crate::menus::file(&bench, &theme), crate::menus::tools(self, &bench, cx))
+            (crate::menus::file(self, &bench, &theme, cx), crate::menus::tools(self, &bench, cx))
         };
         let content = panel(Surface::Base)
             .fill()
@@ -353,7 +316,6 @@ impl Render for Workbench {
             let this = this.clone();
             move |window: &mut Window, cx: &mut App| this.update(cx, |b, cx| b.run_command(command, window, cx))
         };
-        let f5 = run(self.mode.f5());
         let (build, palette, picker, find, new_item, ape, radiant, publish, dismiss) = (
             run(Command::Build),
             run(Command::Palette),
@@ -370,7 +332,15 @@ impl Render for Workbench {
         );
         let scope = key_scope("Workbench", &self.focus)
             .on_action(move |_: &keys::Build, w, cx| build(w, cx))
-            .on_action(move |_: &keys::BuildByMode, w, cx| f5(w, cx))
+            .on_action({
+                let this = cx.entity();
+                move |_: &keys::BuildByMode, w, cx| {
+                    this.update(cx, |b, cx| {
+                        let command = b.f5_command(cx);
+                        b.run_command(command, w, cx);
+                    })
+                }
+            })
             .on_action(move |_: &keys::Palette, w, cx| palette(w, cx))
             .on_action(move |_: &keys::ProjectPicker, w, cx| picker(w, cx))
             .on_action(move |_: &keys::FindInLog, w, cx| find(w, cx))
@@ -570,41 +540,38 @@ impl Workbench {
     }
 
     fn render_steps(&mut self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.projects.read(cx).selected.len();
-        if selected > 1 {
-            let build = self.build_button(cx);
-            let run = self.run_button(cx);
-            let targets = self.run_target_groups(cx);
-            let current = self.current_run_target(cx);
-            let summaries = self.batch_summaries(cx);
-            let mode = self.mode;
-            return crate::steps::batch_column(cx.entity(), selected, summaries, mode, build, run, targets, current)
-                .into_any_element();
+        let faces = crate::steps::Faces { mode: self.mode, build: self.build_face(cx), run: self.run_button(cx) };
+        let compiler = crate::menus::compiler(self, &cx.entity(), cx);
+        let linker = crate::menus::linker(self, &cx.entity(), cx);
+        if self.projects.read(cx).selected.len() > 1 {
+            let batch = crate::steps::Batch {
+                rows: self.batch_rows(cx),
+                targets: self.run_target_groups(cx),
+                current: self.current_run_target(cx),
+                compiler,
+                linker,
+            };
+            return crate::steps::batch_column(cx.entity(), batch, faces).into_any_element();
         }
-        let Some((key, kind, steps)) = self.active_steps(cx) else {
-            return Card::new().width(Width::StepsColumn).into_any_element();
-        };
-        let mode = self.mode;
+        let Some((key, kind, steps)) = self.active_steps(cx) else { return crate::steps::empty_column().into_any_element() };
         let menus = self.column_menus(cx);
-        let build = self.build_button(cx);
-        let run = self.run_button(cx);
         let run_map = self.mod_run_map(cx);
-        let (linker, entries) = crate::menus::toolchain(self, &cx.entity(), cx);
         let target = self.projects.read(cx).active().map(|p| crate::steps::Target {
             actions: self.project_actions_button(cx).map(|b| b.size(ControlSize::Compact)),
             compact,
-            linker: MenuButton::new("linker", linker, entries).size(ControlSize::Compact),
+            compiler,
+            linker,
             name: p.name.clone(),
             link_scope: self.projects.read(cx).link_scope(p, cx),
         });
-        let Some(target) = target else { return Card::new().width(Width::StepsColumn).into_any_element() };
+        let Some(target) = target else { return crate::steps::empty_column().into_any_element() };
         let ps = self.settings.read(cx).snapshot.project_or_default(&key);
         let controls = self.launch_env.as_ref().map(|env| {
             let mut modules = env.modules.clone();
             if !self.settings.read(cx).snapshot.use_dragon { modules.capabilities.clear(); }
             modules.controls(bb_services::build_inputs::module_context(kind, &ps), true)
         }).unwrap_or_default();
-        crate::steps::column(cx.entity(), key, kind, target, steps, mode, menus, build, run, run_map, controls).into_any_element()
+        crate::steps::column(cx.entity(), key, kind, target, steps, menus, faces, run_map, controls).into_any_element()
     }
 
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -624,7 +591,6 @@ impl Workbench {
                     .pad_x(Space::S3)
                     .pad_y(Space::S1_5)
                     .align(Align::Center)
-                    .child(Glyph::new(Icon::Command, None, "Output"))
                     .child(text(Text::BodyStrong, "Output"))
                     .children(
                         self.projects
@@ -634,7 +600,7 @@ impl Workbench {
                             .filter(|ps| ps.last_build_status.is_some() && !self.session.read(cx).is_running())
                             .map(|_| {
                                 let this = cx.entity();
-                                IconButton::new("compare-steps", Icon::History, "Compare build steps")
+                                IconButton::new("compare-steps", Icon::Compare, "Compare build steps")
                                     .size(ControlSize::Compact)
                                     .on_click(move |_, window, cx| this.update(cx, |b, cx| b.compare_steps(window, cx)))
                             }),
@@ -657,7 +623,7 @@ impl Workbench {
                     .children((self.output_expanded && self.session.read(cx).is_running()).then(|| {
                         let session = self.session.clone();
                         Button::new("cancel-output", "Cancel")
-                            .icon(Icon::Close)
+                            .icon(Icon::Stop)
                             .size(ControlSize::Compact)
                             .on_click(move |_, _, cx| session.update(cx, |s, cx| s.cancel(cx)))
                     }))

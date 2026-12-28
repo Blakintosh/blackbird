@@ -16,12 +16,20 @@ $game = Join-Path $root 'fake-bo3'
 $data = if ($Data) { $Data } else { Join-Path $root 'fake-data' }
 $exe = Join-Path $root 'fake-tool.exe'
 
-rustc -O --edition 2024 "$PSScriptRoot\fake_tool.rs" -o $exe
+# Only what changed is written: a run costs no compile, and a virus scanner still reading a fresh .exe can't fail it.
+$source = "$PSScriptRoot\fake_tool.rs"
+if (-not (Test-Path $exe) -or (Get-Item $exe).LastWriteTimeUtc -lt (Get-Item $source).LastWriteTimeUtc) {
+    rustc -O --edition 2024 $source -o $exe
+    if ($LASTEXITCODE -ne 0) { throw "The fake tool didn't compile." }
+}
+$built = Get-Item $exe
 
 foreach ($dir in 'bin', 'gdtdb', 'usermaps\zm_fake\zone_source', 'usermaps\zm_fake\gdts', 'mods\fake_mod\zone_source', 'map_source\zm', 'share\raw\maps\zm', 'deffiles') {
     New-Item -ItemType Directory -Force (Join-Path $game $dir) | Out-Null
 }
-foreach ($tool in 'BlackOps3.exe', 'bin\linker_modtools.exe', 'bin\cod2map64.exe', 'bin\radiant_modtools.exe', 'bin\dragon.exe', 'gdtdb\gdtdb.exe') {
+foreach ($tool in 'BlackOps3.exe', 'bin\linker_modtools.exe', 'bin\cod2map64.exe', 'bin\radiant_modtools.exe', 'bin\dragon.exe', 'bin\hexagon.exe', 'gdtdb\gdtdb.exe') {
+    $to = Get-Item (Join-Path $game $tool) -ErrorAction SilentlyContinue
+    if ($to -and $to.LastWriteTimeUtc -eq $built.LastWriteTimeUtc -and $to.Length -eq $built.Length) { continue }
     Copy-Item $exe (Join-Path $game $tool) -Force
 }
 Set-Content (Join-Path $game 'bin\converter_gdt_dirs_0.txt') "usermaps`r`nmods" -NoNewline

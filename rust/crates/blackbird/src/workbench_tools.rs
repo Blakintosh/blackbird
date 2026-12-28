@@ -1,6 +1,6 @@
 //! The workbench's tools and updates: creating and wiring the `Tools` and `Updates` entities, the boot check after
-//! the first frame (BB-BOOT-08), quitting (settings flushed, an update installed on close), Add a tool, Link with
-//! Dragon and About.
+//! the first frame (BB-BOOT-08), quitting (settings flushed, an update installed on close), Pin a tool, the compiler
+//! and linker choices, and About.
 
 use titanium::prelude::*;
 
@@ -95,10 +95,16 @@ impl Workbench {
         .detach();
     }
 
-    /// Tools > Link with Dragon: saved, and the components registry rewritten (BB-COMP-02).
-    pub(crate) fn toggle_dragon(&mut self, cx: &mut Context<Self>) {
-        self.settings.update(cx, |s, cx| s.update(cx, |s| s.use_dragon = !s.use_dragon));
+    /// The linker for every project: saved, and the components registry rewritten (BB-COMP-02).
+    pub(crate) fn set_dragon(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| s.update(cx, |s| s.use_dragon = on));
         self.updates.update(cx, |u, cx| u.write_registry(cx));
+        cx.notify();
+    }
+
+    /// The compiler for every map: saved; the next compile reads it.
+    pub(crate) fn set_crucible(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| s.update(cx, |s| s.use_crucible = on));
         cx.notify();
     }
 

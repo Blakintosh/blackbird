@@ -2,6 +2,7 @@
 //! Ported from `MainWindowViewModel.BuildCommandList`, `AddLinkCommands` and `PlanBuildAsync`.
 
 use super::command::{Command, LinkStep, Linker, Step, StepKind};
+use super::crucible::{self, Compiler};
 use super::dragon::{self, StockDependency};
 use super::lang::{ALL, language_args};
 use super::steps::{CompileMode, MapSteps, ProjectSteps};
@@ -27,7 +28,7 @@ pub enum Purpose {
 /// Dragon, as found before the build.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DragonSetup<'a> {
-    /// Tools > Link with Dragon.
+    /// Dragon chosen as the linker.
     pub use_dragon: bool,
     /// The Dragon that exists (`DragonLinker.Locate`), or None.
     pub exe: Option<&'a str>,
@@ -44,6 +45,8 @@ pub struct PlanInputs<'a> {
     /// `-release -env ship`. Only Dragon is told; the stock linker doesn't know these flags.
     pub config: LaunchConfig,
     pub dragon: DragonSetup<'a>,
+    /// Which program compiles a map (BB-CRU-01). The default is cod2map64.
+    pub compiler: Compiler,
     /// The zone's stock-carry dependency (`DragonLinker.StockDependencyOf(projectFolder, zone)`), given the
     /// project folder and zone name.
     pub stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>,
@@ -206,8 +209,12 @@ impl Planner<'_, '_> {
             args.push("-loadFrom".into());
             args.push(map_source_path(game, name));
             args.push(join(&[game, "share", "raw", "maps", map_prefix_folder(name), &format!("{name}.d3dbsp")]));
-            let exe = join(&[tools, "bin", "cod2map64.exe"]);
-            self.steps.push(Step { command: Command::new(exe, args, format!("Compile {name}")), kind: StepKind::Compile, env: self.inputs.modules.compile_env.clone() });
+            let compiler = self.inputs.compiler.clone();
+            let (exe, description) = match &compiler {
+                Compiler::Stock { .. } => (join(&[tools, "bin", crucible::STOCK_EXE]), format!("Compile {name}")),
+                Compiler::Crucible { exe, .. } => (exe.clone(), format!("Compile {name} (Crucible)")),
+            };
+            self.steps.push(Step { command: Command::new(exe, args, description), kind: StepKind::Compile(compiler), env: self.inputs.modules.compile_env.clone() });
         }
         if !self.link_only && steps.light {
             self.add_gdtdb();
