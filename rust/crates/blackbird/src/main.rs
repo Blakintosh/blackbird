@@ -21,6 +21,7 @@ mod launch_config;
 mod log_actions;
 mod log_model;
 mod menus;
+mod modules_dialog;
 mod packages_dialog;
 mod palette;
 mod palette_score;

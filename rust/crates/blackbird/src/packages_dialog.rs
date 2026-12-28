@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bb_packages::{Activity, Inspection, Package, Prefer, Removal};
+use bb_services::lease::{ToolsLease, Work};
 use titanium::prelude::*;
 
 use crate::guard::GuardedSpawn as _;
@@ -25,25 +26,44 @@ impl Workbench {
             self.set_status("Blackbird needs your Black Ops III folder before it can install packages.", cx);
             return;
         };
-        if let Some(reason) = self.updates.read(cx).busy.reason() {
-            self.set_status(&reason, cx);
+        let lease = self.updates.read(cx).lease.clone();
+        if let Some(work) = lease.current() {
+            self.set_status(work.wait(), cx);
             return;
         }
-        let packages = cx.new(|cx| Packages::new(install.tools.into(), package, cx));
+        let packages = cx.new(|cx| Packages::new(install.tools.into(), lease, package, cx));
         window.defer(cx, move |window, cx| show(packages, window, cx));
+    }
+}
+
+impl Workbench {
+    /// Opens a ZIP where it installs: a module release in Modules, anything else in Packages.
+    fn open_zip(&mut self, zip: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let path = zip.clone();
+        let is_module = cx.guarded_spawn(async move { bb_modules::is_module_zip(&path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let is_module = is_module.await;
+            this.update_in(cx, |this, window, cx| {
+                if is_module { this.open_modules(Some(zip), window, cx) } else { this.open_packages(Some(zip), window, cx) }
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 
 /// Wraps the window under the title bar, so a package dropped on it opens here. The row stretches the overlay to the
 /// height left, which it doesn't take by itself.
 pub(crate) fn drop_target(content: impl IntoElement, bench: Entity<Workbench>) -> impl IntoElement {
-    let overlay = DropOverlay::new("package-drop", "Drop to install this package", content)
+    let overlay = DropOverlay::new("package-drop", "Drop to install this package or module", content)
         .accept(bb_packages::is_package)
         .on_drop(move |paths, window, cx| {
-            if !titanium::overlay::is_dialog_open(window, cx) {
-                let package = paths.into_iter().next();
-                bench.update(cx, |b, cx| b.open_packages(package, window, cx));
-            }
+            let busy = titanium::overlay::is_dialog_open(window, cx);
+            bench.update(cx, |b, cx| match paths.into_iter().next() {
+                Some(_) if busy => b.set_status("Close the open dialog, then drop the ZIP again.", cx),
+                Some(zip) => b.open_zip(zip, window, cx),
+                None => {}
+            });
         });
     hstack().grow().child(overlay)
 }
@@ -66,6 +86,7 @@ enum View {
 
 struct Packages {
     tools: PathBuf,
+    lease: ToolsLease,
     view: View,
     installed: Rc<Vec<Package>>,
     message: Option<SharedString>,
@@ -80,9 +101,10 @@ struct Packages {
 }
 
 impl Packages {
-    fn new(tools: PathBuf, package: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    fn new(tools: PathBuf, lease: ToolsLease, package: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             tools,
+            lease,
             view: View::Checking,
             installed: Rc::new(Vec::new()),
             message: None,
@@ -112,9 +134,13 @@ impl Packages {
         self.activity = Arc::new(Activity::default());
         self.message = None;
         self.error = None;
-        let (tools, activity) = (self.tools.clone(), self.activity.clone());
+        let (tools, activity, lease) = (self.tools.clone(), self.activity.clone(), self.lease.clone());
         let work = cx.guarded_spawn(async move {
-            let result = work(&tools, &activity);
+            // Held here, so closing the dialog doesn't let a build in before the files are in place.
+            let result = match lease.take(Work::Packages) {
+                Ok(_held) => work(&tools, &activity),
+                Err(other) => Err(anyhow::anyhow!("{}", other.wait().trim_end_matches('.'))),
+            };
             (result, bb_packages::installed(&tools))
         });
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -165,6 +191,7 @@ impl Packages {
             cx,
             move |tools, activity| {
                 bb_packages::recover(tools)?;
+                anyhow::ensure!(!bb_modules::is_module_zip(&package), "This ZIP is a module. Install it from Tools > Modules…");
                 bb_packages::inspect(tools, &package, activity)
             },
             |this, package| {
@@ -251,7 +278,7 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
     }
     if state.installed.is_empty() {
         return body.child(
-            text(Text::Body, "No packages are installed. Drop a .zip package on Blackbird, or choose Install a package.").fg(Fg::Muted),
+            text(Text::Body, "No packages are installed. Choose Install a package…, or drop its ZIP on Blackbird.").fg(Fg::Muted),
         );
     }
     let mut list = vstack().gap(Space::S0).scroll("installed-packages").max_height(ListHeight::Medium);

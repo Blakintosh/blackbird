@@ -41,7 +41,7 @@ fn bb_ws_flow_checks_gate_publishing() {
     flow.update(Event::ChecksChanged { blockers: 2, build_running: true, pulling: false });
     assert_eq!(flow.state(), &PublishState::Preflight { reason: "Publishing unlocks when the build finishes." });
     flow.update(Event::ChecksChanged { blockers: 2, build_running: false, pulling: false });
-    assert_eq!(flow.state(), &PublishState::Preflight { reason: "Fix the issues above to publish." });
+    assert_eq!(flow.state(), &PublishState::Preflight { reason: "Fix the marked issues to publish." });
     assert!(flow.update(publish(None)).is_empty(), "a locked flow ignores Publish");
     flow.update(Event::ChecksChanged { blockers: 0, build_running: false, pulling: false });
     assert!(flow.can_publish());

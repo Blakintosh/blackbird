@@ -2,9 +2,9 @@
 //! the first frame (BB-BOOT-08), quitting (settings flushed, an update installed on close), Pin a tool, the compiler
 //! and linker choices, and About.
 
+use bb_services::lease::Work;
 use titanium::prelude::*;
 
-use crate::build_session::BuildSession;
 use crate::projects::{InstallState, Projects};
 use crate::settings_model::SettingsModel;
 use crate::tools::{Tools, ToolsEvent};
@@ -17,7 +17,6 @@ pub const GSCODE_LIBRARY_URL: &str = "https://gscode.net/library";
 pub(crate) fn create(
     settings: &Entity<SettingsModel>,
     projects: &Entity<Projects>,
-    session: &Entity<BuildSession>,
     window: &mut Window,
     cx: &mut Context<Workbench>,
 ) -> (Entity<Tools>, Entity<Updates>, Vec<Subscription>) {
@@ -40,11 +39,12 @@ pub(crate) fn create(
             // Install now swapped the files: close, and the new version starts from the exit.
             UpdatesEvent::Restart => cx.quit(),
             // Dragon may have arrived or changed: look again.
-            UpdatesEvent::ComponentsInstalled => this.tools.update(cx, |t, cx| t.recheck(cx)),
+            UpdatesEvent::ComponentsInstalled => {
+                this.tools.update(cx, |t, cx| t.recheck(cx));
+                this.refresh_launch_env(cx);
+            }
         }),
         cx.observe(projects, |this, _, cx| this.sync_install(cx)),
-        // Component installs wait while a build, a Prepare for publish or an upload runs (BB-COMP-10).
-        cx.observe(session, |this, _, cx| this.sync_tools_busy(cx)),
         // Exit (BB-BOOT-09): settings flushed, queued writes given up to 2 s, Steam shut down, then a pending
         // update installs. GPUI gives quit futures only a moment, so the waiting happens here.
         cx.on_app_quit(|this, cx| {
@@ -92,6 +92,16 @@ impl Workbench {
         cx.notify();
     }
 
+    /// One of a project's module settings.
+    pub(crate) fn set_module(&mut self, key: &str, module: &str, setting: &str, value: serde_json::Value, cx: &mut Context<Self>) {
+        self.settings.update(cx, |s, cx| {
+            s.update_project(key, cx, |ps| {
+                ps.module_settings.entry(module.to_string()).or_default().insert(setting.to_string(), value);
+            })
+        });
+        cx.notify();
+    }
+
     /// The compiler for every map: saved; the next compile reads it.
     pub(crate) fn set_crucible(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.update(cx, |s, cx| s.update(cx, |s| s.use_crucible = on));
@@ -109,20 +119,11 @@ impl Workbench {
 }
 
 impl Workbench {
-    /// Tells the component installer what's running (BB-COMP-10).
-    pub(crate) fn sync_tools_busy(&mut self, cx: &mut Context<Self>) {
-        let session = self.session.read(cx);
-        let preparing = session.state.batch.as_ref().is_some_and(|b| matches!(b.kind, bb_core::build::run::BuildKind::PreparePublish { .. }));
-        let building = session.is_running() && !preparing;
-        let cancelling = session.state.is_cancelling();
-        self.updates.read(cx).busy.set(building, cancelling, preparing, self.uploading);
-    }
-
-    /// The publish flow's upload started or ended.
+    /// The publish flow's upload started or ended: builds and installs wait for it (BB-COMP-10).
     pub(crate) fn set_uploading(&mut self, uploading: bool, cx: &mut Context<Self>) {
         if self.uploading != uploading {
             self.uploading = uploading;
-            self.sync_tools_busy(cx);
+            self.upload_lease = uploading.then(|| self.updates.read(cx).lease.take(Work::Upload).ok()).flatten();
         }
     }
 }

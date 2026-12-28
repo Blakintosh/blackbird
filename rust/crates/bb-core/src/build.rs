@@ -14,6 +14,7 @@ pub mod dragon;
 pub mod gate;
 pub mod lang;
 pub mod mode;
+pub mod modules;
 pub mod outcome;
 pub mod plan;
 pub mod preset;

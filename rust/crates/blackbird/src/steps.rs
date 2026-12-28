@@ -77,6 +77,8 @@ pub struct Target {
     /// Offered only where Crucible is installed.
     pub compiler: Option<Choice>,
     pub linker: Choice,
+    /// The modules its link includes, when any are installed.
+    pub modules: Option<Choice>,
     pub link_scope: Vec<String>,
 }
 
@@ -186,6 +188,7 @@ pub fn column(
     if kind == ProjectKind::Mod {
         body = body.child(zone_summary(&target.link_scope));
     }
+    body = body.children(target.modules.map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))));
     body =
         body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(row().child(run_after(&bench, faces.mode)).child(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
@@ -220,19 +223,18 @@ fn tool_menu(id: &'static str, what: &str, (face, entries): Choice) -> MenuButto
     MenuButton::new(id, face.clone(), entries).accessible_name(format!("{what}: {face}")).outlined().size(ControlSize::Compact)
 }
 
+fn labelled(label: &'static str, control: impl IntoElement) -> Stack {
+    row().child(text(Text::Body, label).fg(Fg::Muted)).child(control)
+}
+
 fn compiler_row(choice: Choice) -> Stack {
-    row().child(text(Text::Body, "Compiler").fg(Fg::Muted)).child(tool_menu("compiler", "Compiler", choice))
+    labelled("Compiler", tool_menu("compiler", "Compiler", choice))
 }
 
 fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control) -> AnyElement {
     let (bench, key, module, setting) = (bench.clone(), key.to_owned(), c.module.clone(), c.setting.id.clone());
     let set = move |value: serde_json::Value, cx: &mut App| {
-        bench.update(cx, |b, cx| {
-            b.settings.update(cx, |s, cx| s.update_project(&key, cx, |ps| {
-                ps.module_settings.entry(module.clone()).or_default().insert(setting.clone(), value);
-            }));
-            cx.notify();
-        });
+        bench.update(cx, |b, cx| b.set_module(&key, &module, &setting, value, cx));
     };
     let id = SharedString::from(format!("module-{}-{}", c.module, c.id));
     if let Some(checked) = c.value.as_bool() {
@@ -352,7 +354,7 @@ pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> imp
         .child(text(Text::Caption, "Each builds with its own saved steps. Select one to change them.").fg(Fg::Muted))
         .child(divider())
         .children(batch.compiler.map(compiler_row))
-        .child(row().child(text(Text::Body, "Linker").fg(Fg::Muted)).child(tool_menu("linker", "Linker", batch.linker)))
+        .child(labelled("Linker", tool_menu("linker", "Linker", batch.linker)))
         .child(row().child(run_after(&bench, faces.mode)))
         .child(text(Text::Caption, "Run target").fg(Fg::Muted))
         .child(target_menu(&bench, batch.targets, batch.current))

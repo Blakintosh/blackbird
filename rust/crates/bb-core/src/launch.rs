@@ -11,6 +11,11 @@ use crate::runmap::RunMapState;
 /// Black Ops III's Steam app.
 pub const STEAM_APP_ID: &str = "311210";
 pub const GAME_EXE: &str = "BlackOps3.exe";
+
+/// What the game can't start without.
+pub fn missing_exe(online: bool) -> &'static str {
+    if online { "Steam.exe wasn't found." } else { "BlackOps3.exe wasn't found." }
+}
 pub const RUN_GAME_DESCRIPTION: &str = "Run game";
 
 /// How the game starts.

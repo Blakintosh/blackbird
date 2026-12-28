@@ -49,5 +49,37 @@ $settings = @"
 }
 "@
 Set-Content (Join-Path $data 'settings.json') $settings -NoNewline
+
+# Two installed modules (one with a switch, one development-only with two) and an empty catalogue, so nothing here
+# asks the network.
+$hash = [bigint]::Parse('14695981039346656037')
+foreach ($b in [Text.Encoding]::UTF8.GetBytes((Resolve-Path $game).Path.TrimEnd('\').ToLowerInvariant().Replace('/', '\'))) {
+    $hash = (($hash -bxor $b) * 1099511628211) % [bigint]::Pow(2, 64)
+}
+$registry = Join-Path $data "BO3ModTools\components\$(([uint64]$hash).ToString('x16'))"
+New-Item -ItemType Directory -Force $registry | Out-Null
+Set-Content (Join-Path $data 'BO3ModTools\catalogue.json') '{"releases":[]}' -NoNewline
+function Add-Module($id, $name, $scope, $settings) {
+    $dll = "bin/$id/$id.dll"
+    New-Item -ItemType Directory -Force (Join-Path $game "bin\$id") | Out-Null
+    Set-Content (Join-Path $game $dll) 'MZ' -NoNewline
+    $module = @{
+        id = $id; name = $name; summary = "The fake $name module."; install = $game
+        runtime = @{
+            api = 1; scope = $scope; dll = @{ source = $dll; deployName = "$id.dll" }
+            loader = @{ mode = 'standard'; rawfile = "ui/t7/utility/$($id)_loader.lua"; export = 'init'; phase = 'normal'; order = 1 }
+        }
+        contributes = @{ blackbird = @{
+            api = 1; projectKey = $id
+            settings = @($settings.GetEnumerator() | ForEach-Object {
+                @{ id = $_.Key; type = 'boolean'; scope = 'project'; default = $false; label = $_.Value }
+            })
+            build = @(@{ stage = 'link'; when = @{ anySettingTrue = @($settings.Keys) }; effect = @{ type = 'runtimeModule'; module = $id } })
+        } }
+    }
+    Set-Content (Join-Path $registry "$id.json") ($module | ConvertTo-Json -Depth 9) -NoNewline
+}
+Add-Module 'weapon-tech' 'Weapon Tech' 'both' ([ordered]@{ enabled = 'Weapon Tech' })
+Add-Module 'livewire' 'Livewire' 'dev-only' ([ordered]@{ hotReload = 'Hot Reload'; gscDebug = 'GSC Debugger' })
 Write-Output "fake install: $game"
 Write-Output "data folder:  $data"

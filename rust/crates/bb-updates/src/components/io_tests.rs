@@ -419,11 +419,8 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
 fn bb_comp_10_blockers() {
     let mut fx = fixture(Box::new(|_, _| CliResult::not_started()));
     assert_eq!(fx.io.blocker(&[]), None);
-    fx.io.busy = Arc::new(|| tools_busy_reason(true, false, false, false).map(String::from));
+    fx.io.busy = Arc::new(|| Some("a build is running".to_string()));
     assert_eq!(fx.io.blocker(&["dragon".into()]).as_deref(), Some("A build is running. It installs when that finishes."));
-    assert_eq!(tools_busy_reason(false, false, false, true), Some("a Workshop upload is running"));
-    assert_eq!(tools_busy_reason(false, true, false, false), Some("a build is running"));
-    assert_eq!(tools_busy_reason(false, false, false, false), None);
 
     let root = fx.bo3();
     let runs = |names: &'static [&'static str]| move |name: &str, _: &Path| names.contains(&name);

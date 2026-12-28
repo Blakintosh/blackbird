@@ -5,7 +5,7 @@ mod manager;
 mod tests;
 #[cfg(test)]
 mod zip_tests;
-pub use bb_core::build::plan::ResolvedModuleEffects;
+use bb_core::build::modules::{LinkModule, ProjectModules, feature_variable};
 use bb_settings::ModuleSettings;
 use gsi_manifest::*;
 pub use gsi_manifest::{Placement, ProjectKind, SettingDecl, SettingType};
@@ -23,6 +23,8 @@ pub struct ContributionCatalogue {
     pub installed: BTreeMap<String, Component>,
     pub managed: BTreeMap<String, String>,
     pub capabilities: BTreeSet<String>,
+    /// The installed modules whose files aren't all there.
+    pub damaged: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +32,28 @@ pub struct Context<'a> {
     pub kind: ProjectKind,
     pub ship: bool,
     pub settings: &'a ModuleSettings,
+}
+
+/// One module as a project sees it: its switches, and whether it takes part in this build.
+#[derive(Clone)]
+pub struct ModuleState {
+    pub id: String,
+    pub name: String,
+    /// Its on/off settings. Other kinds are edited in Project info.
+    pub switches: Vec<Control>,
+    /// Some switch is on, whatever this build does with it.
+    pub on: bool,
+    /// It has settings that aren't switches, edited in Project info.
+    pub has_options: bool,
+    /// Why it sits out of this build, for a module that isn't broken: it only runs in the other launch config.
+    pub sits_out: Option<&'static str>,
+    pub problem: Option<String>,
+}
+
+impl ModuleState {
+    pub fn is_active(&self) -> bool {
+        self.on && self.sits_out.is_none()
+    }
 }
 
 #[derive(Clone)]
@@ -103,6 +127,11 @@ impl ContributionCatalogue {
                 if let Some(v) = version {
                     out.managed.insert(id.into(), v);
                 }
+                if !out.installed.get(id).is_some_and(|c| has_files(c, root)) {
+                    out.damaged.insert(id.into());
+                } else {
+                    out.damaged.remove(id);
+                }
             }
         }
         out
@@ -148,12 +177,92 @@ impl ContributionCatalogue {
     }
 
     fn active(&self, ctx: Context<'_>) -> impl Iterator<Item = (&Component, &BlackbirdContribution)> {
-        self.declarations().filter(move |(c, _)| {
-            !matches!(
-                (c.runtime.as_ref().map(|r| r.scope), ctx.ship),
-                (Some(RuntimeScope::DevOnly), true) | (Some(RuntimeScope::ShipOnly), false)
-            )
-        })
+        self.declarations().filter(move |(c, _)| sits_out(c, ctx.ship).is_none())
+    }
+
+    /// Every installed module this kind of project can turn on, then any it still has on that isn't installed.
+    pub fn states(&self, ctx: Context<'_>) -> Vec<ModuleState> {
+        self.declarations()
+            .filter(|(_, b)| {
+                let fits = |rule: &BuildRule| {
+                    rule.when.as_ref().is_none_or(|p| p.project_kind.is_empty() || p.project_kind.contains(&ctx.kind))
+                };
+                b.build.is_empty() || b.build.iter().any(fits)
+            })
+            .map(|(c, b)| {
+                let id = c.id.as_str();
+                let switches: Vec<Control> = b
+                    .settings
+                    .iter()
+                    .filter(|s| s.kind == SettingType::Boolean)
+                    .map(|s| Control::of(id, s, ctx.settings))
+                    .collect();
+                let on = switches.iter().any(|s| s.value == true);
+                ModuleState {
+                    id: id.into(),
+                    name: c.name.clone(),
+                    on,
+                    has_options: switches.len() < b.settings.len(),
+                    sits_out: sits_out(c, ctx.ship),
+                    problem: if on { self.problem(c, b) } else { None },
+                    switches,
+                }
+            })
+            .chain(self.missing(ctx.settings).map(|(id, on)| ModuleState {
+                id: id.into(),
+                name: id.into(),
+                on: true,
+                has_options: false,
+                sits_out: None,
+                problem: Some(not_installed(id)),
+                switches: on
+                    .map(|setting| {
+                        let setting = SettingDecl {
+                            id: setting.into(),
+                            kind: SettingType::Boolean,
+                            scope: SettingScope::Project,
+                            default: Literal::Boolean(false),
+                            label: setting.into(),
+                            description: None,
+                            preset: false,
+                            values: Vec::new(),
+                        };
+                        Control::of(id, &setting, ctx.settings)
+                    })
+                    .collect(),
+            }))
+            .collect()
+    }
+
+    /// Modules a project has on that aren't installed (another PC's, or removed since), with the switches that are on.
+    fn missing<'a>(&self, settings: &'a ModuleSettings) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str>)> {
+        settings
+            .iter()
+            .filter(|(id, values)| !self.installed.contains_key(*id) && values.values().any(|v| *v == true))
+            .map(|(id, values)| (id.as_str(), values.iter().filter(|(_, v)| **v == true).map(|(k, _)| k.as_str())))
+    }
+
+    /// All of a module's settings, for Project info.
+    pub fn settings(&self, state: &ModuleState, ctx: Context<'_>) -> Vec<Control> {
+        match self.declarations().find(|(c, _)| c.id.as_str() == state.id) {
+            Some((_, b)) => b.settings.iter().map(|s| Control::of(&state.id, s, ctx.settings)).collect(),
+            None => state.switches.clone(),
+        }
+    }
+
+    /// What stops a module that is on from linking, other than which linker is chosen.
+    fn problem(&self, c: &Component, b: &BlackbirdContribution) -> Option<String> {
+        let name = &c.name;
+        if self.damaged.contains(c.id.as_str()) {
+            return Some(format!("{name} is missing files. Repair it from Tools > Modules, or turn it off."));
+        }
+        // With no capabilities at all, Dragon is off or missing, which the plan says better.
+        let newer = |r: &Requirement| matches!(&r.need, Need::Capability(cap) if cap.to_string().starts_with("link.") && !self.supports(cap));
+        if !self.capabilities.is_empty() && c.requires.iter().any(newer) {
+            return Some(format!("{name} needs a newer Dragon. Update it from Tools > Components, or turn {name} off."));
+        }
+        let unknown = |r: &BuildRule| matches!(&r.effect, BuildEffect::LinkerFeature { feature, .. } if feature_variable(feature).is_none());
+        b.build.iter().any(unknown).then(|| format!("{name} needs a newer Blackbird. Update Blackbird, or turn {name} off."))
     }
 
     fn matches(&self, ctx: Context<'_>, id: &str, b: &BlackbirdContribution, p: Option<&Predicate>) -> bool {
@@ -171,14 +280,7 @@ impl ContributionCatalogue {
         let mut rows = Vec::new();
         for (c, b) in self.active(ctx) {
             let id = c.id.as_str();
-            let make = |s: &SettingDecl| Control {
-                module: id.into(),
-                id: s.id.clone(),
-                setting: s.clone(),
-                value: value(ctx.settings, id, s),
-                placement: None,
-                order: 0,
-            };
+            let make = |s: &SettingDecl| Control::of(id, s, ctx.settings);
             if !bar {
                 rows.extend(b.settings.iter().map(make));
                 continue;
@@ -200,39 +302,46 @@ impl ContributionCatalogue {
         rows
     }
 
-    pub fn resolve(&self, ctx: Context<'_>) -> ResolvedModuleEffects {
-        let mut out = ResolvedModuleEffects::default();
+    /// What the project's modules add to its build. The caller fills in what Dragon left behind and where the request
+    /// goes: those come from the project, not from its settings.
+    pub fn resolve(&self, ctx: Context<'_>) -> ProjectModules {
+        let mut out = ProjectModules::default();
+        out.problem = self.missing(ctx.settings).next().map(|(id, _)| not_installed(id));
         for (c, b) in self.active(ctx) {
             let id = c.id.as_str();
-            for rule in &b.build {
-                let active = self.matches(ctx, id, b, rule.when.as_ref());
+            let rules = b.build.iter().filter(|r| self.matches(ctx, id, b, r.when.as_ref()));
+            for rule in rules {
+                if out.problem.is_none() {
+                    out.problem = self.problem(c, b);
+                }
                 match &rule.effect {
                     BuildEffect::RuntimeModule { module, options_from_settings } => {
-                        if !active {
-                            if rule.when.as_ref().is_some_and(|p| {
-                                let mut gate = p.clone();
-                                gate.setting = None;
-                                gate.equals = None;
-                                gate.any_setting_true.clear();
-                                self.matches(ctx, id, b, Some(&gate))
-                                    && p.setting
-                                        .iter()
-                                        .chain(&p.any_setting_true)
-                                        .any(|k| ctx.settings.get(id).is_some_and(|m| m.contains_key(k)))
-                            }) {
-                                out.modules.entry(module.to_string()).or_insert(json!({"enabled":false,"options":{}}));
-                            }
+                        let Some((target, runtime)) = self
+                            .installed
+                            .get(module.as_str())
+                            .and_then(|t| Some((t, serde_json::to_value(t.runtime.as_ref()?).ok()?)))
+                        else {
+                            out.problem.get_or_insert(format!(
+                                "{} needs the module {module}, which isn't installed. Get it from Tools > Modules, or turn {} off.",
+                                c.name, c.name
+                            ));
                             continue;
-                        }
-                        let options: BTreeMap<_, _> = b
+                        };
+                        let options = b
                             .settings
                             .iter()
                             .filter(|s| options_from_settings.contains(&s.id))
-                            .map(|s| (&s.id, value(ctx.settings, id, s)))
+                            .map(|s| (s.id.clone(), value(ctx.settings, id, s)))
                             .collect();
-                        out.modules.insert(module.to_string(), json!({"enabled":true,"options":options}));
+                        needs_dragon(&mut out, &target.name);
+                        let version = self.managed.get(module.as_str()).cloned();
+                        let link = LinkModule { id: module.to_string(), name: target.name.clone(), version, options, runtime };
+                        match out.modules.iter_mut().find(|m| m.id == link.id) {
+                            Some(same) => same.options.extend(link.options),
+                            None => out.modules.push(link),
+                        }
                     }
-                    BuildEffect::Env { name, value } if active => {
+                    BuildEffect::Env { name, value } => {
                         let env = match rule.stage {
                             BuildStage::Compile => &mut out.compile_env,
                             BuildStage::Link => &mut out.link_env,
@@ -240,13 +349,55 @@ impl ContributionCatalogue {
                         };
                         env.push((name.clone(), value.clone()));
                     }
-                    BuildEffect::LinkerFeature { feature, enabled } if active => {
+                    BuildEffect::LinkerFeature { feature, enabled } => {
+                        needs_dragon(&mut out, &c.name);
                         out.features.insert(feature.clone(), *enabled);
                     }
-                    _ => {}
                 }
             }
         }
         out
     }
+}
+
+impl Control {
+    fn of(module: &str, setting: &SettingDecl, settings: &ModuleSettings) -> Self {
+        Control {
+            module: module.into(),
+            id: setting.id.clone(),
+            setting: setting.clone(),
+            value: value(settings, module, setting),
+            placement: None,
+            order: 0,
+        }
+    }
+}
+
+fn not_installed(id: &str) -> String {
+    format!("This project uses the module {id}, which isn't installed. Get it from Tools > Modules, or turn it off.")
+}
+
+fn needs_dragon(out: &mut ProjectModules, name: &str) {
+    if !out.need_dragon.iter().any(|n| n == name) {
+        out.need_dragon.push(name.into());
+    }
+}
+
+fn sits_out(c: &Component, ship: bool) -> Option<&'static str> {
+    match (c.runtime.as_ref()?.scope, ship) {
+        (RuntimeScope::DevOnly, true) => Some("Development builds only."),
+        (RuntimeScope::ShipOnly, false) => Some("Ship builds only."),
+        _ => None,
+    }
+}
+
+/// Whether everything the module deploys is in the install.
+fn has_files(c: &Component, root: &Path) -> bool {
+    let Some(runtime) = &c.runtime else { return true };
+    let assets = runtime.assets.iter().filter(|a| !a.optional).map(|a| &a.source);
+    std::iter::once(&runtime.dll.source)
+        .chain(runtime.config.as_ref().map(|config| &config.template))
+        .chain(&runtime.loader.template)
+        .chain(assets)
+        .all(|path| root.join(path.as_str()).exists())
 }

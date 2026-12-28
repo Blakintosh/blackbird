@@ -4,8 +4,6 @@ use super::*;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const REAL_WEAPON_TECH: &str = "../../../../weapon-tech/dist/weapon-tech-0.1.1-win-x64.zip";
-
 fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
     let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
     for (name, data) in entries {
@@ -80,8 +78,10 @@ impl Rig {
     }
 }
 
-fn install_and_uninstall(zip: &Path) {
+#[test]
+fn a_module_zip_installs_and_uninstalls_cleanly() {
     let rig = rig();
+    let zip = &weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1-win-x64.zip");
     let manager = rig.manager();
     let summary = manager.inspect_zip(zip).unwrap();
     assert!(summary.can_install(), "{:?}", summary.problems);
@@ -92,7 +92,7 @@ fn install_and_uninstall(zip: &Path) {
     // Inspecting changes nothing.
     assert!(!rig.root.join("bin").exists());
 
-    manager.install_zip(zip).unwrap();
+    manager.install_zip(&summary).unwrap();
     for f in [
         "bin/weapon-tech/weapon_tech.dll",
         "bin/weapon-tech/apex/extension.json",
@@ -116,7 +116,7 @@ fn install_and_uninstall(zip: &Path) {
     // Blackbird picks it up at once: managed, with its build-bar setting.
     let manager = rig.manager();
     assert_eq!(manager.contributions.managed["weapon-tech"], "0.1.1");
-    assert_eq!(manager.inspect()[0].state, "Installed");
+    assert_eq!(manager.inspect()[0].status, ModuleStatus::Installed);
     let settings = ModuleSettings::new();
     let ctx = Context { kind: ProjectKind::Mod, ship: false, settings: &settings };
     assert!(manager.contributions.controls(ctx, false).iter().any(|c| c.module == "weapon-tech" && c.id == "enabled"));
@@ -133,27 +133,6 @@ fn install_and_uninstall(zip: &Path) {
 }
 
 #[test]
-fn weapon_tech_fixture_zip_installs_and_uninstalls_cleanly() {
-    let rig = rig();
-    install_and_uninstall(&weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1-win-x64.zip"));
-}
-
-#[test]
-fn real_weapon_tech_zip_installs_and_uninstalls_cleanly() {
-    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join(REAL_WEAPON_TECH);
-    if !real.is_file() {
-        // weapon-tech isn't packed on this machine; the fixture test covers the same path.
-        return;
-    }
-    install_and_uninstall(&real);
-    // As setup hands it over: %LOCALAPPDATA%\BO3ModTools\handoff\<release>-<version>.zip.
-    let rig = rig();
-    let handoff = rig.dir.join("weapon-tech-0.1.1.zip");
-    fs::copy(&real, &handoff).unwrap();
-    install_and_uninstall(&handoff);
-}
-
-#[test]
 fn a_running_game_blocks_the_install_until_it_closes() {
     let rig = rig();
     let zip = weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1-win-x64.zip");
@@ -161,7 +140,7 @@ fn a_running_game_blocks_the_install_until_it_closes() {
     let summary = manager.inspect_zip(&zip).unwrap();
     assert!(!summary.can_install());
     assert!(summary.problems[0].contains("BlackOps3.exe"), "{:?}", summary.problems);
-    assert!(manager.install_zip(&zip).unwrap_err().to_string().contains("first"));
+    assert!(manager.install_zip(&summary).unwrap_err().to_string().contains("first"));
     assert!(!rig.root.join("bin/weapon-tech/weapon_tech.dll").exists());
 }
 
@@ -169,7 +148,7 @@ fn a_running_game_blocks_the_install_until_it_closes() {
 fn handoff_named_zip_reads_its_version_from_the_manifest() {
     let rig = rig();
     let zip = weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1.zip");
-    let release = load_zip(&zip).unwrap();
+    let (release, _) = load_zip(&zip).unwrap();
     assert_eq!((release.name.as_str(), release.version.to_string()), ("weapon-tech", "0.1.1".to_string()));
 }
 
@@ -189,19 +168,19 @@ fn damaged_or_wrong_zips_are_refused_before_anything_is_written() {
         ("hash", vec![("sample.json", manifest(7, good_sha.clone()).into_bytes()), ("bin/sample.txt", b"PAYLOAD".to_vec())], "doesn't match its manifest"),
         ("size", vec![("sample.json", manifest(99, good_sha.clone()).into_bytes()), ("bin/sample.txt", data.to_vec())], "size"),
         ("missing", vec![("sample.json", manifest(7, good_sha.clone()).into_bytes())], "isn't in"),
-        ("bare", vec![("bin/sample.txt", data.to_vec())], "no bo3mt.components manifest"),
+        ("package", vec![("package.json", br#"{"name":"Asset pack"}"#.to_vec()), ("raw/x.txt", data.to_vec())], "no bo3mt.components manifest"),
     ];
     for (name, entries, why) in cases {
         let path = rig.dir.join(format!("sample-{name}-1.0.0-win-x64.zip"));
         let refs: Vec<(&str, &[u8])> = entries.iter().map(|(n, d)| (*n, d.as_slice())).collect();
         write_zip(&path, &refs);
-        let err = manager.install_zip(&path).unwrap_err().to_string();
+        assert_eq!(is_module_zip(&path), name != "package", "{name}: a module ZIP opens in Modules, others in Packages");
+        let err = manager.inspect_zip(&path).unwrap_err().to_string();
         assert!(err.contains(why), "{name}: {err}");
-        assert!(manager.inspect_zip(&path).is_err());
     }
     let corrupt = rig.dir.join("corrupt.zip");
     fs::write(&corrupt, b"not a zip").unwrap();
-    assert!(manager.install_zip(&corrupt).unwrap_err().to_string().contains("Not a readable ZIP"));
+    assert!(manager.inspect_zip(&corrupt).unwrap_err().to_string().contains("Not a readable ZIP"));
     assert!(check_zip_path(&rig.dir.join("gone.zip")).unwrap_err().to_string().contains("isn't there"));
     assert!(check_zip_path(&rig.dir).unwrap_err().to_string().contains("isn't a file"));
     let txt = rig.dir.join("notes.txt");
@@ -211,33 +190,27 @@ fn damaged_or_wrong_zips_are_refused_before_anything_is_written() {
 }
 
 #[test]
-fn the_setup_lock_is_shared_with_bo3mt_setup() {
+fn an_install_waits_for_setup_and_takes_only_the_bytes_that_were_checked() {
     let rig = rig();
     let manager = rig.manager();
     let zip = weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1-win-x64.zip");
-    // Setup holds it (gsi_engine::setup_lock, as bo3mt-setup takes it): Blackbird is refused, nothing written.
+    // BO3 Mod Tools Setup holds the shared lock: Blackbird is refused and writes nothing, but can still look.
     let setup = gsi_engine::setup_lock::try_acquire(&rig.local).unwrap();
-    let err = manager.install_zip(&zip).unwrap_err().to_string();
+    let reviewed = manager.inspect_zip(&zip).unwrap();
+    assert!(reviewed.can_install());
+    let err = manager.install_zip(&reviewed).unwrap_err().to_string();
     assert!(err.starts_with("Blackbird or another setup is installing"), "{err}");
-    assert!(!rig.root.join("bin/weapon-tech/weapon_tech.dll").exists());
-    // Inspecting needs no lock.
-    assert!(manager.inspect_zip(&zip).unwrap().can_install());
     drop(setup);
-    // The same file and the same exclusive lock the old hand-rolled open used.
-    assert_eq!(gsi_engine::setup_lock::lock_path(&rig.local), rig.local.join("BO3ModTools/setup.lock"));
-    let by_hand = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(rig.local.join("BO3ModTools/setup.lock"))
-        .unwrap();
-    by_hand.try_lock().unwrap();
-    assert!(manager.install_zip(&zip).is_err());
-    drop(by_hand);
-    manager.install_zip(&zip).unwrap();
-    // While Blackbird would hold it, setup can't start a job.
+    // Another valid ZIP takes its place between the check and Install.
+    write_zip(&zip, &[("other.json", b"{}")]);
+    assert!(manager.install_zip(&reviewed).is_err());
+    weapon_tech_fixture(&rig.dir, "weapon-tech-0.1.1-win-x64.zip");
+    let mut swapped = reviewed.clone();
+    swapped.sha256 = "0".repeat(64);
+    assert!(manager.install_zip(&swapped).unwrap_err().to_string().contains("changed since"));
+    assert!(!rig.root.join("bin/weapon-tech/weapon_tech.dll").exists());
+    manager.install_zip(&reviewed).unwrap();
     assert!(rig.root.join("bin/weapon-tech/weapon_tech.dll").is_file());
-    assert!(gsi_engine::setup_lock::try_acquire(&rig.local).is_ok());
 }
 
 fn release_json(assets: Value) -> String {
@@ -301,7 +274,7 @@ fn default_catalogue_reads_each_release_and_skips_the_rest_quietly() {
 
     // The discovered catalogue installs, downloading and verifying the zip.
     let manager = Manager { catalogue, ..rig.manager() };
-    assert!(manager.inspect().iter().all(|r| r.state == "Available"));
+    assert!(manager.inspect().iter().all(|r| r.status == ModuleStatus::Available));
     manager.apply("engine-fixes", false).unwrap();
     assert_eq!(fs::read(rig.root.join("bin/fixes.dll")).unwrap(), data);
     manager.apply("weapon-tech", false).unwrap();

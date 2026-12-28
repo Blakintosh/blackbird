@@ -3,15 +3,15 @@
 
 use crate::guard::GuardedSpawn as _;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use bb_updates::app::{AppUpdateIo, AppUpdateOptions, AppUpdater, UpdateEffect, UpdateEvent, UpdateState};
 use bb_updates::components::registry::RegistryPaths;
 use bb_updates::components::{
     ComponentEffect, ComponentEvent, ComponentIo, ComponentPhase, ComponentUpdates, PollIntervals, ProbePurpose, ProcessInUse,
-    Wait, tools_busy_reason,
+    Wait,
 };
+use bb_services::lease::ToolsLease;
 use bb_services::settings::Clock as _;
 use titanium::prelude::*;
 
@@ -19,31 +19,6 @@ use crate::settings_model::SettingsModel;
 
 /// Blackbird's version, as the updater, the About box and the components registry say it.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Whether a build, a publish build or an upload is running: component installs wait for it (BB-COMP-10). The
-/// build and publish slices hold a clone and call [`ToolsBusy::set`]; the watcher reads it off the UI thread.
-#[derive(Clone, Default)]
-pub struct ToolsBusy(Arc<AtomicU8>);
-
-impl ToolsBusy {
-    pub fn set(&self, building: bool, cancelling: bool, preparing_publish: bool, uploading: bool) {
-        let value = match tools_busy_reason(building, cancelling, preparing_publish, uploading) {
-            Some("a build is running") => 1,
-            Some(_) => 2,
-            None => 0,
-        };
-        self.0.store(value, Ordering::Relaxed);
-    }
-
-    pub fn reason(&self) -> Option<String> {
-        match self.0.load(Ordering::Relaxed) {
-            1 => tools_busy_reason(true, false, false, false),
-            2 => tools_busy_reason(false, false, false, true),
-            _ => None,
-        }
-        .map(str::to_string)
-    }
-}
 
 /// The watcher's timers are GPUI's (`run_component` awaits `after`), so the IO never waits itself.
 struct NoWait;
@@ -77,7 +52,8 @@ pub struct Updates {
     comp_watch: Option<Task<()>>,
     pub(crate) comp_open: bool,
     install: Option<(String, String)>,
-    pub busy: ToolsBusy,
+    /// Who is using the Mod Tools: builds, uploads and installs take it in turns.
+    pub lease: ToolsLease,
     /// The last registry write; each waits for the one before.
     registry: Option<Task<()>>,
     /// Tools > Components… is reading the install; its dialog shows a loader until `components_report` lands.
@@ -109,7 +85,7 @@ impl Updates {
             comp_watch: None,
             comp_open: false,
             install: None,
-            busy: ToolsBusy::default(),
+            lease: ToolsLease::default(),
             registry: None,
             components_scan: None,
             components_report: None,
@@ -121,7 +97,6 @@ impl Updates {
         if self.install.as_ref() == Some(&(game.clone(), tools.clone())) {
             return;
         }
-        let busy = self.busy.clone();
         self.comp_io = Some(Arc::new(ComponentIo {
             game_path: game.clone(),
             tools_path: tools.clone(),
@@ -132,7 +107,7 @@ impl Updates {
             dragon_override: std::env::var(bb_core::build::dragon::OVERRIDE_VARIABLE).ok().filter(|v| !v.is_empty()),
             user_agent: format!("blackbird/{APP_VERSION}"),
             runner: Arc::new(bb_updates::runner::StdToolRunner),
-            busy: Arc::new(move || busy.reason()),
+            busy: Arc::new(self.lease.clone()),
             in_use: Arc::new(ProcessInUse),
             waiter: Arc::new(NoWait),
         }));
@@ -374,22 +349,5 @@ impl Updates {
         } else {
             self.comps.status_text().to_string()
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ToolsBusy;
-
-    #[test]
-    fn bb_comp_10_component_installs_wait_for_a_build_or_upload() {
-        let busy = ToolsBusy::default();
-        assert_eq!(busy.reason(), None);
-        busy.set(true, false, false, false);
-        assert_eq!(busy.reason().as_deref(), Some("a build is running"));
-        busy.set(false, false, false, true);
-        assert_eq!(busy.reason().as_deref(), Some("a Workshop upload is running"));
-        busy.set(false, false, false, false);
-        assert_eq!(busy.reason(), None);
     }
 }

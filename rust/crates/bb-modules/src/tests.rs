@@ -33,35 +33,56 @@ fn livewire_controls() {
     }
 }
 #[test]
-fn overlays_and_presets() {
+fn a_projects_modules_become_dragons_request() {
     let cat = real();
-    let mut settings: ModuleSettings = serde_json::from_value(json!({
+    let settings: ModuleSettings = serde_json::from_value(json!({
         "livewire": {"hotReload":true,"gscDebug":true,"luaRepl":true},
         "weapon-tech": {"enabled":true},
-        "engine-fixes": {"enabled":true}
+        "engine-fixes": {"enabled":false}
     }))
     .unwrap();
     let ctx = Context { kind: ProjectKind::Mod, ship: false, settings: &settings };
-    let effects = cat.resolve(ctx);
-    assert_eq!(
-        serde_json::from_str::<Value>(&effects.overlay().unwrap()).unwrap(),
-        json!({"modules":{
-            "livewire":{"enabled":true,"options":{"hotReload":true,"gscDebug":true,"luaRepl":true}},
-            "weapon-tech":{"enabled":true,"options":{}},"engine-fixes":{"enabled":true,"options":{}}
-        }})
-    );
-    assert!(effects.features["luadebug"]);
+    let dev = cat.resolve(ctx);
+    let ids: Vec<_> = dev.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["livewire", "weapon-tech"]);
+    assert_eq!(json!(dev.modules[0].options), json!({"hotReload":true,"gscDebug":true,"luaRepl":true}));
+    assert_eq!(dev.modules[0].runtime["dll"]["deployName"], "livewire.dll");
+    assert_eq!((dev.need_dragon.join(" "), dev.problem), ("Livewire Weapon Tech".to_string(), None));
+    assert!(dev.features["luadebug"]);
     assert_eq!(json!(cat.preset(&settings)), json!({"livewire":{"hotReload":true}}));
-    let ship = cat.resolve(Context { ship: true, ..ctx });
-    assert!(!ship.modules.contains_key("livewire") && ship.features.is_empty());
-    settings.clear();
-    assert!(cat.resolve(Context { kind: ProjectKind::Map, ship: false, settings: &settings }).overlay().is_none());
-    settings.entry("weapon-tech".into()).or_default().insert("enabled".into(), json!(false));
-    assert_eq!(
-        cat.resolve(Context { kind: ProjectKind::Map, ship: false, settings: &settings }).modules["weapon-tech"]["enabled"],
-        false
-    );
+
+    // A ship build leaves Livewire out, and its row says so while keeping the choice.
+    let ship = Context { ship: true, ..ctx };
+    let effects = cat.resolve(ship);
+    assert_eq!(effects.need_dragon, ["Weapon Tech"]);
+    assert!(effects.features.is_empty());
+    let states = cat.states(ship);
+    let livewire = states.iter().find(|m| m.id == "livewire").unwrap();
+    assert!(livewire.on && !livewire.is_active() && livewire.sits_out.is_some());
+
+    let nothing = ModuleSettings::new();
+    assert_eq!(cat.resolve(Context { settings: &nothing, ..ctx }), ProjectModules::default());
 }
+
+#[test]
+fn a_module_that_is_on_and_cant_link_says_why() {
+    let mut cat = real();
+    let settings: ModuleSettings =
+        serde_json::from_value(json!({"weapon-tech": {"enabled":true}, "livewire": {"hotReload":true}})).unwrap();
+    let ctx = Context { kind: ProjectKind::Map, ship: false, settings: &settings };
+    cat.capabilities.insert("link.runtime-modules@1".into());
+    assert!(cat.resolve(ctx).problem.unwrap().starts_with("Livewire needs a newer Dragon."));
+    cat.capabilities.insert("link.hotpatch@1".into());
+    assert_eq!(cat.resolve(ctx).problem, None);
+    cat.damaged.insert("weapon-tech".into());
+    assert!(cat.resolve(ctx).problem.unwrap().starts_with("Weapon Tech is missing files."));
+    // Removed since: the build says so instead of quietly leaving it out, and there's still a switch to turn off.
+    cat.installed.remove("weapon-tech");
+    assert!(cat.resolve(ctx).problem.unwrap().contains("weapon-tech, which isn't installed"));
+    let ghost = cat.states(ctx).into_iter().find(|m| m.id == "weapon-tech").unwrap();
+    assert_eq!(ghost.switches.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["enabled"]);
+}
+
 #[test]
 fn registry_and_receipts_are_scoped_and_validated() {
     let temp = tempfile::tempdir().unwrap();
@@ -72,7 +93,12 @@ fn registry_and_receipts_are_scoped_and_validated() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut v = json!({"id":"livewire","install":root,"runtime":c.runtime,"contributes":c.contributes});
     fs::write(&path, v.to_string()).unwrap();
-    assert!(ContributionCatalogue::load(temp.path(), &root).installed.contains_key("livewire"));
+    let gone = ContributionCatalogue::load(temp.path(), &root);
+    assert!(gone.installed.contains_key("livewire") && gone.damaged.contains("livewire"));
+    let dll = root.join("bin/livewire/livewire.dll");
+    fs::create_dir_all(dll.parent().unwrap()).unwrap();
+    fs::write(dll, b"MZ").unwrap();
+    assert!(ContributionCatalogue::load(temp.path(), &root).damaged.is_empty());
     v["contributes"]["blackbird"]["api"] = json!(99);
     fs::write(&path, v.to_string()).unwrap();
     assert!(ContributionCatalogue::load(temp.path(), &root).installed.is_empty());
@@ -124,10 +150,10 @@ fn verified_zip_install_repair_update_and_uninstall() {
     incompatible.catalogue.releases[0].manifest.components[0]
         .requires
         .push(serde_json::from_value(json!({"capability":"link.hotpatch@1"})).unwrap());
-    assert_eq!(incompatible.inspect()[0].state, "Incompatible");
+    assert_eq!(incompatible.inspect()[0].status, ModuleStatus::Incompatible);
     incompatible.contributions.capabilities.insert("link.hotpatch@1".into());
-    assert_eq!(incompatible.inspect()[0].state, "Available");
-    assert_eq!(manager.inspect()[0].state, "Available");
+    assert_eq!(incompatible.inspect()[0].status, ModuleStatus::Available);
+    assert_eq!(manager.inspect()[0].status, ModuleStatus::Available);
     let original = fs::read(&zip).unwrap();
     fs::write(&zip, b"corrupt").unwrap();
     assert!(manager.apply("sample", false).unwrap_err().to_string().contains("SHA-256"));
@@ -149,11 +175,11 @@ fn verified_zip_install_repair_update_and_uninstall() {
     assert_eq!(fs::read(&path).unwrap(), b"first");
     fs::remove_file(&path).unwrap();
     let repair = package("1.0.0", b"first");
-    assert_eq!(repair.inspect()[0].state, "Repairable");
+    assert_eq!(repair.inspect()[0].status, ModuleStatus::Damaged);
     repair.apply("sample", false).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"first");
     let upgrade = package("1.1.0", b"second");
-    assert_eq!(upgrade.inspect()[0].state, "Update available");
+    assert_eq!(upgrade.inspect()[0].status, ModuleStatus::UpdateAvailable);
     upgrade.apply("sample", false).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"second");
     upgrade.apply("sample", true).unwrap();

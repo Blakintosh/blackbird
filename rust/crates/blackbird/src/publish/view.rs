@@ -24,15 +24,20 @@ fn act(m: &Model, f: impl Fn(&mut PublishModel, &mut Window, &mut Context<Publis
     move |window: &mut Window, cx: &mut App| m.update(cx, |model, cx| f(model, window, cx))
 }
 
-fn flag(checks: &[Check], section: Section) -> Option<Glyph> {
-    match form::section_flag(checks, section)? {
-        Severity::Blocker => Some(Glyph::new(Icon::Error, Some(Intent::Danger), "See the issue above")),
-        _ => Some(Glyph::new(Icon::Warning, Some(Intent::Caution), "See the note above")),
-    }
+/// What's wrong with a field, on the line under it.
+fn problem(checks: &[Check], section: Section) -> Option<Stack> {
+    let check = form::section_problem(checks, section)?;
+    Some(
+        hstack()
+            .gap(Space::S1_5)
+            .align(Align::Center)
+            .child(severity_glyph(check.severity))
+            .child(vstack().grow().child(text(Text::Caption, check.detail.clone()).fg(Fg::Muted))),
+    )
 }
 
-fn label(text_: &'static str, checks: &[Check], section: Option<Section>) -> Stack {
-    hstack().gap(Space::S1_5).align(Align::Center).child(text(Text::BodyStrong, text_)).children(section.and_then(|s| flag(checks, s)))
+fn label(label: &'static str) -> impl IntoElement {
+    text(Text::BodyStrong, label)
 }
 
 fn severity_glyph(severity: Severity) -> Glyph {
@@ -126,6 +131,7 @@ impl PublishModel {
             .checks
             .iter()
             .enumerate()
+            .filter(|(_, check)| self.banner_expanded || form::stands_out(check))
             .map(|(i, check)| {
                 let mut row = CheckRow::new(("check", i), severity_glyph(check.severity), check.title, check.detail.clone()).tooltip(check.tooltip.clone());
                 for (n, action) in [&check.primary, &check.secondary].into_iter().flatten().enumerate() {
@@ -139,9 +145,8 @@ impl PublishModel {
                 row.into_any_element()
             })
             .collect();
-        let show = banner.forced_expanded || self.banner_expanded;
-        let mut el = Banner::new("preflight", intent, icon, banner.summary).rows(rows, show);
-        if !banner.forced_expanded {
+        let mut el = Banner::new("preflight", intent, icon, banner.summary).rows(rows, true);
+        if !self.checks.iter().all(form::stands_out) {
             el = el.toggle(
                 self.banner_expanded,
                 act(m, |model, _, cx| {
@@ -164,12 +169,12 @@ impl PublishModel {
         let title_row = hstack()
             .gap(Space::S4)
             .align(Align::Start)
-            .child(vstack().grow().gap(Space::S2).child(label("Title", &self.checks, Some(Section::Title))).child(TextField::new(&self.title)))
+            .child(vstack().grow().gap(Space::S2).child(label("Title")).child(TextField::new(&self.title)).children(problem(&self.checks, Section::Title)))
             .child(
                 vstack()
                     .width(Width::FieldShort)
                     .gap(Space::S2)
-                    .child(label("Visibility", &self.checks, None))
+                    .child(label("Visibility"))
                     .child(MenuButton::new("visibility", form::visibility_label(self.visibility), visibility).outlined()),
             );
         let description = self.description.read(cx).value();
@@ -210,25 +215,27 @@ impl PublishModel {
                 hstack()
                     .gap(Space::S2)
                     .align(Align::Center)
-                    .child(label("Description", &self.checks, Some(Section::Description)))
+                    .child(label("Description"))
                     .child(spacer())
                     .child(text(Text::Caption, form::byte_count(&description, DESCRIPTION_MAX_BYTES)).fg(Fg::Muted))
                     .child(copy("copy-description", "description", description.clone())),
             )
-            .child(hstack().gap(Space::S4).align(Align::Center).child(hstack().grow().child(toolbar)).child(hstack().grow().child(text(Text::Caption, "Preview").fg(Fg::Muted))))
-            .child(hstack().gap(Space::S4).align(Align::Stretch).child(vstack().grow().child(editor)).child(self.preview_card()));
+            .child(toolbar)
+            .child(hstack().gap(Space::S4).align(Align::Stretch).child(vstack().grow().child(editor)).child(self.preview_card()))
+            .children(problem(&self.checks, Section::Description));
         let changelog_block = vstack()
             .gap(Space::S2)
             .child(
                 hstack()
                     .gap(Space::S2)
                     .align(Align::Center)
-                    .child(label("Changelog", &self.checks, Some(Section::Changelog)))
+                    .child(label("Changelog"))
                     .child(spacer())
                     .child(text(Text::Caption, form::byte_count(&changelog, CHANGELOG_MAX_BYTES)).fg(Fg::Muted))
                     .child(copy("copy-changelog", "changelog", changelog.clone())),
             )
-            .child(TextArea::new(&self.changelog, AreaHeight::Short));
+            .child(TextArea::new(&self.changelog, AreaHeight::Short))
+            .children(problem(&self.checks, Section::Changelog));
         let selected = self.tags.iter().filter(|t| **t).count();
         let tag_rows = WORKSHOP_TAGS.chunks(6).enumerate().map(|(row, chunk)| {
             hstack().gap(Space::S2).children(chunk.iter().enumerate().map(|(col, tag)| {
@@ -239,7 +246,7 @@ impl PublishModel {
         });
         let tags = vstack()
             .gap(Space::S2)
-            .child(hstack().justify(Justify::Between).child(label("Tags", &self.checks, None)).child(text(Text::Caption, form::tags_selected(selected)).fg(Fg::Muted)))
+            .child(hstack().justify(Justify::Between).child(label("Tags")).child(text(Text::Caption, form::tags_selected(selected)).fg(Fg::Muted)))
             .children(tag_rows);
         vstack().grow().gap(Space::S4).child(title_row).child(description_block).child(changelog_block).child(tags)
     }
@@ -271,7 +278,7 @@ impl PublishModel {
                 })
                 .collect(),
         };
-        panel(Surface::Sunken).grow().border(Border::Default).radius(Radius::Md).pad(Space::S3).gap(Space::S1_5).children(lines)
+        panel(Surface::Sunken).grow().border(Border::Default).radius(Radius::Md).pad(Space::S3).gap(Space::S1_5).child(text(Text::Caption, "Preview").fg(Fg::Muted)).children(lines)
     }
 
     fn right_column(&self, m: &Model, cx: &App) -> Stack {
@@ -296,7 +303,7 @@ impl PublishModel {
         ];
         let version = vstack()
             .gap(Space::S2)
-            .child(label("Workshop version", &self.checks, None))
+            .child(label("Workshop version"))
             .child(
                 hstack()
                     .gap(Space::S2)
@@ -323,9 +330,10 @@ impl PublishModel {
         };
         let thumbnail = vstack()
             .gap(Space::S2)
-            .child(label("Thumbnail", &self.checks, Some(Section::Thumbnail)))
+            .child(label("Thumbnail"))
             .child(Thumbnail::new("thumbnail-preview", thumb, ThumbSize::Large, "No thumbnail"))
-            .child(hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(&self.thumbnail))).child(browse));
+            .child(hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(&self.thumbnail))).child(browse))
+            .children(problem(&self.checks, Section::Thumbnail));
         let rows = self.gallery.iter().enumerate().map(|(i, path)| {
             let m = m.clone();
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
@@ -364,9 +372,10 @@ impl PublishModel {
         };
         let gallery = vstack()
             .gap(Space::S2)
-            .child(hstack().justify(Justify::Between).child(label("Gallery images", &self.checks, Some(Section::Gallery))).child(text(Text::Caption, form::image_count(self.gallery.len())).fg(Fg::Muted)))
+            .child(hstack().justify(Justify::Between).child(label("Gallery images")).child(text(Text::Caption, form::image_count(self.gallery.len())).fg(Fg::Muted)))
             .child(panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S1).children(rows))
-            .child(hstack().gap(Space::S2).child(add).child(remove).child(spacer()).child(open_media));
+            .child(hstack().gap(Space::S2).child(add).child(remove).child(spacer()).child(open_media))
+            .children(problem(&self.checks, Section::Gallery));
         vstack().width(Width::Aside).gap(Space::S4).child(version).child(thumbnail).child(gallery)
     }
 }

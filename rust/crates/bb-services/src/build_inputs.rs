@@ -7,7 +7,7 @@ use std::path::Path;
 
 use bb_core::build::dragon::{self, OVERRIDE_VARIABLE};
 use bb_core::build::lang::BuildLanguage;
-use bb_core::build::plan::{self, DragonSetup, PlanDecision, PlanInputs, Purpose, StockAnywayQuestion};
+use bb_core::build::plan::{self, PlanDecision, PlanInputs, Purpose, StockAnywayQuestion};
 use bb_core::build::run::ProjectPlan;
 use bb_core::build::steps::{CompileMode, LightQuality, MapSteps, ProjectSteps, Zone};
 use bb_core::build::{Command, batch};
@@ -17,6 +17,8 @@ use bb_core::runmap::{MapFiles, RunMapState};
 use bb_settings::{ProjectSettings, Settings};
 use bo3::probe::FsProbe;
 use bo3::project::{Project, ProjectKind};
+
+use crate::modules;
 
 /// The install a build runs against.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub struct Install {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LaunchEnv {
     pub modules: bb_modules::ContributionCatalogue,
+    /// The Dragon that exists, whether or not it's the linker.
+    pub dragon: Option<String>,
     /// `<game>\BlackOps3.exe` exists.
     pub offline_exe: bool,
     /// The Steam on this machine, if any.
@@ -56,7 +60,8 @@ impl LaunchEnv {
     pub fn probe(install: &Install, mods: &[(String, String)]) -> Self {
         let probe = FsProbe::new();
         LaunchEnv {
-            modules: module_catalogue(install),
+            modules: modules::catalogue(install),
+            dragon: dragon_exe(install),
             offline_exe: Path::new(&install.game).join(launch::GAME_EXE).is_file(),
             steam_exe: bo3::steam::SteamLocations::from_system().executable(&probe).map(|p| p.to_string_lossy().into_owned()),
             game_language: bo3::language::detect_game_language(&install.game, &probe).as_str().to_string(),
@@ -67,6 +72,12 @@ impl LaunchEnv {
     /// Whether the configured launcher exists (BlackOps3.exe offline, Steam online).
     pub fn can_launch(&self, online: bool) -> bool {
         if online { self.steam_exe.is_some() } else { self.offline_exe }
+    }
+
+    /// Why this project's modules can't link, as far as what's installed and chosen can tell.
+    pub fn modules_blocked(&self, kind: ProjectKind, ps: &ProjectSettings, use_dragon: bool) -> Option<String> {
+        let context = modules::context(kind, ps);
+        self.modules.resolve(context).blocked(modules::dragon_setup(use_dragon, self.dragon.as_deref(), &self.modules), context.ship)
     }
 
     pub fn via(&self, install: &Install, online: bool) -> LaunchVia {
@@ -138,7 +149,7 @@ pub fn project_steps(project: &Project, ps: &ProjectSettings) -> ProjectSteps {
     }
 }
 
-fn launch_config(ps: &ProjectSettings) -> LaunchConfig {
+pub(crate) fn launch_config(ps: &ProjectSettings) -> LaunchConfig {
     LaunchConfig::from_index(ps.launch_config.index())
 }
 
@@ -178,7 +189,7 @@ pub fn launch_command(install: &Install, env: &LaunchEnv, ps: &ProjectSettings, 
         RunTarget::ModOnRunMap { .. } => ProjectKind::Mod,
         _ => ProjectKind::Map,
     };
-    command.env = env.modules.resolve(module_context(kind, ps)).run_env;
+    command.env = env.modules.resolve(modules::context(kind, ps)).run_env;
     command
 }
 
@@ -200,153 +211,116 @@ pub fn stock_carry(folder: &str, zone: &str) -> Option<bb_core::build::dragon::S
     dragon::stock_dependency(&marker, text.as_deref())
 }
 
-pub fn module_catalogue(install: &Install) -> bb_modules::ContributionCatalogue {
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return Default::default() };
-    let mut catalogue = bb_modules::ContributionCatalogue::load(Path::new(&local), Path::new(&install.tools));
-    if let Some(exe) = dragon_exe(install)
-        && let Some(info) = crate::dragon_probe::probe_dragon(&exe, &dragon::install_environment(&install.game, &install.tools)).info {
-        catalogue.add_dragon(&info);
-    }
-    catalogue
-}
-
-pub fn module_context(kind: ProjectKind, ps: &ProjectSettings) -> bb_modules::Context<'_> {
-    bb_modules::Context {
-        kind: match kind { ProjectKind::Map => bb_modules::ProjectKind::Map, ProjectKind::Mod => bb_modules::ProjectKind::Mod },
-        ship: launch_config(ps) == LaunchConfig::Ship,
-        settings: &ps.module_settings,
-    }
-}
-
-// Content-addressed so concurrent builds never overwrite different settings and previews reproduce the path.
-fn cache_overlay(json: &str) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::io::Write;
-    let dir = std::env::temp_dir().join("Blackbird/modules");
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{:x}.json", Sha256::digest(json.as_bytes())));
-    if std::fs::read(&path).ok().as_deref() != Some(json.as_bytes()) {
-        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-        file.write_all(json.as_bytes())?;
-        file.persist(&path)?;
-    }
-    Ok(path.to_string_lossy().into_owned())
-}
-
-/// Plans one project's build, reading its stock-carry markers.
-pub fn decide(install: &Install, settings: &Settings, project: &Project, purpose: Purpose, link_stock_anyway: bool) -> PlanDecision {
+/// Plans one project's build, reading its stock-carry markers and modules. `stock_anyway` names the links the user
+/// agreed to run without Dragon.
+fn decide(
+    install: &Install,
+    settings: &Settings,
+    catalogue: &bb_modules::ContributionCatalogue,
+    project: &Project,
+    purpose: Purpose,
+    stock_anyway: &[String],
+) -> PlanDecision {
     let ps = settings.project_or_default(&project.key().to_string());
     let steps = project_steps(project, &ps);
     let exe = dragon_exe(install);
     // Only a map's compile step asks which compiler runs.
-    let compiles = matches!(&steps, ProjectSteps::Map { steps, .. } if steps.compile) && !matches!(purpose, Purpose::PreparePublish);
+    let compiles = matches!(&steps, ProjectSteps::Map { steps, .. } if steps.compile) && purpose != Purpose::PreparePublish;
     let compiler = crate::crucible_probe::compiler(&install.tools, settings.use_crucible && compiles);
-    let stock_carry = |folder: &str, zone: &str| stock_carry(folder, zone);
-    let mut context = module_context(project.kind, &ps);
-    context.ship |= matches!(purpose, Purpose::PreparePublish);
-    let mut catalogue = module_catalogue(install);
-    if !settings.use_dragon { catalogue.capabilities.clear(); }
-    let mut modules = catalogue.resolve(context);
-    let mut failure = None;
-    if settings.use_dragon && exe.is_some() && let Some(json) = modules.overlay() {
-        match cache_overlay(&json) {
-            Ok(path) => modules.overlay_path = Some(path),
-            Err(e) => failure = Some(format!("Cannot write Dragon module overlay: {e}")),
-        }
-    }
-    let inputs = PlanInputs {
-        modules,
+    let mut context = modules::context(project.kind, &ps);
+    context.ship |= purpose == Purpose::PreparePublish;
+    let mut project_modules = catalogue.resolve(context);
+    project_modules.deployed = modules::deployed(&project.path);
+    project_modules.request_path = modules::request_path(project);
+    plan::decide(&PlanInputs {
+        modules: project_modules,
         game_path: &install.game,
         tools_path: &install.tools,
         project: &steps,
         purpose,
         config: launch_config(&ps),
-        dragon: DragonSetup { use_dragon: settings.use_dragon, exe: exe.as_deref() },
+        dragon: modules::dragon_setup(settings.use_dragon, exe.as_deref(), catalogue),
         compiler,
         stock_carry: &stock_carry,
-        link_stock_anyway,
-    };
-    let mut decision = plan::decide(&inputs);
-    if let (Some(error), PlanDecision::Ready(plan)) = (failure, &mut decision) {
-        for step in &mut plan.steps {
-            if step.is_dragon() && let bb_core::build::command::StepKind::Link(link) = &mut step.kind {
-                link.blocked = Some(error.clone());
-            }
-        }
-    }
-    decision
+        stock_anyway,
+    })
 }
 
-/// What Build does with a selection: run these plans (then `launch`), or first ask about linking without Dragon.
+/// What Build does with a selection: run these plans (then `launch`), first ask about linking without Dragon, or say
+/// why it can't.
 #[derive(Clone, Debug)]
 pub enum BatchDecision {
     Ready { plans: Vec<ProjectPlan>, launch: Option<Command> },
     Ask(StockAnywayQuestion),
+    Refused(String),
 }
 
-/// Plans every selected project in tree order (BB-BATCH-05). `run_after` applies only to a single project; a batch
-/// never runs the game from here (BB-BATCH-03 runs the chosen target, which the caller passes as `batch_launch`).
-#[allow(clippy::too_many_arguments)]
-pub fn plan_selection(
-    install: &Install,
-    env: &LaunchEnv,
-    settings: &Settings,
-    selected: &[Project],
-    tree_order: &[String],
-    run_after: bool,
-    batch_launch: Option<Command>,
-    link_stock_anyway: bool,
-) -> BatchDecision {
-    let keys: Vec<String> = selected.iter().map(|p| p.key().to_string()).collect();
-    let ordered = batch::in_tree_order(&keys, tree_order);
+/// What to plan: these projects in tree order (BB-BATCH-05).
+pub struct Selection<'a> {
+    pub selected: &'a [Project],
+    pub tree_order: &'a [String],
+    /// Run the game after; only a single project's own target. A batch's comes in `batch_launch` (BB-BATCH-03).
+    pub run_after: bool,
+    pub batch_launch: Option<Command>,
+    /// The links the user agreed to run without Dragon.
+    pub stock_anyway: &'a [String],
+}
+
+pub fn plan_selection(install: &Install, env: &LaunchEnv, settings: &Settings, what: Selection<'_>) -> BatchDecision {
+    let keys: Vec<String> = what.selected.iter().map(|p| p.key().to_string()).collect();
+    let ordered = batch::in_tree_order(&keys, what.tree_order);
+    let catalogue = modules::catalogue(install);
     let mut plans = Vec::new();
-    let mut launch = batch_launch;
+    let mut launch = what.batch_launch;
+    let mut carried = Vec::new();
     for key in &ordered {
-        let Some(project) = selected.iter().find(|p| &p.key().to_string() == key) else { continue };
+        let Some(project) = what.selected.iter().find(|p| &p.key().to_string() == key) else { continue };
         let ps = settings.project_or_default(key);
-        let run = (run_after && ordered.len() == 1).then(|| launch_command(install, env, &ps, &default_target(project, &ps)));
+        let run = (what.run_after && ordered.len() == 1)
+            .then(|| launch_command(install, env, &ps, &default_target(project, &ps)));
         let purpose = Purpose::Build { language: effective_language(env, &ps), run };
-        match decide(install, settings, project, purpose, link_stock_anyway) {
+        match decide(install, settings, &catalogue, project, purpose, what.stock_anyway) {
             PlanDecision::Ready(plan) => {
                 launch = launch.or(plan.run);
                 plans.push(ProjectPlan { key: key.clone(), name: project.name.clone(), steps: plan.steps });
             }
-            PlanDecision::AskStockAnyway(question) => return BatchDecision::Ask(question),
+            // One question covers every link in the batch.
+            PlanDecision::AskStockAnyway(question) => carried.extend(question.links),
+            PlanDecision::Refused(why) if ordered.len() > 1 => {
+                return BatchDecision::Refused(format!("{}: {why}", project.name));
+            }
+            PlanDecision::Refused(why) => return BatchDecision::Refused(why),
         }
     }
-    BatchDecision::Ready { plans, launch }
+    if carried.is_empty() {
+        BatchDecision::Ready { plans, launch }
+    } else {
+        BatchDecision::Ask(StockAnywayQuestion { links: carried })
+    }
 }
 
 /// Prepare for publish (BB-DRAG-04, BB-WS): link only, all languages, no launch, the stock linker unless the project
-/// needs Dragon. `Err` is the status line when there's nothing to link (C# `PrepareSelectedProjectForPublishAsync`).
-pub fn plan_publish(install: &Install, settings: &Settings, project: &Project, link_stock_anyway: bool) -> Result<BatchDecision, String> {
-    match decide(install, settings, project, Purpose::PreparePublish, link_stock_anyway) {
-        PlanDecision::AskStockAnyway(question) => Ok(BatchDecision::Ask(question)),
-        PlanDecision::Ready(plan) if plan.steps.is_empty() => Err(if project.kind == ProjectKind::Mod {
+/// needs Dragon.
+pub fn plan_publish(install: &Install, settings: &Settings, project: &Project, stock_anyway: &[String]) -> BatchDecision {
+    let catalogue = modules::catalogue(install);
+    match decide(install, settings, &catalogue, project, Purpose::PreparePublish, stock_anyway) {
+        PlanDecision::AskStockAnyway(question) => BatchDecision::Ask(question),
+        PlanDecision::Refused(why) => BatchDecision::Refused(why),
+        PlanDecision::Ready(plan) if plan.steps.is_empty() => BatchDecision::Refused(if project.kind == ProjectKind::Mod {
             "Select at least one mod zone before preparing for publish.".to_string()
         } else {
             "Couldn't create a publish-ready link command.".to_string()
         }),
-        PlanDecision::Ready(plan) => Ok(BatchDecision::Ready {
+        PlanDecision::Ready(plan) => BatchDecision::Ready {
             plans: vec![ProjectPlan { key: project.key().to_string(), name: project.name.clone(), steps: plan.steps }],
             launch: None,
-        }),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn overlay_cache_is_deterministic_and_isolated() {
-        let first = r#"{"modules":{"sample":{"enabled":false,"options":{}}}}"#;
-        let other = first.replace("false", "true");
-        let path = cache_overlay(first).unwrap();
-        assert_eq!(cache_overlay(first).unwrap(), path);
-        assert_ne!(cache_overlay(&other).unwrap(), path);
-        assert_eq!(std::fs::read_to_string(path).unwrap(), first);
-    }
 
     #[test]
     fn bb_drag_02_no_marker_is_no_carry() {

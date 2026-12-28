@@ -7,7 +7,6 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-tempfile = "3"
 bb-modules = { path = "../bb-modules" }
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
@@ -27,6 +26,8 @@ png = "0.17"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

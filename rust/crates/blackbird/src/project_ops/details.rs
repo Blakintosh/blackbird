@@ -46,11 +46,11 @@ fn workshop_details(folder: &Path) -> (String, Vec<Version>) {
 pub(super) fn load_and_open(ops: &mut ProjectOps, window: &mut Window, cx: &mut Context<ProjectOps>) {
     let Some(target) = ops.active(cx) else { return };
     let folder = target.folder.clone();
-    let Some((_, tools)) = ops.install(cx) else { return };
+    let Some((game, tools)) = ops.install(cx) else { return };
+    let text = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+    let install = bb_services::build_inputs::Install { game: text(game), tools: text(tools) };
     let load = cx.guarded_spawn(async move {
-        let modules = std::env::var_os("LOCALAPPDATA").map(|local|
-            bb_modules::ContributionCatalogue::load(Path::new(&local), &tools)).unwrap_or_default();
-        (workshop_details(&folder), modules)
+        (workshop_details(&folder), bb_services::modules::installed(&install))
     });
     ops.details_load = Some(cx.spawn_in(window, async move |this, cx| {
         let details = load.await;
@@ -78,7 +78,14 @@ pub(crate) struct InfoForm {
     suggestions: Vec<String>,
     status: Option<SharedString>,
     submission: Submission,
-    modules: Vec<(bb_modules::Control, Entity<TextInput>)>,
+    /// Each module's name, why it sits out of this launch config, and its settings.
+    modules: Vec<ModuleForm>,
+}
+
+struct ModuleForm {
+    name: String,
+    sits_out: Option<&'static str>,
+    settings: Vec<(bb_modules::Control, Entity<TextInput>)>,
 }
 
 fn open(
@@ -113,18 +120,38 @@ fn open(
             suggestions,
             status: None,
             submission: Submission::Editing,
-            modules: catalogue.controls(bb_services::build_inputs::module_context(target.kind, &ps), false)
-                .into_iter().map(|c| {
-                    let value = c.value.as_str().map(str::to_owned).unwrap_or_else(|| c.value.to_string());
-                    let input = form::input_with("", &value, window, cx);
-                    (c, input)
-                }).collect(),
+            modules: module_forms(&catalogue, bb_services::modules::context(target.kind, &ps), window, cx),
         }
     });
     let display = form.read(cx).display.clone();
     let view = form.clone();
     titanium::overlay::open_dialog(window, cx, move |_, cx| view.read(cx).spec(&view, cx));
     form::focus_first(&display, true, window, cx);
+}
+
+fn module_forms(
+    catalogue: &bb_modules::ContributionCatalogue,
+    context: bb_modules::Context<'_>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<ModuleForm> {
+    catalogue
+        .states(context)
+        .into_iter()
+        .map(|state| ModuleForm {
+            settings: catalogue
+                .settings(&state, context)
+                .into_iter()
+                .map(|c| {
+                    let value = c.value.as_str().map(str::to_owned).unwrap_or_else(|| c.value.to_string());
+                    let input = form::input_with("", &value, window, cx);
+                    (c, input)
+                })
+                .collect(),
+            name: state.name,
+            sits_out: state.sits_out,
+        })
+        .collect()
 }
 
 impl InfoForm {
@@ -150,7 +177,7 @@ impl InfoForm {
         let category = form::value(&self.category, cx);
         let notes = self.notes.read(cx).value().to_string();
         let mut edits = bb_settings::ModuleSettings::new();
-        for (c, input) in &self.modules {
+        for (c, input) in self.modules.iter().flat_map(|m| &m.settings) {
             let raw = input.read(cx).value().to_string();
             let value = match c.setting.kind {
                 bb_modules::SettingType::Number => {
@@ -246,13 +273,19 @@ impl InfoForm {
     }
 
     fn module_fields(&self, cx: &App) -> Stack {
-        let mut rows = vstack().gap(Space::S2);
-        let mut last = "";
-        for (c, input) in &self.modules {
-            if last != c.module {
-                rows = rows.child(text(Text::BodyStrong, c.module.clone()));
-                last = &c.module;
-            }
+        vstack().gap(Space::S3).children(self.modules.iter().map(|module| {
+            // A lone switch is the module itself: its name says it all.
+            let titled = module.settings.len() != 1;
+            let rows = vstack()
+                .gap(Space::S2)
+                .children(titled.then(|| text(Text::BodyStrong, module.name.clone())))
+                .children(module.sits_out.map(|why| text(Text::Caption, why).fg(Fg::Muted)));
+            module.settings.iter().fold(rows, |rows, (c, input)| self.module_field(rows, c, input, cx))
+        }))
+    }
+
+    fn module_field(&self, mut rows: Stack, c: &bb_modules::Control, input: &Entity<TextInput>, cx: &App) -> Stack {
+        {
             let id = SharedString::from(format!("setting-{}-{}", c.module, c.id));
             let value = input.read(cx).value().to_string();
             let label = c.setting.label.clone();

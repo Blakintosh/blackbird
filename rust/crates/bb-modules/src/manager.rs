@@ -2,7 +2,7 @@ use super::*;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use bb_updates::feed;
 use gsi_engine::{Engine, Release};
-use gsi_resolve::{InstallRequest, Step, resolve_install, resolve_uninstall};
+use gsi_resolve::{Conflict, InstallRequest, Reason, Step, resolve_install, resolve_uninstall};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -82,13 +82,31 @@ pub fn check_zip_path(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether this ZIP is a module release, from its root manifest alone. It may still be refused by `load_zip`.
+pub fn is_module_zip(path: &Path) -> bool {
+    let Some(mut archive) = fs::File::open(path).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else { return false };
+    (0..archive.len()).any(|i| archive.by_index(i).is_ok_and(|mut entry| root_manifest(&mut entry).is_some()))
+}
+
+/// The entry as a module manifest, when it's a root-level JSON file holding one.
+fn root_manifest(entry: &mut zip::read::ZipFile<'_>) -> Option<Manifest> {
+    let name = entry.name().replace('\\', "/");
+    if name.contains('/') || !name.to_ascii_lowercase().ends_with(".json") {
+        return None;
+    }
+    let mut data = Vec::new();
+    std::io::Read::read_to_end(entry, &mut data).ok()?;
+    parse(&data).ok()
+}
+
 /// Reads a module release ZIP from disk and verifies it: a root-level `bo3mt.components/1` (or `gscode.components/0`)
 /// manifest, every file present with its manifest SHA-256 and size. The name may be `<release>-X.Y.Z-win-x64.zip`,
 /// or anything else when the manifest carries its version (setup hands over `<release>-<version>.zip`).
-pub fn load_zip(path: &Path) -> Result<Release> {
-    use std::io::{Cursor, Read};
+pub fn load_zip(path: &Path) -> Result<(Release, String)> {
+    use std::io::Cursor;
     check_zip_path(path)?;
     let bytes = fs::read(path).with_context(|| format!("Couldn't read {}", path.display()))?;
+    let sha256 = gsi_facts::sha256_bytes(&bytes);
     let mut archive = zip::ZipArchive::new(Cursor::new(&bytes[..])).context("Not a readable ZIP")?;
     let mut sizes = BTreeMap::new();
     let mut inner = None;
@@ -98,13 +116,10 @@ pub fn load_zip(path: &Path) -> Result<Release> {
             continue;
         }
         let name = entry.name().replace('\\', "/");
-        if !name.contains('/') && name.to_ascii_lowercase().ends_with(".json") && inner.is_none() {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
-            inner = parse(&data).ok();
-            continue;
-        }
         sizes.insert(name, entry.size());
+        if inner.is_none() {
+            inner = root_manifest(&mut entry);
+        }
     }
     let Some(manifest) = inner else { bail!("This ZIP has no bo3mt.components manifest, so it isn't a module release") };
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -121,13 +136,15 @@ pub fn load_zip(path: &Path) -> Result<Release> {
             ensure!(sizes.get(source.as_str()) == Some(&want), "{source} doesn't match its manifest size");
         }
     }
-    Ok(release)
+    Ok((release, sha256))
 }
 
 /// What a module ZIP holds and what installing it would do, for the confirmation.
 #[derive(Clone, Debug)]
 pub struct ZipSummary {
     pub path: PathBuf,
+    /// The bytes that were read: only they install.
+    pub sha256: String,
     pub release: String,
     pub version: String,
     pub modules: Vec<ZipModule>,
@@ -171,29 +188,76 @@ pub struct Manager {
     pub(crate) running: Option<BTreeSet<String>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleStatus {
+    Installed,
+    UpdateAvailable,
+    /// Some of its files are gone or changed.
+    Damaged,
+    Available,
+    /// Offered, but it can't go into this install; [`ModuleRow::note`] says why.
+    Incompatible,
+}
+
+/// A module as the Modules dialog lists it.
 #[derive(Clone, Debug)]
 pub struct ModuleRow {
     pub id: String,
     pub name: String,
-    pub version: String,
-    pub state: &'static str,
-    pub managed: bool,
-    pub offered: bool,
+    pub summary: String,
+    pub status: ModuleStatus,
+    /// The version installed, for a module installed from a release.
+    pub installed: Option<String>,
+    /// The version offered, when a release offers one.
+    pub offered: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Why a set can't be installed, for the user.
+fn explain(conflicts: &[Conflict]) -> String {
+    let reason = |r: &Reason| match r {
+        Reason::UnknownComponent { component } => format!("{component} isn't available"),
+        Reason::ToolMismatch { component, tool, .. } => format!("{component} doesn't support this version of {tool}"),
+        Reason::ForeignFile { path, owner, what, .. } => {
+            let whose = owner.as_ref().or(what.as_ref()).map(|w| format!(" from {w}")).unwrap_or_default();
+            format!("another {path}{whose} is in the way")
+        }
+        Reason::MissingExternal { component, external, .. } => format!("{component} needs {external}, which isn't installed"),
+        Reason::Unsatisfied { component, need } => format!("{component} needs {}", needs(need)),
+        Reason::WouldDowngrade { component, installed, needed, .. } => {
+            format!("the installed {component} {installed} doesn't provide {needed}")
+        }
+        Reason::BreaksDependent { component, dependent, .. } => format!("updating {component} would break {dependent}"),
+        Reason::StillNeeded { component, needed_by, .. } => format!("{needed_by} still needs {component}"),
+        #[allow(unreachable_patterns)]
+        other => format!("{other:?}"),
+    };
+    let mut reasons: Vec<String> = Vec::new();
+    for text in conflicts.iter().flat_map(|c| &c.reasons).map(reason) {
+        if !reasons.contains(&text) {
+            reasons.push(text);
+        }
+    }
+    let text = reasons.join("; ");
+    let mut chars = text.chars();
+    chars.next().map(|first| format!("{}{}.", first.to_uppercase(), chars.as_str())).unwrap_or_default()
+}
+
+fn needs(need: &Need) -> String {
+    match need {
+        Need::Component { id, .. } | Need::External { id, .. } => id.to_string(),
+        Need::Capability(cap) if cap.to_string().starts_with("link.") => "a newer Dragon".into(),
+        Need::Capability(cap) => cap.to_string(),
+    }
 }
 
 impl Manager {
-    /// The catalogue comes from `BO3MT_MODULE_CATALOGUE`, else `%LOCALAPPDATA%\BO3ModTools\catalogue.json`, else the
-    /// first-party repositories' latest releases (see `discover`). Blocking: run it off the UI thread.
-    pub fn open(root: PathBuf, contributions: ContributionCatalogue) -> Result<Self> {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Missing LOCALAPPDATA")?);
-        let catalogue = Self::catalogue(&local)?;
-        Ok(Self::new(root, local, contributions, catalogue))
-    }
-
     pub fn new(root: PathBuf, local: PathBuf, contributions: ContributionCatalogue, catalogue: Catalogue) -> Self {
         Self { local, root, catalogue, contributions, running: None }
     }
 
+    /// The offered releases: from `BO3MT_MODULE_CATALOGUE`, else `%LOCALAPPDATA%\BO3ModTools\catalogue.json`, else the
+    /// first-party repositories' latest releases (see `discover`). Reads the network: run it off the UI thread.
     pub fn catalogue(local: &Path) -> Result<Catalogue> {
         let path = local.join("BO3ModTools/catalogue.json");
         Ok(match std::env::var("BO3MT_MODULE_CATALOGUE").ok().filter(|v| !v.is_empty()) {
@@ -252,68 +316,73 @@ impl Manager {
         Ok(facts)
     }
 
+    /// Every module that is installed or offered, the installed ones first.
     pub fn inspect(&self) -> Vec<ModuleRow> {
         let mut rows = BTreeMap::new();
-        let preview = self.catalogue.offers().and_then(|offers| Ok((self.browse_facts(&offers)?, offers)));
         for (id, c) in &self.contributions.installed {
             if c.runtime.is_none() && c.contributes.is_none() {
                 continue;
             }
-            let version = self.contributions.managed.get(id);
-            let broken = version.is_some()
-                && fs::read(gsi_engine::Store::new(&self.local).path(&self.root, &c.id))
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<gsi_engine::Receipt>(&bytes).ok())
-                    .is_none_or(|r| {
-                        !r.is_complete()
-                            || r.files.iter().any(|f| {
-                                !f.user_file
-                                    && gsi_facts::sha256_file(&self.root.join(f.path.as_str()))
-                                        .map_or(true, |v| !v.eq_ignore_ascii_case(&f.sha256))
-                            })
-                    });
-            rows.insert(
-                id.clone(),
-                ModuleRow {
-                    id: id.clone(),
-                    name: c.name.clone(),
-                    version: version.cloned().unwrap_or_default(),
-                    state: if broken { "Repairable" } else { "Installed" },
-                    managed: version.is_some(),
-                    offered: false,
-                },
-            );
+            let version = self.contributions.managed.get(id).cloned();
+            let damaged = self.contributions.damaged.contains(id) || (version.is_some() && !self.is_intact(&c.id));
+            let row = ModuleRow {
+                id: id.clone(),
+                name: c.name.clone(),
+                summary: c.summary.clone(),
+                status: if damaged { ModuleStatus::Damaged } else { ModuleStatus::Installed },
+                note: None,
+                installed: version,
+                offered: None,
+            };
+            rows.insert(id.clone(), row);
         }
+        let preview = self.catalogue.offers().and_then(|offers| Ok((self.browse_facts(&offers)?, offers)));
         for p in &self.catalogue.releases {
+            let version = p.manifest.version.as_ref().map(ToString::to_string).unwrap_or_default();
             for c in &p.manifest.components {
+                let request = InstallRequest { explicit: BTreeSet::from([c.id.clone()]), ..Default::default() };
+                let conflict = match &preview {
+                    Ok((facts, offers)) => {
+                        Some(resolve_install(offers, facts, &request).conflicts).filter(|c| !c.is_empty()).map(|c| explain(&c))
+                    }
+                    Err(e) => Some(e.to_string()),
+                };
                 let row = rows.entry(c.id.to_string()).or_insert_with(|| ModuleRow {
                     id: c.id.to_string(),
                     name: c.name.clone(),
-                    version: p.manifest.version.as_ref().map(ToString::to_string).unwrap_or_default(),
-                    state: "Available",
-                    managed: false,
-                    offered: true,
+                    summary: c.summary.clone(),
+                    status: if conflict.is_some() { ModuleStatus::Incompatible } else { ModuleStatus::Available },
+                    installed: None,
+                    offered: None,
+                    note: conflict.clone(),
                 });
-                row.offered = true;
-                if row.managed
-                    && p.manifest
-                        .version
-                        .as_ref()
-                        .is_some_and(|v| gsi_engine::compare(&row.version, &v.to_string()).is_lt())
-                {
-                    row.state = "Update available";
-                }
-                let request = InstallRequest { explicit: BTreeSet::from([c.id.clone()]), ..Default::default() };
-                if preview.as_ref().is_err()
-                    || preview
-                        .as_ref()
-                        .is_ok_and(|(facts, offers)| !resolve_install(offers, facts, &request).conflicts.is_empty())
-                {
-                    row.state = "Incompatible";
+                row.offered = Some(version.clone());
+                let newer = row.installed.as_ref().is_some_and(|v| gsi_engine::compare(v, &version).is_lt());
+                if newer && let Some(why) = conflict {
+                    // What's installed still works; only the update can't go in.
+                    row.note = Some(format!("{version} can't be installed: {why}"));
+                    row.offered = None;
+                } else if newer && row.status == ModuleStatus::Installed {
+                    row.status = ModuleStatus::UpdateAvailable;
                 }
             }
         }
-        rows.into_values().collect()
+        let mut rows: Vec<_> = rows.into_values().collect();
+        rows.sort_by_key(|r| (matches!(r.status, ModuleStatus::Available | ModuleStatus::Incompatible), r.name.to_lowercase()));
+        rows
+    }
+
+    /// Whether a managed module's files are what its receipt says.
+    fn is_intact(&self, id: &ComponentId) -> bool {
+        fs::read(gsi_engine::Store::new(&self.local).path(&self.root, id))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<gsi_engine::Receipt>(&bytes).ok())
+            .is_some_and(|r| {
+                r.is_complete()
+                    && r.files.iter().filter(|f| !f.user_file).all(|f| {
+                        gsi_facts::sha256_file(&self.root.join(f.path.as_str())).is_ok_and(|v| v.eq_ignore_ascii_case(&f.sha256))
+                    })
+            })
     }
 
     /// BO3 Mod Tools Setup's own writer lock (`BO3ModTools\setup.lock`): held while either program installs or removes.
@@ -323,17 +392,19 @@ impl Manager {
 
     /// Reads and verifies a module ZIP, and resolves what installing it here would do. Changes nothing.
     pub fn inspect_zip(&self, path: &Path) -> Result<ZipSummary> {
-        let release = load_zip(path)?;
+        let (release, sha256) = load_zip(path)?;
         let ids: BTreeSet<_> = release.components().map(|c| c.id.clone()).collect();
         let mut problems = Vec::new();
         let mut steps = Vec::new();
         match self.catalogue.offers_with(std::slice::from_ref(&release)).and_then(|o| Ok((self.browse_facts(&o)?, o))) {
             Ok((facts, offers)) => {
                 let r = resolve_install(&offers, &facts, &InstallRequest { explicit: ids, ..Default::default() });
-                problems.extend(r.conflicts.iter().map(|c| format!("{} can't install: {:?}", c.component, c.reasons)));
+                if !r.conflicts.is_empty() {
+                    problems.push(explain(&r.conflicts));
+                }
                 if !r.plan.close_first.is_empty() {
                     let names: Vec<_> = r.plan.close_first.iter().cloned().collect();
-                    problems.push(format!("Close {} first", names.join(", ")));
+                    problems.push(format!("Close {} first.", names.join(", ")));
                 }
                 steps = r.plan.steps.iter().map(describe).collect();
             }
@@ -341,6 +412,7 @@ impl Manager {
         }
         Ok(ZipSummary {
             path: path.to_path_buf(),
+            sha256,
             release: release.name.clone(),
             version: release.version.to_string(),
             modules: release
@@ -357,9 +429,11 @@ impl Manager {
         })
     }
 
-    /// Installs (or updates, or repairs) every module in a verified ZIP, with anything it needs from the catalogue.
-    pub fn install_zip(&self, path: &Path) -> Result<Vec<String>> {
-        let release = load_zip(path)?;
+    /// Installs (or updates, or repairs) every module in the ZIP `inspect_zip` read, with anything it needs from the
+    /// catalogue. A file that changed since is refused.
+    pub fn install_zip(&self, reviewed: &ZipSummary) -> Result<Vec<String>> {
+        let (release, sha256) = load_zip(&reviewed.path)?;
+        ensure!(sha256 == reviewed.sha256, "The ZIP changed since it was checked. Choose it again.");
         let ids = release.components().map(|c| c.id.clone()).collect();
         self.install(ids, vec![release])
     }
@@ -376,7 +450,7 @@ impl Manager {
         }
         let facts = self.browse_facts(&offers)?;
         let plan = resolve_install(&offers, &facts, &InstallRequest { explicit: ids.clone(), ..Default::default() });
-        ensure!(plan.conflicts.is_empty(), "Incompatible selection: {:?}", plan.conflicts);
+        ensure!(plan.conflicts.is_empty(), "{}", explain(&plan.conflicts));
         let mut downloads = Vec::new();
         for package in &self.catalogue.releases {
             if releases.iter().any(|r| shares_component(&r.manifest, &package.manifest)) {
@@ -408,8 +482,9 @@ impl Manager {
         } else {
             resolve_install(&catalogue, &facts, &InstallRequest { explicit: ids, ..Default::default() })
         };
-        ensure!(resolution.conflicts.is_empty(), "Incompatible selection: {:?}", resolution.conflicts);
-        ensure!(resolution.plan.close_first.is_empty(), "Close {:?} first", resolution.plan.close_first);
+        ensure!(resolution.conflicts.is_empty(), "{}", explain(&resolution.conflicts));
+        let close: Vec<_> = resolution.plan.close_first.iter().cloned().collect();
+        ensure!(close.is_empty(), "Close {} first.", close.join(", "));
         Ok(engine.apply(&self.root, &resolution.plan.steps, &refs, &BTreeMap::new())?)
     }
 }

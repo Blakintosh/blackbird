@@ -6,15 +6,18 @@ fn dep(assets: i32, aliases: i32) -> StockDependency {
 
 #[test]
 fn bb_build_09_exit_codes_decide_fallback() {
-    assert_eq!(after_step(0, false), Next::Accept);
-    assert_eq!(after_step(1, true), Next::Accept);
-    assert_eq!(after_step(EXIT_UNSUPPORTED, false), Next::UseStockLinker);
-    assert_eq!(after_step(EXIT_INTERNAL, false), Next::UseStockLinker);
-    assert_eq!(after_step(EXIT_UNSUPPORTED, true), Next::FailStockCarry);
-    assert_eq!(after_step(EXIT_INTERNAL, true), Next::FailStockCarry);
-    assert_eq!(after_step(EXIT_STOCK_CARRY, false), Next::FailStockCarry);
-    assert_eq!(after_step(EXIT_OUTPUTS_HELD, false), Next::Accept);
-    assert_eq!(after_step(EXIT_OUTPUTS_HELD, true), Next::Accept);
+    assert_eq!(after_step(0, false, false), Next::Accept);
+    assert_eq!(after_step(1, true, false), Next::Accept);
+    assert_eq!(after_step(EXIT_UNSUPPORTED, false, false), Next::UseStockLinker);
+    assert_eq!(after_step(EXIT_INTERNAL, false, false), Next::UseStockLinker);
+    assert_eq!(after_step(EXIT_UNSUPPORTED, true, false), Next::FailStockCarry);
+    assert_eq!(after_step(EXIT_INTERNAL, true, false), Next::FailStockCarry);
+    // Modules are Dragon's too, but a normal failure is the link's own.
+    assert_eq!(after_step(EXIT_UNSUPPORTED, false, true), Next::FailModules);
+    assert_eq!(after_step(1, false, true), Next::Accept);
+    assert_eq!(after_step(EXIT_STOCK_CARRY, false, false), Next::FailStockCarry);
+    assert_eq!(after_step(EXIT_OUTPUTS_HELD, false, false), Next::Accept);
+    assert_eq!(after_step(EXIT_OUTPUTS_HELD, true, false), Next::Accept);
     assert_eq!(hex_exit(EXIT_UNSUPPORTED), "0x0BB10001");
     assert_eq!(hex_exit(-1), "0xFFFFFFFF");
 }

@@ -27,7 +27,7 @@ fn carry(_: &str, _: &str) -> Option<StockDependency> {
 }
 
 fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
-    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, compiler: Compiler::default(), stock_carry, link_stock_anyway: false }
+    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, compiler: Compiler::default(), stock_carry, stock_anyway: &[] }
 }
 
 fn build(language: &str) -> Purpose {
@@ -38,8 +38,8 @@ fn lines(plan: &BuildPlan) -> Vec<String> {
     plan.steps.iter().map(|s| s.command.to_command_line()).collect()
 }
 
-const DRAGON_ON: DragonSetup<'static> = DragonSetup { use_dragon: true, exe: Some(DRAGON) };
-const NO_DRAGON: DragonSetup<'static> = DragonSetup { use_dragon: false, exe: None };
+const DRAGON_ON: DragonSetup<'static> = DragonSetup { use_dragon: true, exe: Some(DRAGON), runtime_modules: true };
+const NO_DRAGON: DragonSetup<'static> = DragonSetup { use_dragon: false, exe: None, runtime_modules: true };
 
 #[test]
 fn bb_build_01_02_03_map_steps() {
@@ -123,14 +123,14 @@ fn bb_build_08_dragon_link_and_fallback() {
     assert_eq!(fallback.environment(), vec![("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string())]);
 
     // Dragon there but switched off: the stock header says so.
-    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON), runtime_modules: true };
     let plan = super::plan(&inputs(&project, build("german"), off, &none));
     assert_eq!(
         plan.steps[1].link().unwrap().header.as_deref(),
         Some("[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but the stock linker is chosen.")
     );
     // Switched on but missing: plain stock.
-    let missing = DragonSetup { use_dragon: true, exe: None };
+    let missing = DragonSetup { use_dragon: true, exe: None, runtime_modules: true };
     let plan = super::plan(&inputs(&project, build("german"), missing, &none));
     assert_eq!(plan.steps[1].link().unwrap().header.as_deref(), Some("[launcher] Linking with the stock linker (linker_modtools.exe)."));
 }
@@ -138,13 +138,12 @@ fn bb_build_08_dragon_link_and_fallback() {
 #[test]
 fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
     let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
-    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON), runtime_modules: true };
     let ask = inputs(&project, build("english"), off, &carry);
     let PlanDecision::AskStockAnyway(q) = decide(&ask) else { unreachable!("expected a question") };
-    assert_eq!(q.title, "Link without Dragon?");
-    assert_eq!(q.action, "Link with stock linker anyway");
+    assert_eq!(q.links.iter().map(|(link, _)| link.as_str()).collect::<Vec<_>>(), vec!["Link zm_castle_redux"]);
     assert_eq!(
-        q.message,
+        q.message(),
         "This map uses stock assets carried by Dragon. Install Dragon or switch it on; linking with the stock linker will leave those assets out."
     );
     let refused = plan(&ask);
@@ -154,9 +153,14 @@ fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
         Some("This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.")
     );
     assert!(link.header.is_none());
-    assert_eq!(STOCK_ANYWAY_DECLINED, "Build not started. This map needs Dragon for its stock assets.");
 
-    let anyway = PlanInputs { link_stock_anyway: true, ..inputs(&project, build("english"), off, &carry) };
+    // Agreeing covers the links that were listed, not one that needs Dragon since.
+    let other = ["Link zm_other".to_string()];
+    assert!(matches!(decide(&PlanInputs { stock_anyway: &other, ..ask }), PlanDecision::AskStockAnyway(_)));
+    let agreed = ["Link zm_castle_redux".to_string()];
+    let publish = inputs(&project, Purpose::PreparePublish, off, &carry);
+    assert!(matches!(decide(&PlanInputs { stock_anyway: &agreed, ..publish }), PlanDecision::Ready(_)));
+    let anyway = PlanInputs { stock_anyway: &agreed, ..inputs(&project, build("english"), off, &carry) };
     let PlanDecision::Ready(plan) = decide(&anyway) else { unreachable!("expected a plan") };
     let link = plan.steps[1].link().unwrap();
     assert_eq!(
@@ -204,7 +208,7 @@ fn bb_drag_04_prepare_for_publish_links_with_stock_unless_carry_and_dragon() {
         link.link().unwrap().header.as_deref(),
         Some("[launcher] Linking with the stock linker (linker_modtools.exe). Prepare for publish always links with it.")
     );
-    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON) };
+    let off = DragonSetup { use_dragon: false, exe: Some(DRAGON), runtime_modules: true };
     let plan = super::plan(&inputs(&project, Purpose::PreparePublish, off, &none));
     assert!(plan.steps[1].link().unwrap().header.as_deref().unwrap().ends_with("the stock linker is chosen."));
     // A carry project with Dragon on links with Dragon.
@@ -228,21 +232,45 @@ fn bb_build_14_copy_build_commands_text() {
 }
 
 #[test]
-fn module_arguments_and_environment_only_reach_the_right_steps() {
+fn modules_reach_dragon_as_a_request_and_nothing_else_links_them() {
+    use crate::build::modules::{LinkModule, ProjectModules};
     let project = map(true, CompileMode::Full, false, LightQuality::High, true);
-    let mut input = inputs(&project, build("english"), DRAGON_ON, &none);
-    let before = lines(&plan(&input));
-    input.modules.overlay_path = Some(r"C:\Cache Dir\overlay.json".into());
-    input.modules.features.insert("luadebug".into(), true);
-    input.modules.compile_env.push(("TEST_COMPILE".into(), "yes".into()));
-    let ready = plan(&input);
-    assert_eq!(lines(&ready)[2], format!(r#"{} -modules "C:\Cache Dir\overlay.json""#, before[2]));
-    assert!(ready.commands_text().contains(&lines(&ready)[2]));
-    assert!(ready.commands_text().contains("BO3_LUA_DEBUG="));
-    assert!(ready.commands_text().contains("TEST_COMPILE="));
-    assert_eq!(ready.steps[1].env, input.modules.compile_env);
+    let module = LinkModule {
+        id: "livewire".into(),
+        name: "Livewire".into(),
+        version: Some("1.2.0".into()),
+        options: [("hotReload".to_string(), true.into())].into(),
+        runtime: serde_json::json!({"api": 1}),
+    };
+    let modules = ProjectModules {
+        modules: vec![module],
+        need_dragon: vec!["Livewire".into()],
+        features: [("luadebug".to_string(), true)].into(),
+        compile_env: vec![("TEST_COMPILE".into(), "yes".into())],
+        request_path: r"C:\Cache Dir\map_zm_castle_redux.json".into(),
+        ..Default::default()
+    };
+    let bare = lines(&plan(&inputs(&project, build("english"), DRAGON_ON, &none)));
+    let with = |purpose, dragon| PlanInputs { modules: modules.clone(), ..inputs(&project, purpose, dragon, &none) };
+    let ready = plan(&with(build("english"), DRAGON_ON));
+    assert_eq!(lines(&ready)[2], format!(r#"{} -modules "C:\Cache Dir\map_zm_castle_redux.json""#, bare[2]));
+    assert_eq!(ready.steps[1].env, modules.compile_env);
     assert!(ready.steps[2].env.contains(&("BO3_LUA_DEBUG".into(), "1".into())));
-    assert!(!ready.steps[2].link().unwrap().fallback.as_ref().unwrap().command.args.contains(&"-modules".into()));
+    let request: serde_json::Value = serde_json::from_str(&ready.steps[2].input.as_ref().unwrap().contents).unwrap();
+    assert_eq!(
+        request,
+        serde_json::json!({"schema": "bo3mt.link-modules/1", "install": TOOLS, "modules": [
+            {"id": "livewire", "name": "Livewire", "version": "1.2.0", "options": {"hotReload": true}, "runtime": {"api": 1}}
+        ]})
+    );
+    // Prepare for publish links with Dragon too, and without Dragon there's no build at all.
+    let publish = plan(&with(Purpose::PreparePublish, DRAGON_ON));
+    assert_eq!(publish.steps[1].link().unwrap().linker, Linker::Dragon);
+    let PlanDecision::Refused(why) = decide(&with(build("english"), NO_DRAGON)) else { unreachable!("expected a refusal") };
+    assert!(why.starts_with("Livewire needs Dragon"));
+    // A build that doesn't link has nothing to refuse.
+    let compile = map(true, CompileMode::Full, false, LightQuality::High, false);
+    assert!(matches!(decide(&PlanInputs { project: &compile, ..with(build("english"), NO_DRAGON) }), PlanDecision::Ready(_)));
 }
 
 #[test]

@@ -283,6 +283,8 @@ pub enum Next {
     UseStockLinker,
     /// The build fails here: the stock linker would drop the carried assets.
     FailStockCarry,
+    /// The build fails here: the stock linker would leave the project's modules out.
+    FailModules,
 }
 
 pub fn means_use_stock(exit_code: i32) -> bool {
@@ -290,16 +292,26 @@ pub fn means_use_stock(exit_code: i32) -> bool {
 }
 
 /// The one fallback rule (BB-BUILD-09).
-pub fn after_step(exit_code: i32, depends_on_carry: bool) -> Next {
+pub fn after_step(exit_code: i32, depends_on_carry: bool, has_modules: bool) -> Next {
     if exit_code == EXIT_STOCK_CARRY {
         Next::FailStockCarry
     } else if !means_use_stock(exit_code) {
         Next::Accept
     } else if depends_on_carry {
         Next::FailStockCarry
+    } else if has_modules {
+        Next::FailModules
     } else {
         Next::UseStockLinker
     }
+}
+
+/// The line after Dragon couldn't link a project that has modules on.
+pub fn modules_failure_message(exit_code: i32, modules: &str) -> String {
+    format!(
+        "Dragon couldn't link this project (exit {}), and the stock linker can't add {modules}, so it wasn't used. Turn modules off to link without Dragon.",
+        hex_exit(exit_code)
+    )
 }
 
 /// Why a carry project can't be linked with the linker about to run, or None when it can.

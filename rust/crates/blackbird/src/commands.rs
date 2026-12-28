@@ -7,6 +7,7 @@ pub enum Command {
     NewMap,
     SetupDoctor,
     Components,
+    Modules,
     Packages,
     AssetEditor,
     Radiant,
@@ -93,8 +94,8 @@ macro_rules! spec {
 }
 
 impl Command {
-    pub const ALL: [Command; 62] = [
-        Command::NewMap, Command::SetupDoctor, Command::Components, Command::Packages, Command::AssetEditor, Command::Radiant,
+    pub const ALL: [Command; 63] = [
+        Command::NewMap, Command::SetupDoctor, Command::Components, Command::Modules, Command::Packages, Command::AssetEditor, Command::Radiant,
         Command::Apex,
         Command::Export2Rust, Command::GscodeLibrary, Command::AddTool, Command::OpenLogs,
         Command::OpenGameRoot, Command::OpenToolsRoot, Command::CheckUpdates, Command::CloseGame, Command::CopyLog,
@@ -117,6 +118,7 @@ impl Command {
             NewMap => spec!("new-map", "New map or mod…", "Create a map from a template, or a mod with the zones you pick", "new create map mod template zone add", 10, "Ctrl+N"),
             SetupDoctor => spec!("setup-doctor", "Setup Doctor…", "Check the game and Mod Tools folders", "setup doctor paths tools health fix diagnose", 20),
             Components => spec!("components", "Components…", "The Mod Tools apps installed for this game, and what they unlock", "components apex dragon stock library ultrasound radiant plugins mtplugins Dragon linker carry installed", 21),
+            Modules => spec!("modules", "Modules…", "Install, update and remove the modules Dragon can add to a map or mod", "modules runtime dll weapon tech livewire engine fixes render improvements hot reload install remove zip", 22),
             Packages => spec!("packages", "Packages…", "Install asset packages, and remove installed ones", "packages zip harvest install asset pack harvester remove uninstall", 22),
             AssetEditor => spec!("asset-editor", "Asset Editor", "Open AssetEditor_modtools.exe", "ape asset editor tools gdt gdtdb", 30, "Ctrl+Shift+A"),
             Radiant => spec!("radiant", "Radiant", "Open the Radiant level editor", "radiant level editor tools map edit", 31, "Ctrl+Shift+R"),

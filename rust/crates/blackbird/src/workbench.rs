@@ -56,6 +56,12 @@ pub struct Workbench {
     pub(crate) launch_env: Option<bb_services::build_inputs::LaunchEnv>,
     pub(crate) env_task: Option<Task<()>>,
     pub(crate) plan_task: Option<Task<()>>,
+    /// Set to stop a Prepare for publish before it changes anything.
+    pub(crate) plan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The Mod Tools, held from planning a build to its end, and for an upload.
+    pub(crate) build_lease: Option<bb_services::lease::Held>,
+    pub(crate) upload_lease: Option<bb_services::lease::Held>,
+    pub(crate) run_map_task: Option<Task<()>>,
     /// A build is being planned: nothing else may start, and the selection holds still.
     pub(crate) planning: bool,
     /// A Workshop upload is running (BB-COMP-10).
@@ -83,7 +89,7 @@ impl Workbench {
         let session = cx.new(|_| BuildSession::new(settings.clone(), log.clone()));
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
-        let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, &session, window, cx);
+        let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, window, cx);
         let mut subscriptions = vec![
             crate::appearance::follow_windows(window, cx),
             cx.observe_in(&projects, window, |this, projects, window, cx| this.install_changed(&projects, window, cx)),
@@ -135,6 +141,10 @@ impl Workbench {
             launch_env: None,
             env_task: None,
             plan_task: None,
+            plan_cancel: None,
+            build_lease: None,
+            upload_lease: None,
+            run_map_task: None,
             planning: false,
             uploading: false,
             renders: 0,
@@ -561,6 +571,7 @@ impl Workbench {
             compact,
             compiler,
             linker,
+            modules: crate::menus::modules(self, &cx.entity(), &key, kind, cx),
             name: p.name.clone(),
             link_scope: self.projects.read(cx).link_scope(p, cx),
         });
@@ -569,7 +580,7 @@ impl Workbench {
         let controls = self.launch_env.as_ref().map(|env| {
             let mut modules = env.modules.clone();
             if !self.settings.read(cx).snapshot.use_dragon { modules.capabilities.clear(); }
-            modules.controls(bb_services::build_inputs::module_context(kind, &ps), true)
+            modules.controls(bb_services::modules::context(kind, &ps), true)
         }).unwrap_or_default();
         crate::steps::column(cx.entity(), key, kind, target, steps, menus, faces, run_map, controls).into_any_element()
     }

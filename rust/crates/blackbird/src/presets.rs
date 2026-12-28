@@ -90,7 +90,8 @@ pub fn presets_of(ps: &ProjectSettings) -> Vec<CorePreset> {
 fn matching_candidates(ps: &ProjectSettings) -> Vec<CorePreset> {
     ps.build_presets.iter().filter(|p| {
         p.module_settings.iter().all(|(id, values)| values.iter().all(|(key, value)| {
-            ps.module_settings.get(id).and_then(|m| m.get(key)).is_none_or(|current| current == value)
+            // Never set is off.
+            ps.module_settings.get(id).and_then(|m| m.get(key)).map_or(*value == false, |current| current == value)
         }))
     }).map(to_core).collect()
 }
@@ -101,12 +102,13 @@ pub fn label(project: &Project, ps: &ProjectSettings) -> String {
 }
 
 impl Workbench {
-    fn edit_steps(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&[CorePreset], &ProjectSteps) -> ProjectSteps) {
+    fn edit_steps(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ProjectSettings, &ProjectSteps) -> ProjectSteps) {
         let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let key = project.key().to_string();
         self.settings.update(cx, |s, cx| {
             s.update_project(&key, cx, |ps| {
-                let next = f(&presets_of(ps), &steps_of(&project, ps));
+                let steps = steps_of(&project, ps);
+                let next = f(ps, &steps);
                 store(ps, &next);
             })
         });
@@ -126,21 +128,15 @@ impl Workbench {
 
     pub(crate) fn apply_build_preset(&mut self, name: &str, cx: &mut Context<Self>) {
         let name = name.to_string();
-        if let Some(project) = self.projects.read(cx).active() {
-            let key = project.key().to_string();
-            self.settings.update(cx, |s, cx| s.update_project(&key, cx, |ps| {
-                if let Some(preset) = ps.build_presets.iter().find(|p| p.name.eq_ignore_ascii_case(&name)) {
-                    for (id, values) in &preset.module_settings {
-                        ps.module_settings.entry(id.clone()).or_default().extend(values.clone());
-                    }
-                }
-            }));
-        }
-        self.edit_steps(cx, move |presets, steps| {
-            presets
-                .iter()
-                .find(|p| p.name.eq_ignore_ascii_case(&name))
-                .map_or_else(|| steps.clone(), |p| p.apply(steps))
+        self.edit_steps(cx, move |ps, steps| {
+            let Some(preset) = ps.build_presets.iter().find(|p| p.name.eq_ignore_ascii_case(&name)).cloned() else {
+                return steps.clone();
+            };
+            let next = to_core(&preset).apply(steps);
+            for (id, values) in preset.module_settings {
+                ps.module_settings.entry(id).or_default().extend(values);
+            }
+            next
         });
     }
 
@@ -153,10 +149,20 @@ impl Workbench {
         self.settings.update(cx, |s, cx| {
             s.update_project(&key, cx, |ps| {
                 let next = preset::save(&presets_of(ps), &saved, &steps_of(&project, ps));
+                // The project takes the defaults the preset records, so it matches what was just saved.
+                let values = catalogue.preset(&ps.module_settings);
+                for (id, values) in &values {
+                    ps.module_settings.entry(id.clone()).or_default().extend(values.clone());
+                }
                 ps.build_presets = next.iter().map(|p| {
                     if p.name.eq_ignore_ascii_case(&saved) {
+                        // Saving over one keeps what this Blackbird or this PC doesn't know about.
+                        let old = ps.build_presets.iter().find(|old| old.name.eq_ignore_ascii_case(&saved)).cloned();
+                        let (modules, extra) = old.map(|o| (o.module_settings, o.extra)).unwrap_or_default();
                         let mut new = from_core(p);
-                        new.module_settings = catalogue.preset(&ps.module_settings);
+                        new.module_settings = modules;
+                        new.module_settings.extend(values.clone());
+                        new.extra = extra;
                         new
                     } else {
                         ps.build_presets.iter().find(|old| old.name == p.name).cloned().unwrap_or_else(|| from_core(p))

@@ -1,0 +1,37 @@
+# Modules are switched on beside Link, reach Dragon as a request, and never link without it.
+
+click role:treeitem "zm_fake"
+expect role:status | value = Ready
+click role:checkbox "Link"
+expect role:button "Modules: None"
+
+click #modules
+click role:menuitem "Weapon Tech"
+expect role:button "Modules: Weapon Tech"
+click #modules
+click role:menuitem "Hot Reload"
+expect role:button "Modules: 2 on"
+
+# Only Dragon can link them: with the stock linker, Build stays off (the reason shows above it).
+click #linker
+click role:menuitem "Stock linker"
+expect #build | disabled
+click #linker
+click role:menuitem "Dragon"
+expect #build | not disabled
+
+key ctrl-b
+expect role:status | value ^= Building
+timeout 20000
+expect role:status | value ~ Build succeeded
+timeout 3000
+
+# The dialog lists what's installed, and closes.
+key ctrl-k
+type Modules
+key enter
+expect role:dialog "Modules"
+expect #module-weapon-tech
+expect #module-livewire
+key escape
+expect no role:dialog "Modules"

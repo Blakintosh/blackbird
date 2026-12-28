@@ -114,7 +114,7 @@ impl PublishModel {
             gallery: Vec::new(),
             gallery_selected: None,
             checks,
-            banner_expanded: true,
+            banner_expanded: false,
             flow: PublishFlow::new(),
             cancel: Cancel::new(),
             draft_status: String::new(),
@@ -142,8 +142,6 @@ impl PublishModel {
         this.opened_draft = this.form_item_from(cx);
         this.opened_file_id = this.opened_draft.published_file_id();
         this.refresh_checks(cx);
-        // Blockers and items to review keep the rows open; warnings alone start collapsed.
-        this.banner_expanded = form::banner(&this.checks).forced_expanded;
         this.title.update(cx, |t, cx| t.focus(window, cx));
         this
     }

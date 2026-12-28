@@ -104,7 +104,7 @@ impl Workbench {
         let load = cx.guarded_spawn(async move { load_picker(&install, &project, &maps, &current) });
         let (settings, bench) = (self.settings.clone(), cx.entity().downgrade());
         let handle = window.window_handle();
-        self.plan_task = Some(cx.spawn(async move |_, cx| {
+        self.run_map_task = Some(cx.spawn(async move |_, cx| {
             let picker = load.await;
             cx.update_window(handle, |_, window, cx| {
                 let source = cx.new(|_| RunMapPicker { picker, rows: Vec::new(), mod_key: key, settings, bench });

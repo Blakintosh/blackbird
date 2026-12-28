@@ -113,6 +113,8 @@ pub struct LinkStep {
     pub header: Option<String>,
     /// Runs instead when Dragon exits with one of its "use the stock linker" codes.
     pub fallback: Option<Box<Step>>,
+    /// The project's modules that only Dragon can link: with any, nothing falls back to the stock linker.
+    pub modules: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +126,13 @@ pub enum StepKind {
     Link(LinkStep),
 }
 
+/// A file a step reads that Blackbird writes just before it starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepInput {
+    pub path: String,
+    pub contents: String,
+}
+
 /// One build step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -131,9 +140,14 @@ pub struct Step {
     pub kind: StepKind,
     /// The step's own environment (Dragon's install variables); see [`Step::environment`].
     pub env: Vec<(String, String)>,
+    pub input: Option<StepInput>,
 }
 
 impl Step {
+    pub fn new(command: Command, kind: StepKind, env: Vec<(String, String)>) -> Self {
+        Step { command, kind, env, input: None }
+    }
+
     pub fn link(&self) -> Option<&LinkStep> {
         match &self.kind {
             StepKind::Link(link) => Some(link),
@@ -215,11 +229,8 @@ mod tests {
 
     #[test]
     fn bb_build_08_every_step_carries_managed_updates_last() {
-        let step = Step {
-            command: Command::bare("d.exe", vec!["-x".into()]),
-            kind: StepKind::Compile(Compiler::default()),
-            env: vec![("TA_GAME_PATH".into(), "C:\\g\\".into())],
-        };
+        let env = vec![("TA_GAME_PATH".into(), "C:\\g\\".into())];
+        let step = Step::new(Command::bare("d.exe", vec!["-x".into()]), StepKind::Compile(Compiler::default()), env);
         assert_eq!(
             step.environment(),
             vec![("TA_GAME_PATH".into(), "C:\\g\\".into()), ("BO3MT_UPDATES_MANAGED_BY".into(), "blackbird".into())]

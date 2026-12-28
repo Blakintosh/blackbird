@@ -3,16 +3,19 @@
 //! disk, so it runs in a background task, and what launching depends on is cached in [`LaunchEnv`].
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::guard::GuardedSpawn as _;
 use bb_core::build::batch;
 use bb_core::build::mode::{self, BuildContext, F5};
 use bb_core::build::BuildMode;
-use bb_core::build::plan::StockAnywayQuestion;
+use bb_core::build::plan::{STOCK_ANYWAY_ACTION, STOCK_ANYWAY_DECLINED, STOCK_ANYWAY_TITLE, StockAnywayQuestion};
 use bb_core::build::run::BuildKind;
 use bb_core::launch::{self, RunContext, RunTarget, Selected};
 use bb_core::runmap::RunMapState;
-use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv};
+use bb_services::lease::Work;
+use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv, Selection};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
@@ -23,7 +26,6 @@ use crate::workbench::Workbench;
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
 const PLANNING: &str = "Getting the build ready…";
-const UPLOADING: &str = "Wait for the Workshop upload to finish.";
 
 /// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
 #[derive(Clone)]
@@ -34,6 +36,8 @@ struct Request {
     ignore_errors: bool,
     /// Prepare for publish rather than a build.
     publish: bool,
+    /// The links the user agreed to run without Dragon.
+    stock_anyway: Vec<String>,
 }
 
 /// What planning hands back to the UI thread.
@@ -41,12 +45,20 @@ enum Planned {
     Decision(BatchDecision),
     /// Prepare for publish, after its XPaks went to the Recycle Bin.
     Publish { plans: Vec<bb_core::build::run::ProjectPlan>, moved_xpaks: usize },
-    /// Nothing ran; the status line says why.
-    Refused(String),
+    /// Cancelled before anything changed.
+    Cancelled,
 }
 
 fn step_summary(project: &Project, ps: &bb_settings::ProjectSettings, env: &LaunchEnv) -> String {
     batch::step_summary(&build_inputs::project_steps(project, ps), &build_inputs::effective_language(env, ps))
+}
+
+/// Whose launch config and run options a target uses: the map's, or the mod's for its run map.
+fn target_owner(target: &RunTarget) -> String {
+    match target {
+        RunTarget::Map { map } | RunTarget::MapWithMod { map, .. } => format!("map:{map}"),
+        RunTarget::ModOnRunMap { mod_name, .. } => format!("mod:{mod_name}"),
+    }
 }
 
 impl Workbench {
@@ -123,12 +135,12 @@ impl Workbench {
     }
 
     /// What else is under way that a build can't share the project's files with.
-    fn busy_reason(&self) -> Option<String> {
-        match (self.planning, self.uploading) {
-            (true, _) => Some(PLANNING.into()),
-            (_, true) => Some(UPLOADING.into()),
-            _ => None,
+    fn busy_reason(&self, cx: &App) -> Option<String> {
+        if self.planning {
+            return Some(PLANNING.into());
         }
+        let work = if self.uploading { Some(Work::Upload) } else { self.updates.read(cx).lease.current() };
+        work.map(|w| w.wait().to_string())
     }
 
     /// What F5 does now: the status bar and the Edit menu show the same answer.
@@ -150,7 +162,7 @@ impl Workbench {
         let mut context = BuildContext {
             has_project: !projects.selected.is_empty(),
             build_running: session.is_running(),
-            busy: self.busy_reason(),
+            busy: self.busy_reason(cx),
             ..BuildContext::default()
         };
         if self.install(cx).is_none() {
@@ -160,6 +172,11 @@ impl Workbench {
         let selected = projects.selected_projects();
         let steps_of = |p: &Project| build_inputs::project_steps(p, &settings.project_or_default(&p.key().to_string()));
         context.has_steps = selected.iter().any(|p| steps_of(p).has_steps());
+        context.modules_blocked = selected.iter().filter(|p| steps_of(p).link_checked()).find_map(|p| {
+            let ps = settings.project_or_default(&p.key().to_string());
+            let why = self.launch_env.as_ref()?.modules_blocked(p.kind, &ps, settings.use_dragon)?;
+            Some(if selected.len() > 1 { format!("{}: {why}", p.name) } else { why })
+        });
         if let [project] = selected.as_slice() {
             let ps = settings.project_or_default(&project.key().to_string());
             context.is_map = project.kind == ProjectKind::Map;
@@ -169,7 +186,10 @@ impl Workbench {
             context.run_map_missing = self.run_map(project).filter(RunMapState::is_missing).map(|r| r.missing_reason());
         } else {
             // A batch runs the chosen run target (BB-BATCH-03).
-            context.can_launch = self.current_run_target(cx).is_some() && (self.can_launch(false) || self.can_launch(true));
+            if let Some(target) = self.current_run_target(cx) {
+                (context.launch_online, context.run_map_missing) = self.target_launch(&target, cx);
+                context.can_launch = self.can_launch(context.launch_online);
+            }
         }
         context
     }
@@ -292,15 +312,21 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The launch command for a multi-selection's target: the launch config and run options are the target map's
-    /// (or the mod's, for its run map).
+    /// The launch command for a multi-selection's target.
     fn target_command(&self, install: &Install, target: &RunTarget, cx: &App) -> Command {
-        let owner = match target {
-            RunTarget::Map { map } | RunTarget::MapWithMod { map, .. } => format!("map:{map}"),
-            RunTarget::ModOnRunMap { mod_name, .. } => format!("mod:{mod_name}"),
-        };
-        let ps = self.settings.read(cx).snapshot.project_or_default(&owner);
+        let ps = self.settings.read(cx).snapshot.project_or_default(&target_owner(target));
         build_inputs::launch_command(install, &self.env(), &ps, target)
+    }
+
+    /// How a multi-selection's target starts: whether through Steam, and why its run map can't.
+    fn target_launch(&self, target: &RunTarget, cx: &App) -> (bool, Option<String>) {
+        let owner = target_owner(target);
+        let online = self.settings.read(cx).snapshot.project_or_default(&owner).launch_online;
+        let map = match target {
+            RunTarget::ModOnRunMap { .. } => self.launch_env.as_ref().and_then(|e| e.run_maps.get(&owner)),
+            _ => None,
+        };
+        (online, map.filter(|m| m.is_missing()).map(RunMapState::missing_reason))
     }
 
     /// The Run button's tooltip and whether it can run.
@@ -310,7 +336,11 @@ impl Workbench {
             return match self.current_run_target(cx) {
                 _ if session.game.is_running() => (false, "Black Ops III is already running. Close it from the status bar.".to_string()),
                 _ if session.is_running() || self.planning => (false, "Wait for the build to finish.".to_string()),
-                Some(t) => (true, format!("Run {}", t.label())),
+                Some(t) => match self.target_launch(&t, cx) {
+                    (_, Some(missing)) => (false, missing),
+                    (online, None) if !self.can_launch(online) => (false, launch::missing_exe(online).to_string()),
+                    _ => (true, format!("Run {}", t.label())),
+                },
                 None => (false, "Select one project to run it.".to_string()),
             };
         }
@@ -332,7 +362,8 @@ impl Workbench {
             run_after: mode.runs_after(),
             ignore_errors: mode.ignores_errors(),
             publish: false,
-        }, false, window, cx);
+            stock_anyway: Vec::new(),
+        }, window, cx);
     }
 
     /// Prepare for publish (Publish's "Prepare now"): clean generated XPaks to the Recycle Bin, then link all
@@ -342,7 +373,7 @@ impl Workbench {
             self.set_status(mode::ALREADY_RUNNING, cx);
             return;
         }
-        if let Some(busy) = self.busy_reason() {
+        if let Some(busy) = self.busy_reason(cx) {
             self.set_status(&busy, cx);
             return;
         }
@@ -350,8 +381,8 @@ impl Workbench {
             self.set_status("Choose a project first.", cx);
             return;
         };
-        let request = Request { install, selected: vec![project], run_after: false, ignore_errors: false, publish: true };
-        self.plan_and_start(request, false, window, cx);
+        let request = Request { install, selected: vec![project], run_after: false, ignore_errors: false, publish: true, stock_anyway: Vec::new() };
+        self.plan_and_start(request, window, cx);
     }
 
     /// Use the build planner for previews too, including the overlay path and batch ordering.
@@ -366,13 +397,22 @@ impl Workbench {
         let launch = (run_after && selected.len() > 1).then(|| self.current_run_target(cx)).flatten()
             .map(|t| self.target_command(&install, &t, cx));
         let preview = cx.guarded_spawn(async move {
-            build_inputs::plan_selection(&install, &env, &settings, &selected, &tree, run_after, launch, false)
+            let what = Selection { selected: &selected, tree_order: &tree, run_after, batch_launch: launch, stock_anyway: &[] };
+            let decision = build_inputs::plan_selection(&install, &env, &settings, what);
+            // The commands name the module requests, so they have to be there to be run by hand.
+            if let BatchDecision::Ready { plans, .. } = &decision {
+                for input in plans.iter().flat_map(|p| &p.steps).filter_map(|s| s.input.as_ref()) {
+                    crate::build_session::write_input(input).map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
+                }
+            }
+            Ok(decision)
         });
         cx.spawn(async move |this, cx| {
             let decision = preview.await;
             this.update(cx, |b, cx| match decision {
-                BatchDecision::Ask(question) => b.set_status(&question.message, cx),
-                BatchDecision::Ready { plans, launch } => {
+                Err(why) | Ok(BatchDecision::Refused(why)) => b.set_status(&why, cx),
+                Ok(BatchDecision::Ask(question)) => b.set_status(&question.message(), cx),
+                Ok(BatchDecision::Ready { plans, launch }) => {
                     let steps = plans.into_iter().flat_map(|p| p.steps).collect();
                     let plan = bb_core::build::BuildPlan { steps, run: launch };
                     if plan.is_empty() {
@@ -387,7 +427,11 @@ impl Workbench {
     }
 
     /// Plans in the background, then starts the build or asks about linking without Dragon.
-    fn plan_and_start(&mut self, request: Request, link_stock_anyway: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn plan_and_start(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
+        match self.updates.read(cx).lease.take(Work::Build) {
+            Ok(held) => self.build_lease = Some(held),
+            Err(work) => return self.set_status(work.wait(), cx),
+        }
         let settings = self.settings.read(cx).snapshot.clone();
         let tree: Vec<String> = self.projects.read(cx).projects.iter().map(|p| p.key().to_string()).collect();
         let env = self.env();
@@ -409,49 +453,56 @@ impl Workbench {
                 (key, summary)
             })
             .collect();
+        let cancelled = Arc::new(AtomicBool::new(false));
         let planning = {
-            let request = request.clone();
+            let (request, cancelled) = (request.clone(), cancelled.clone());
             cx.guarded_spawn(async move {
                 if !request.publish {
-                    return Planned::Decision(build_inputs::plan_selection(
-                        &request.install,
-                        &env,
-                        &settings,
-                        &request.selected,
-                        &tree,
-                        request.run_after,
+                    let what = Selection {
+                        selected: &request.selected,
+                        tree_order: &tree,
+                        run_after: request.run_after,
                         batch_launch,
-                        link_stock_anyway,
-                    ));
+                        stock_anyway: &request.stock_anyway,
+                    };
+                    return Planned::Decision(build_inputs::plan_selection(&request.install, &env, &settings, what));
                 }
-                let Some(project) = request.selected.first() else { return Planned::Refused(String::new()) };
-                match build_inputs::plan_publish(&request.install, &settings, project, link_stock_anyway) {
-                    Err(why) => Planned::Refused(why),
-                    Ok(BatchDecision::Ready { plans, .. }) => {
+                let refused = |why: String| Planned::Decision(BatchDecision::Refused(why));
+                let Some(project) = request.selected.first() else { return Planned::Cancelled };
+                match build_inputs::plan_publish(&request.install, &settings, project, &request.stock_anyway) {
+                    // The last moment a cancel leaves the project as it was.
+                    BatchDecision::Ready { .. } if cancelled.load(Ordering::Acquire) => Planned::Cancelled,
+                    BatchDecision::Ready { plans, .. } => {
                         match bb_fsops::clean_xpaks(&project.path, &bb_fsops::ShellRecycleBin) {
                             Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
-                            Ok(None) => {
-                                Planned::Refused("The XPaks weren't cleaned, so nothing was built.".to_string())
-                            }
-                            Err(e) => Planned::Refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
+                            Ok(None) => refused("The XPaks weren't cleaned, so nothing was built.".to_string()),
+                            Err(e) => refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
                         }
                     }
-                    Ok(ask) => Planned::Decision(ask),
+                    other => Planned::Decision(other),
                 }
             })
         };
+        self.plan_cancel = Some(cancelled);
         self.set_planning(true, cx);
         let window_handle = window.window_handle();
         self.plan_task = Some(cx.spawn(async move |this, cx| {
             let decision = planning.await;
-            this.update(cx, |this, cx| this.set_planning(false, cx)).ok();
             cx.update_window(window_handle, |_, window, cx| {
-                this.update(cx, |this, cx| match decision {
-                    Planned::Decision(BatchDecision::Ready { plans, launch }) => this.start_planned(request, plans, launch, None, summaries, cx),
-                    Planned::Decision(BatchDecision::Ask(question)) => this.ask_stock_anyway(question, request, window, cx),
-                    Planned::Publish { plans, moved_xpaks } => this.start_planned(request, plans, None, Some(moved_xpaks), summaries, cx),
-                    Planned::Refused(why) if !why.is_empty() => this.set_status(&why, cx),
-                    Planned::Refused(_) => {}
+                this.update(cx, |this, cx| {
+                    this.set_planning(false, cx);
+                    match decision {
+                        Planned::Decision(BatchDecision::Ready { plans, launch }) => {
+                            return this.start_planned(request, plans, launch, None, summaries, cx);
+                        }
+                        Planned::Publish { plans, moved_xpaks } => {
+                            return this.start_planned(request, plans, None, Some(moved_xpaks), summaries, cx);
+                        }
+                        Planned::Decision(BatchDecision::Ask(question)) => this.ask_stock_anyway(question, request, window, cx),
+                        Planned::Decision(BatchDecision::Refused(why)) => this.set_status(&why, cx),
+                        Planned::Cancelled => {}
+                    }
+                    this.build_lease = None;
                 })
                 .ok();
             })
@@ -474,6 +525,10 @@ impl Workbench {
     pub(crate) fn cancel_build(&mut self, cx: &mut Context<Self>) {
         if self.planning {
             self.plan_task = None;
+            if let Some(cancelled) = self.plan_cancel.take() {
+                cancelled.store(true, Ordering::Release);
+            }
+            self.build_lease = None;
             self.set_planning(false, cx);
             self.set_status("Build cancelled.", cx);
         } else {
@@ -505,23 +560,24 @@ impl Workbench {
         self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, summaries, cx));
     }
 
-    fn ask_stock_anyway(&mut self, question: StockAnywayQuestion, request: Request, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_stock_anyway(&mut self, question: StockAnywayQuestion, mut request: Request, window: &mut Window, cx: &mut Context<Self>) {
         // Declining is Cancel or Esc: the status says so until a build starts (accepting clears it).
-        self.set_status(bb_core::build::plan::STOCK_ANYWAY_DECLINED, cx);
+        self.set_status(STOCK_ANYWAY_DECLINED, cx);
         let this = cx.entity().downgrade();
-        let (title, message, action) = (question.title, question.message, question.action);
+        let message = question.message();
+        request.stock_anyway = question.links.into_iter().map(|(link, _)| link).collect();
         window.defer(cx, move |window, cx| {
             titanium::dialog::open(window, cx, move |_, _| {
                 let this = this.clone();
                 let request = request.clone();
                 titanium::dialog::DialogSpec::new(
-                    title,
+                    STOCK_ANYWAY_TITLE,
                     text(Text::Body, message.clone()),
-                    titanium::dialog::Verb::new(action),
+                    titanium::dialog::Verb::new(STOCK_ANYWAY_ACTION),
                     move |window, cx| {
                         titanium::dialog::close(window, cx);
                         let request = request.clone();
-                        this.update(cx, |b, cx| b.plan_and_start(request, true, window, cx)).ok();
+                        this.update(cx, |b, cx| b.plan_and_start(request, window, cx)).ok();
                     },
                 )
             });
@@ -601,6 +657,9 @@ impl Workbench {
                 p.queued = queued;
                 cx.notify();
             });
+        }
+        if !running && !self.planning {
+            self.build_lease = None;
         }
         cx.notify();
     }

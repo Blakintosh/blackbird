@@ -3,6 +3,7 @@
 //!
 //! - `dragon.exe -capabilities` prints JSON; bare, it prints usage listing `-progress`; with `-progress <pipe>`
 //!   it writes progress events to the pipe while it "links".
+//!   With `-modules <file>` it names each module in the request, and fails when the request can't be read.
 //! - `hexagon.exe` (Crucible) does the same for `--hx-capabilities` and `--hx-progress <pipe>`.
 //! - Every tool prints its arguments and a few lines over about two seconds, then exits 0.
 //! - `FAKE_TOOL_ERRORS=1` adds a `^1ERROR:` line; `FAKE_TOOL_EXIT=<n>` changes the exit code.
@@ -21,7 +22,7 @@ fn main() {
     }
     if exe == "dragon.exe" {
         if args.first().is_some_and(|a| a == "-capabilities") {
-            println!(r#"{{"version":"0.9.0-fake","capabilities":["stock-carry","stock-sound"],"commit":"0123456789abcdef","build_date":"16 Oct 2026 12:00","carry_contract":1}}"#);
+            println!(r#"{{"version":"0.9.0-fake","capabilities":["stock-carry","stock-sound","runtime-modules","hotpatch"],"commit":"0123456789abcdef","build_date":"16 Oct 2026 12:00","carry_contract":1}}"#);
             return;
         }
         if args.is_empty() {
@@ -34,6 +35,17 @@ fn main() {
         return;
     }
     println!("{exe} {}", args.join(" "));
+    if let Some(file) = args.iter().position(|a| a == "-modules").and_then(|i| args.get(i + 1)) {
+        let request = std::fs::read_to_string(file).unwrap_or_default();
+        if !request.contains("bo3mt.link-modules/1") {
+            println!("^1ERROR: [Modules] {file} isn't a module request");
+            std::process::exit(1);
+        }
+        // Only the modules themselves have a `name`; `deployName` and `filename` don't match.
+        for name in request.split("\"name\": \"").skip(1).filter_map(|rest| rest.split('"').next()) {
+            println!("[Modules] {name}");
+        }
+    }
     let pipe = args.iter().position(|a| a == "-progress" || a == "--hx-progress").and_then(|i| args.get(i + 1)).and_then(|p| std::fs::OpenOptions::new().write(true).open(p).ok());
     let mut pipe = pipe;
     if let Some(p) = pipe.as_mut() {

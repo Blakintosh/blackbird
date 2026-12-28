@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use bb_core::build::command::{Command, ProgressFlag};
+use bb_core::build::command::{Command, ProgressFlag, StepInput};
 use bb_core::build::progress::{self, BatchPosition, LinkerEvent};
 use bb_core::build::run::{BuildEffect, BuildEvent, BuildKind, BuildState, ProjectPlan, ProjectResult, RunId, StepKey};
 use bb_core::build::{BuildStatus, reduce};
@@ -59,6 +59,9 @@ pub struct BuildSession {
     /// Whether the view has been cleared for this run yet.
     view_claimed: bool,
     step: Option<StepRun>,
+    /// The step whose process is being created, and whether Cancel came first.
+    starting: Option<StepKey>,
+    kill_on_start: bool,
     tasks: Vec<Task<()>>,
     ticker: Option<Task<()>>,
     pub game: GameRun,
@@ -82,6 +85,8 @@ impl BuildSession {
             requested_steps: HashMap::new(),
             view_claimed: false,
             step: None,
+            starting: None,
+            kill_on_start: false,
             tasks: Vec::new(),
             ticker: None,
             game: GameRun::default(),
@@ -167,6 +172,7 @@ impl BuildSession {
         }
         if !self.state.is_running() {
             self.step = None;
+            self.starting = None;
             self.ticker = None;
             self.tasks.clear();
         }
@@ -216,14 +222,22 @@ impl BuildSession {
                     writes::queue(move || if clean { gate.record_clean() } else { gate.forget() });
                 }
             }
-            BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => {
-                self.spawn(key, exe, args, working_dir, env, progress, cx);
+            BuildEffect::Spawn { key, exe, args, working_dir, env, input, progress } => {
+                let spec = Spec {
+                    program: exe.into(),
+                    args,
+                    cwd: (!working_dir.is_empty()).then(|| working_dir.into()),
+                    env: env.into_iter().collect(),
+                };
+                self.spawn(key, spec, input, progress, cx);
             }
             BuildEffect::KillRun { run } => match &self.step {
                 Some(step) if step.key.run == run => {
                     let process = step.process.clone();
                     cx.guarded_spawn(async move { process.kill() }).detach();
                 }
+                // Killed as soon as it's there, and its exit ends the run.
+                _ if self.starting.is_some_and(|key| key.run == run) => self.kill_on_start = true,
                 _ => {
                     let at_ms = self.now_ms();
                     self.later(BuildEvent::ProcessesGone { run, at_ms }, cx);
@@ -250,45 +264,62 @@ impl BuildSession {
         self.log.update(cx, |log, cx| log.append(text, cx));
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Creates the step's process off the UI thread, after writing the file it reads.
     fn spawn(
         &mut self,
         key: StepKey,
-        exe: String,
-        mut args: Vec<String>,
-        working_dir: String,
-        env: Vec<(String, String)>,
+        mut spec: Spec,
+        input: Option<StepInput>,
         progress: Option<ProgressFlag>,
         cx: &mut Context<Self>,
     ) {
-        let (progress_tx, progress_rx) = smol::channel::unbounded::<LinkerEvent>();
-        let listener = if let Some(flag) = progress {
-            match Listener::start(move |event| progress_tx.send_blocking(event).is_ok()) {
-                Ok(listener) => {
-                    flag.add_to(&mut args, listener.target());
-                    Some(listener)
+        self.starting = Some(key);
+        self.kill_on_start = false;
+        let start = cx.guarded_spawn(async move {
+            if let Some(input) = input {
+                write_input(&input).map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
+            }
+            let (progress_tx, progress_rx) = smol::channel::unbounded::<LinkerEvent>();
+            // Without the pipe the step still runs, just without a percentage.
+            let listener = progress.and_then(|flag| {
+                let listener = Listener::start(move |event| progress_tx.send_blocking(event).is_ok()).ok()?;
+                flag.add_to(&mut spec.args, listener.target());
+                Some(listener)
+            });
+            let (tx, rx) = smol::channel::unbounded::<Output>();
+            let process = Arc::new(process::spawn(&spec, tx)?);
+            Ok::<_, String>((process, listener, rx, progress_rx))
+        });
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let started = start.await;
+            this.update(cx, |this, cx| match started {
+                Ok((process, listener, rx, progress_rx)) => {
+                    this.starting = None;
+                    if this.kill_on_start {
+                        let process = process.clone();
+                        cx.guarded_spawn(async move { process.kill() }).detach();
+                    }
+                    let pump = Self::pump(key, rx, progress_rx, cx);
+                    this.step = Some(StepRun { key, process, _listener: listener, _pump: pump });
                 }
-                Err(_) => None,
-            }
-        } else {
-            None
-        };
-        let spec = Spec {
-            program: exe.into(),
-            args,
-            cwd: (!working_dir.is_empty()).then(|| working_dir.into()),
-            env: env.into_iter().collect(),
-        };
-        let (tx, rx) = smol::channel::unbounded::<Output>();
-        let process = match process::spawn(&spec, tx) {
-            Ok(p) => Arc::new(p),
-            Err(message) => {
-                let at_ms = self.now_ms();
-                self.later(BuildEvent::StepFailedToStart { key, message, at_ms }, cx);
-                return;
-            }
-        };
-        let pump = cx.spawn(async move |this, cx| {
+                Err(message) => {
+                    this.starting = None;
+                    let at_ms = this.now_ms();
+                    this.dispatch(BuildEvent::StepFailedToStart { key, message, at_ms }, cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// Feeds a running step's output, progress and exit to the reducer.
+    fn pump(
+        key: StepKey,
+        rx: smol::channel::Receiver<Output>,
+        progress_rx: smol::channel::Receiver<LinkerEvent>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             let mut carry = String::new();
             loop {
                 // Progress first: it's cheap, and a late event for a finished step is ignored by the reducer.
@@ -334,8 +365,7 @@ impl BuildSession {
                     Some(Err(_)) => return,
                 }
             }
-        });
-        self.step = Some(StepRun { key, process, _listener: listener, _pump: pump });
+        })
     }
 
     fn persist(&mut self, project: &str, result: &ProjectResult, cx: &mut Context<Self>) {
@@ -375,6 +405,14 @@ impl BuildSession {
         let key = project.to_string();
         writes::queue(move || bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok());
     }
+}
+
+pub(crate) fn write_input(input: &StepInput) -> std::io::Result<()> {
+    let path = std::path::Path::new(&input.path);
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    bb_fsops::atomic::write(path, &input.contents)
 }
 
 /// Takes the complete lines from `carry` (dropping `\r`), leaving a partial last line.

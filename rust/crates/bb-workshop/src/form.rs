@@ -48,8 +48,6 @@ pub struct Banner {
     pub level: BannerLevel,
     /// "Can't publish · 2 issues to fix · 1 warning".
     pub summary: String,
-    /// Blockers, items to review or a missing Prepare for publish keep the rows open; warnings alone collapse.
-    pub forced_expanded: bool,
     pub blockers: usize,
 }
 
@@ -77,21 +75,25 @@ pub fn banner(checks: &[Check]) -> Banner {
     if info > 0 {
         parts.push(format!("{} item{} to review", n0(info), plural(info)));
     }
-    let prep_warning = checks.iter().any(|c| c.section == Some(Section::PublishPrep) && c.severity == Severity::Warning);
-    Banner { level, summary: parts.join(" \u{00B7} "), forced_expanded: blockers > 0 || info > 0 || prep_warning, blockers }
+    Banner { level, summary: parts.join(" \u{00B7} "), blockers }
 }
 
-/// The worst row marking a form section, for the flag beside its label.
+/// Whether the row shows without opening the banner's details: it blocks, needs a look, or is a missing Prepare for
+/// publish. A field's problem shows by its field instead.
 #[must_use]
-pub fn section_flag(checks: &[Check], section: Section) -> Option<Severity> {
-    let flags = checks.iter().filter(|c| c.section == Some(section)).map(|c| c.severity);
-    if flags.clone().any(|s| s == Severity::Blocker) {
-        Some(Severity::Blocker)
-    } else if flags.clone().any(|s| s == Severity::Warning) {
-        Some(Severity::Warning)
-    } else {
-        None
+pub fn stands_out(check: &Check) -> bool {
+    match (check.section, check.severity) {
+        (Some(section), _) if section.is_field() => false,
+        (_, Severity::Blocker | Severity::Info) => true,
+        (Some(Section::PublishPrep), Severity::Warning) => true,
+        _ => false,
     }
+}
+
+/// The problem shown by a form field, if it has one.
+#[must_use]
+pub fn section_problem(checks: &[Check], section: Section) -> Option<&Check> {
+    checks.iter().filter(|c| c.section == Some(section) && c.severity >= Severity::Warning).max_by_key(|c| c.severity)
 }
 
 /// The UTF-8 byte counter under the description and changelog: "1,234 of 8,000 bytes".
@@ -206,18 +208,19 @@ mod tests {
     }
 
     #[test]
-    fn bb_ws_07_banner_summary_and_collapse() {
+    fn the_banner_counts_everything_and_shows_what_needs_you() {
         let b = banner(&[check(Severity::Blocker, None), check(Severity::Blocker, None), check(Severity::Warning, None)]);
         assert_eq!(b.summary, "Can't publish \u{00B7} 2 issues to fix \u{00B7} 1 warning");
         assert_eq!(b.level, BannerLevel::Blocker);
-        assert!(b.forced_expanded);
         let b = banner(&[check(Severity::Warning, Some(Section::Thumbnail))]);
         assert_eq!(b.summary, "Ready to publish \u{00B7} 1 warning");
-        assert!(!b.forced_expanded);
-        assert!(banner(&[check(Severity::Warning, Some(Section::PublishPrep))]).forced_expanded);
+        assert!(!stands_out(&check(Severity::Blocker, Some(Section::Title))), "shown by the field");
+        assert!(stands_out(&check(Severity::Warning, Some(Section::PublishPrep))));
+        assert!(!stands_out(&check(Severity::Warning, None)));
         assert_eq!(banner(&[check(Severity::Info, None)]).level, BannerLevel::Info);
         assert_eq!(banner(&[]).summary, "Ready to publish");
-        assert_eq!(section_flag(&[check(Severity::Warning, Some(Section::Title))], Section::Title), Some(Severity::Warning));
+        let title = [check(Severity::Warning, Some(Section::Title)), check(Severity::Blocker, Some(Section::Title))];
+        assert_eq!(section_problem(&title, Section::Title).map(|c| c.severity), Some(Severity::Blocker));
     }
 
     #[test]

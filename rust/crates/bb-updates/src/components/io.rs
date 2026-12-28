@@ -19,23 +19,16 @@ use crate::text::{compare_versions, join_and, normalize_bundle_path};
 /// Why nothing may touch the tools right now, as a phrase ("a build is running"), or None (BB-COMP-10).
 pub trait BusyProbe: Send + Sync {
     fn busy_reason(&self) -> Option<String>;
+
+    /// Keeps the Mod Tools for one install until the answer is dropped, or says what has them.
+    fn reserve(&self) -> Result<Box<dyn std::any::Any + Send>, String> {
+        self.busy_reason().map_or_else(|| Ok(Box::new(()) as _), Err)
+    }
 }
 
 impl<F: Fn() -> Option<String> + Send + Sync> BusyProbe for F {
     fn busy_reason(&self) -> Option<String> {
         self()
-    }
-}
-
-/// Blackbird's busy phrase (`MainWindowViewModel.ToolsBusyReason`): a build, a cancel or Prepare for publish, then
-/// a Workshop upload.
-pub fn tools_busy_reason(building: bool, cancelling: bool, preparing_publish: bool, uploading: bool) -> Option<&'static str> {
-    if building || cancelling || preparing_publish {
-        Some("a build is running")
-    } else if uploading {
-        Some("a Workshop upload is running")
-    } else {
-        None
     }
 }
 
@@ -177,7 +170,11 @@ impl ComponentIo {
                 send(ComponentEvent::BlockerProbed { purpose, blocker: self.blocker(&ids) });
             }
             ComponentEffect::Install(item) => {
-                let error = self.install(&item);
+                // The files are swapped only while nothing else uses the tools: a build may have started since the check.
+                let error = match self.busy.reserve() {
+                    Ok(_held) => self.install(&item),
+                    Err(busy) => Some(format!("{}. Try again when that finishes.", crate::text::capitalize(&busy))),
+                };
                 send(ComponentEvent::Installed { id: item.id().to_string(), error });
             }
             ComponentEffect::Log(message) => self.log(&message),

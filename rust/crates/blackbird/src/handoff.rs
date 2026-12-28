@@ -1,6 +1,6 @@
 //! `--install-module <zip>`: BO3 Mod Tools Setup's "Continue with Blackbird" hands a module release over. Setup saves
 //! the release to `%LOCALAPPDATA%\BO3ModTools\handoff\<release>-<version>.zip` and starts
-//! `<BO3>\bin\modlauncher.exe --install-module <zip>`. Blackbird opens Tools > Components with that ZIP inspected and
+//! `<BO3>\bin\modlauncher.exe --install-module <zip>`. Blackbird opens Tools > Modules with that ZIP inspected and
 //! waits for the user's Install: nothing installs without it.
 //!
 //! Boot leaves the path in Blackbird's data folder (`bb_services::handoff`), so it reaches the window the same way

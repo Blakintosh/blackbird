@@ -106,6 +106,7 @@ impl Workbench {
                         last_publish_prep: last_prep,
                         ship_language: ship,
                         xpak_count,
+                        development_files: bb_services::modules::deployed(&project.path).dev_only,
                     });
                     let zone = project.path.join("zone");
                     let current = files::read_workshop_json(&zone);

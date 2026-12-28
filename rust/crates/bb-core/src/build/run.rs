@@ -5,10 +5,11 @@
 //! The entity runs each [`BuildEffect`] in order and reports back with a [`BuildEvent`]. Events for a step that
 //! isn't the current one ([`StepKey`]) are ignored, so a late result can't touch a newer run.
 
-use super::command::{Command, LinkOutcome, ProgressFlag, Step, StepKind};
+use super::command::{Command, LinkOutcome, ProgressFlag, Step, StepInput, StepKind};
 use super::crucible::Compiler;
 use super::dragon::{self, DragonInfo, Next};
 use super::gate::SKIPPED_LINE;
+use super::modules::join_names;
 use super::outcome::{self, BuildStatus, DiagnosticCounter};
 use super::progress::{LinkerEvent, LinkerProgress};
 use super::text::Stamp;
@@ -85,8 +86,16 @@ pub enum BuildEffect {
     CheckGate { key: StepKey },
     /// After gdtdb ran: record the clean update, or forget the state when it failed.
     RecordGate { clean: bool },
-    /// Start the step. `args` are final except for the progress pipe, which `progress` adds.
-    Spawn { key: StepKey, exe: String, args: Vec<String>, working_dir: String, env: Vec<(String, String)>, progress: Option<ProgressFlag> },
+    /// Write `input`, then start the step. `args` are final except for the progress pipe, which `progress` adds.
+    Spawn {
+        key: StepKey,
+        exe: String,
+        args: Vec<String>,
+        working_dir: String,
+        env: Vec<(String, String)>,
+        input: Option<StepInput>,
+        progress: Option<ProgressFlag>,
+    },
     /// Kill the run's whole process tree (its job object).
     KillRun { run: RunId },
     /// The component registry's last builds (BB-DRAG-06).
@@ -239,7 +248,8 @@ pub fn reduce(state: &BuildState, event: BuildEvent) -> (BuildState, Vec<BuildEf
         }
         BuildEvent::StepFailedToStart { key, message, at_ms } => {
             if is_current(&next, key) {
-                end_project(&mut next, &mut fx, End::FailedToRun(message), at_ms);
+                let end = if next.is_cancelling() { End::Cancelled } else { End::FailedToRun(message) };
+                end_project(&mut next, &mut fx, end, at_ms);
             }
         }
     }
@@ -466,6 +476,7 @@ fn spawn(state: &mut BuildState, fx: &mut Vec<BuildEffect>, progress: Option<Pro
         args: step.command.args.clone(),
         working_dir: step.command.working_dir().to_string(),
         env: step.environment(),
+        input: step.input.clone(),
         progress,
     });
 }
@@ -504,7 +515,7 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     let Some(step) = batch.current.queue.get(index).cloned() else { return };
     let link = step.link();
     let next = match link {
-        Some(l) if l.fallback.is_some() => dragon::after_step(exit_code, l.carry.is_some()),
+        Some(l) if l.fallback.is_some() => dragon::after_step(exit_code, l.carry.is_some(), !l.modules.is_empty()),
         _ => Next::Accept,
     };
     if step.kind == StepKind::GdtDb {
@@ -525,6 +536,10 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     let failed = if next == Next::FailStockCarry {
         let carry = link.and_then(|l| l.carry.clone());
         log(state, fx, format!("\n[launcher] {}\n", dragon::carry_failure_message(exit_code, carry.as_ref())));
+        true
+    } else if next == Next::FailModules {
+        let modules = link.map(|l| join_names(&l.modules)).unwrap_or_default();
+        log(state, fx, format!("\n[launcher] {}\n", dragon::modules_failure_message(exit_code, &modules)));
         true
     } else {
         let tail = state.batch.as_ref().and_then(|b| b.current.tail.clone());

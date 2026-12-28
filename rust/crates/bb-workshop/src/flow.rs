@@ -192,7 +192,7 @@ impl PublishFlow {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            state: PublishState::Preflight { reason: "Fix the issues above to publish." },
+            state: PublishState::Preflight { reason: "Fix the marked issues to publish." },
             blockers: 0,
             build_running: false,
             pulling: false,
@@ -229,7 +229,7 @@ impl PublishFlow {
         } else if self.build_running {
             Some("Publishing unlocks when the build finishes.")
         } else if self.blockers > 0 {
-            Some("Fix the issues above to publish.")
+            Some("Fix the marked issues to publish.")
         } else {
             None
         }

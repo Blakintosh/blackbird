@@ -17,10 +17,10 @@ fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan
         project: &project,
         purpose: Purpose::Build { language: "english".into(), run: None },
         config: LaunchConfig::Dev,
-        dragon: DragonSetup { use_dragon: dragon, exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe") },
+        dragon: DragonSetup { use_dragon: dragon, exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe"), runtime_modules: true },
         compiler: Compiler::default(),
         stock_carry: &carry_of,
-        link_stock_anyway: false,
+        stock_anyway: &[],
     };
     ProjectPlan { key: format!("map:{name}"), name: name.into(), steps: plan(&inputs).steps }
 }

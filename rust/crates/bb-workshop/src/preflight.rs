@@ -18,7 +18,7 @@ pub const DESCRIPTION_MAX_BYTES: usize = 8000;
 pub const CHANGELOG_MAX_BYTES: usize = 8000;
 
 /// How a row weighs on publishing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     /// Nothing to do.
     Ok,
@@ -63,6 +63,12 @@ pub enum Section {
 }
 
 impl Section {
+    /// Whether the form has a field for this, so its row shows there.
+    #[must_use]
+    pub fn is_field(self) -> bool {
+        !matches!(self, Self::PublishPrep | Self::WorkshopSync)
+    }
+
     /// The C# `RelatedSection` tag.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -233,6 +239,8 @@ pub struct PreflightSnapshot {
     pub ship_language: String,
     /// XPaks from earlier builds in the project folder.
     pub xpak_count: usize,
+    /// Development-only module files Dragon left in the zone folder (`livewire.dll`).
+    pub development_files: Vec<String>,
     /// Map or mod rows.
     pub project: ProjectFacts,
 }
@@ -299,6 +307,21 @@ pub fn build(s: &PreflightSnapshot) -> Vec<Check> {
                 Severity::Blocker,
                 "Published output",
                 "The zone folder has nothing to upload. Build (link) the project first.",
+            )
+        });
+    }
+
+    if !s.development_files.is_empty() {
+        checks.push(Check {
+            primary: action("Prepare now", ActionKind::ReadyForPublish),
+            ..Check::new(
+                Severity::Blocker,
+                "Development modules",
+                format!(
+                    "{} would go to everyone who subscribes. Prepare for publish takes {} out.",
+                    s.development_files.join(", "),
+                    if s.development_files.len() == 1 { "it" } else { "them" }
+                ),
             )
         });
     }
@@ -453,6 +476,8 @@ pub struct GatherInput<'a> {
     pub ship_language: String,
     /// XPaks found in the project folder.
     pub xpak_count: usize,
+    /// Development-only module files still in the project's output.
+    pub development_files: Vec<String>,
 }
 
 /// Walks the project once to fill a [`PreflightSnapshot`]. Run it off the UI thread.
@@ -502,6 +527,7 @@ pub fn gather(input: &GatherInput<'_>) -> PreflightSnapshot {
         last_publish_prep: input.last_publish_prep,
         ship_language: input.ship_language.clone(),
         xpak_count: input.xpak_count,
+        development_files: input.development_files.clone(),
         project: facts,
     }
 }

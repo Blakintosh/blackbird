@@ -103,6 +103,8 @@ pub struct BuildContext {
     pub can_launch: bool,
     /// A mod's saved run map that wasn't found (BB-RUNMAP-06): `RunMapMissingReason`.
     pub run_map_missing: Option<String>,
+    /// Why the selection's modules can't be linked, when it links.
+    pub modules_blocked: Option<String>,
 }
 
 impl BuildContext {
@@ -134,9 +136,12 @@ impl BuildContext {
         if !self.has_steps {
             return self.steps_message().into();
         }
+        if let Some(reason) = &self.modules_blocked {
+            return reason.clone();
+        }
         if mode.runs_after() {
             if !self.can_launch {
-                return if self.launch_online { "Steam.exe wasn't found." } else { "BlackOps3.exe wasn't found." }.into();
+                return crate::launch::missing_exe(self.launch_online).into();
             }
             if let Some(reason) = &self.run_map_missing {
                 return reason.clone();

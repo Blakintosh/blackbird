@@ -39,7 +39,7 @@ impl Workbench {
         use Command::*;
         match command {
             SetupDoctor | GscodeLibrary | AddTool | CheckUpdates | Export2Rust | Palette | ProjectPicker | FindInLog => None,
-            NewMap | Components | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready(),
+            NewMap | Components | Modules | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready(),
             AssetEditor => tool(|p| p.asset_editor.is_some(), "Asset Editor"),
             Radiant => tool(|p| p.radiant.is_some(), "Radiant"),
             Apex => tool(|p| p.apex.is_some(), "Apex"),
@@ -178,6 +178,7 @@ impl Workbench {
             AddTool => self.add_tool(cx),
             CheckUpdates => self.updates.update(cx, |u, cx| u.check_now(true, cx)),
             Components => self.open_components(window, cx),
+            Modules => self.open_modules(None, window, cx),
             Packages => self.open_packages(None, window, cx),
             OpenScripts | OpenLui => {
                 if let Some(p) = active {

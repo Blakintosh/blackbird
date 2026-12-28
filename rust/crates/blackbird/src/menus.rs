@@ -1,6 +1,7 @@
 //! The title bar's File and Tools menus (`MainWindow.axaml`). Items run catalogue commands, so they match the
 //! palette's labels and behaviour.
 
+use bo3::project::ProjectKind;
 use titanium::prelude::*;
 
 use crate::commands::Command;
@@ -93,6 +94,46 @@ pub fn linker(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Choice {
     (if on { "Dragon" } else { "Stock" }.to_string(), entries)
 }
 
+/// The modules a project's link includes: a switch each, or a group of them. None when there's nothing to choose.
+pub fn modules(this: &Workbench, bench: &Entity<Workbench>, key: &str, kind: ProjectKind, cx: &App) -> Option<Choice> {
+    let env = this.launch_env.as_ref()?;
+    let ps = this.settings.read(cx).snapshot.project_or_default(key);
+    let states = env.modules.states(bb_services::modules::context(kind, &ps));
+    if states.is_empty() {
+        return None;
+    }
+    let on: Vec<&str> = states.iter().filter(|m| m.is_active()).map(|m| m.name.as_str()).collect();
+    let face = match on.as_slice() {
+        [] => "None".to_string(),
+        [one] => (*one).to_string(),
+        many => format!("{} on", many.len()),
+    };
+    let mut entries = vec![MenuEntry::Header("Add when linking".into())];
+    let single = |m: &bb_modules::ModuleState| m.switches.len() == 1;
+    let (ones, groups): (Vec<_>, Vec<_>) = states.iter().partition(|m| single(m));
+    for module in ones.into_iter().chain(groups) {
+        if !single(module) {
+            entries.push(MenuEntry::Header(module.name.clone().into()));
+        }
+        for switch in &module.switches {
+            let label = if single(module) { module.name.clone() } else { switch.setting.label.clone() };
+            let checked = switch.value == true;
+            let (bench, key) = (bench.clone(), key.to_string());
+            let (id, setting) = (module.id.clone(), switch.setting.id.clone());
+            let entry = MenuEntry::item(label, move |_, cx| {
+                bench.update(cx, |b, cx| b.set_module(&key, &id, &setting, (!checked).into(), cx))
+            });
+            entries.push(entry.checked(checked).disabled(module.sits_out));
+        }
+    }
+    entries.push(MenuEntry::Separator);
+    if states.iter().any(|m| m.has_options) {
+        entries.push(this.menu_item(bench, Command::ProjectDetails, cx));
+    }
+    entries.push(this.menu_item(bench, Command::Modules, cx));
+    Some((face, entries))
+}
+
 /// Tools: the converters and references, Setup Doctor and Components, and the folders.
 pub fn tools(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Vec<MenuEntry> {
     let command = |c| this.menu_item(bench, c, cx);
@@ -102,6 +143,7 @@ pub fn tools(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Vec<MenuE
         MenuEntry::Separator,
         command(Command::SetupDoctor),
         command(Command::Components),
+        command(Command::Modules),
         command(Command::Packages),
         MenuEntry::Separator,
         command(Command::OpenGameRoot),

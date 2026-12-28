@@ -8,7 +8,7 @@ use bb_workshop::model::RemoteItem;
 use bb_workshop::preflight::{ActionKind, Section};
 use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateRequest, UploadProgress};
 use bb_workshop::sync::{self, PullMessage};
-use bb_workshop::{files, form};
+use bb_workshop::files;
 use titanium::prelude::*;
 
 use super::model::PublishModel;
@@ -229,7 +229,6 @@ impl PublishModel {
                         row.section = Some(Section::WorkshopSync);
                     }
                     bb_workshop::preflight::replace_section_check(&mut m.checks, Section::WorkshopSync, row);
-                    m.banner_expanded |= form::banner(&m.checks).forced_expanded;
                 }
                 m.remote = remote;
                 m.checks_changed(cx);

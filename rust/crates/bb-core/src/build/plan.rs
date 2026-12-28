@@ -1,10 +1,11 @@
 //! The build plan (BB-BUILD-01..06, BB-BUILD-08, BB-DRAG-03/04): which tools run, in order, with which arguments.
 //! Ported from `MainWindowViewModel.BuildCommandList`, `AddLinkCommands` and `PlanBuildAsync`.
 
-use super::command::{Command, LinkStep, Linker, Step, StepKind};
+use super::command::{Command, LinkStep, Linker, Step, StepInput, StepKind};
 use super::crucible::{self, Compiler};
 use super::dragon::{self, StockDependency};
 use super::lang::{ALL, language_args};
+use super::modules::{self, ProjectModules};
 use super::steps::{CompileMode, MapSteps, ProjectSteps};
 use super::text::{file_name, join};
 use crate::dvars::LaunchConfig;
@@ -32,11 +33,13 @@ pub struct DragonSetup<'a> {
     pub use_dragon: bool,
     /// The Dragon that exists (`DragonLinker.Locate`), or None.
     pub exe: Option<&'a str>,
+    /// It takes `-modules`.
+    pub runtime_modules: bool,
 }
 
 /// Everything the plan depends on; the caller read it from settings and disk.
 pub struct PlanInputs<'a> {
-    pub modules: ResolvedModuleEffects,
+    pub modules: ProjectModules,
     pub game_path: &'a str,
     pub tools_path: &'a str,
     pub project: &'a ProjectSteps,
@@ -50,8 +53,8 @@ pub struct PlanInputs<'a> {
     /// The zone's stock-carry dependency (`DragonLinker.StockDependencyOf(projectFolder, zone)`), given the
     /// project folder and zone name.
     pub stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>,
-    /// The user chose "Link with stock linker anyway".
-    pub link_stock_anyway: bool,
+    /// The links (their step descriptions) the user agreed to run with the stock linker anyway.
+    pub stock_anyway: &'a [String],
 }
 
 /// The steps a build runs, and the game launch that rides after them.
@@ -61,20 +64,37 @@ pub struct BuildPlan {
     pub run: Option<Command>,
 }
 
-/// What Build does next: run the plan, or first ask whether to link a carry project without Dragon.
+/// What Build does next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanDecision {
     Ready(BuildPlan),
+    /// Ask whether to link these without Dragon.
     AskStockAnyway(StockAnywayQuestion),
+    /// It can't be built as it is, and why.
+    Refused(String),
 }
 
-/// "Link without Dragon?" and its button. Accepting plans again with `link_stock_anyway`; declining leaves the
-/// status line at [`STOCK_ANYWAY_DECLINED`].
+/// "Link without Dragon?" and its button. Accepting plans again with these links in `stock_anyway`; declining leaves
+/// the status line at [`STOCK_ANYWAY_DECLINED`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockAnywayQuestion {
-    pub title: &'static str,
-    pub message: String,
-    pub action: &'static str,
+    /// Each link it covers, by its step's description, with what it would lose.
+    pub links: Vec<(String, StockDependency)>,
+}
+
+impl StockAnywayQuestion {
+    pub fn message(&self) -> String {
+        match self.links.as_slice() {
+            [(_, only)] => dragon::stock_anyway_message(Some(only)),
+            many => {
+                let lines: Vec<String> = many.iter().map(|(link, d)| format!("{link}: {}", d.what())).collect();
+                format!(
+                    "These links use stock assets or sounds carried by Dragon. Install Dragon or switch it on; linking with the stock linker will leave them out.\n\n{}",
+                    lines.join("\n")
+                )
+            }
+        }
+    }
 }
 
 impl BuildPlan {
@@ -82,14 +102,17 @@ impl BuildPlan {
         self.steps.is_empty() && self.run.is_none()
     }
 
-    /// The first refused link's question, when any link is refused before running.
-    pub fn stock_anyway_question(&self) -> Option<StockAnywayQuestion> {
-        let refused = self.steps.iter().filter_map(Step::link).find(|l| l.blocked.is_some())?;
-        Some(StockAnywayQuestion {
-            title: STOCK_ANYWAY_TITLE,
-            message: dragon::stock_anyway_message(refused.carry.as_ref()),
-            action: STOCK_ANYWAY_ACTION,
-        })
+    /// The question for every link refused because the stock linker would drop what it carries.
+    fn stock_anyway_question(&self) -> Option<StockAnywayQuestion> {
+        let links: Vec<_> = self
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let link = step.link().filter(|l| l.blocked.is_some())?;
+                Some((step.command.description.clone(), link.carry.clone()?))
+            })
+            .collect();
+        (!links.is_empty()).then_some(StockAnywayQuestion { links })
     }
 
     /// "Copy build commands": `# description` then the command line for each step and the launch, a blank line
@@ -113,28 +136,23 @@ impl BuildPlan {
     }
 }
 
-/// `PlanBuildAsync`: the plan, unless a carry project would be refused, in which case ask first.
+/// `PlanBuildAsync`: the plan, unless its modules can't be linked, or the stock linker would drop carried assets.
 pub fn decide(inputs: &PlanInputs<'_>) -> PlanDecision {
     let plan = plan(inputs);
+    let links = plan.steps.iter().any(|s| s.link().is_some());
+    if links && let Some(why) = inputs.modules.blocked(inputs.dragon, inputs.is_ship()) {
+        return PlanDecision::Refused(why);
+    }
     match plan.stock_anyway_question() {
-        Some(question) if !inputs.link_stock_anyway => PlanDecision::AskStockAnyway(question),
-        _ => PlanDecision::Ready(plan),
+        Some(question) => PlanDecision::AskStockAnyway(question),
+        None => PlanDecision::Ready(plan),
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ResolvedModuleEffects {
-    pub modules: std::collections::BTreeMap<String, serde_json::Value>,
-    pub overlay_path: Option<String>,
-    pub compile_env: Vec<(String, String)>,
-    pub link_env: Vec<(String, String)>,
-    pub run_env: Vec<(String, String)>,
-    pub features: std::collections::BTreeMap<String, bool>,
-}
-
-impl ResolvedModuleEffects {
-    pub fn overlay(&self) -> Option<String> {
-        (!self.modules.is_empty()).then(|| serde_json::json!({"modules": self.modules}).to_string())
+impl PlanInputs<'_> {
+    /// Prepare for publish is always a ship build, whatever the project's launch config.
+    fn is_ship(&self) -> bool {
+        self.purpose == Purpose::PreparePublish || self.config == LaunchConfig::Ship
     }
 }
 
@@ -189,11 +207,8 @@ impl Planner<'_, '_> {
             return;
         }
         let exe = join(&[self.inputs.tools_path, "gdtdb", "gdtdb.exe"]);
-        self.steps.push(Step {
-            command: Command::new(exe, vec!["/update".into()], "Update GDT Database"),
-            kind: StepKind::GdtDb,
-            env: Vec::new(),
-        });
+        let command = Command::new(exe, vec!["/update".into()], "Update GDT Database");
+        self.steps.push(Step::new(command, StepKind::GdtDb, Vec::new()));
         self.gdtdb_added = true;
     }
 
@@ -214,7 +229,8 @@ impl Planner<'_, '_> {
                 Compiler::Stock { .. } => (join(&[tools, "bin", crucible::STOCK_EXE]), format!("Compile {name}")),
                 Compiler::Crucible { exe, .. } => (exe.clone(), format!("Compile {name} (Crucible)")),
             };
-            self.steps.push(Step { command: Command::new(exe, args, description), kind: StepKind::Compile(compiler), env: self.inputs.modules.compile_env.clone() });
+            let env = self.inputs.modules.compile_env.clone();
+            self.steps.push(Step::new(Command::new(exe, args, description), StepKind::Compile(compiler), env));
         }
         if !self.link_only && steps.light {
             self.add_gdtdb();
@@ -222,7 +238,7 @@ impl Planner<'_, '_> {
             args.extend(["+localprobes", "+forceclean", "+recompute"].map(String::from));
             args.push(map_source_path(game, name));
             let exe = join(&[tools, "bin", "radiant_modtools.exe"]);
-            self.steps.push(Step { command: Command::new(exe, args, format!("Light {name}")), kind: StepKind::Light, env: Vec::new() });
+            self.steps.push(Step::new(Command::new(exe, args, format!("Light {name}")), StepKind::Light, Vec::new()));
         }
         if self.link_only || steps.link {
             self.add_gdtdb();
@@ -232,85 +248,111 @@ impl Planner<'_, '_> {
     }
 
     /// Dragon's build-info flags (`bb-linker/docs/buildinfo.md`): a ship build is `-release -env ship`, a dev build
-    /// `-debug -env dev`. Prepare for publish is always a ship build, whatever the project's launch config.
+    /// `-debug -env dev`.
     fn build_info_args(&self) -> [String; 3] {
-        let ship = self.link_only || self.inputs.config == LaunchConfig::Ship;
-        let (profile, env) = if ship { ("-release", "ship") } else { ("-debug", "dev") };
+        let (profile, env) = if self.inputs.is_ship() { ("-release", "ship") } else { ("-debug", "dev") };
         [profile.to_string(), "-env".to_string(), env.to_string()]
     }
 
-    /// `AddLinkCommands`: Dragon when installed and on, otherwise the stock linker; always one command per zone.
+    /// One link per zone: Dragon when it's chosen and installed, otherwise the stock linker. Prepare for publish uses
+    /// the stock linker unless the project needs Dragon.
     fn add_link(&mut self, folder: &str, zone: &str, languages: &[String], extra: &[String], description: &str) {
         let inputs = self.inputs;
-        let linker = join(&[inputs.tools_path, "bin", "linker_modtools.exe"]);
         let project = file_name(folder).to_string();
-        let dependency = (inputs.stock_carry)(folder, zone);
-        let depends = dependency.is_some();
-        let use_dragon = inputs.dragon.use_dragon && inputs.dragon.exe.is_some();
+        let carry = (inputs.stock_carry)(folder, zone);
         let mut args: Vec<String> = languages.to_vec();
         args.extend(extra.iter().cloned());
         args.extend(["-modsource".to_string(), zone.to_string()]);
-
-        // The first stock link of a build names the linker, once.
-        let any_header = self.steps.iter().filter_map(Step::link).any(|l| l.header.is_some());
-        let stock_header = |note: Option<&str>| (!any_header).then(|| dragon::stock_header(&linker, note));
-        let switched_off = (inputs.dragon.exe.is_some() && !inputs.dragon.use_dragon).then_some(dragon::SWITCHED_OFF_NOTE);
-        let blocked = || {
-            dragon::carry_blocked_reason(true, inputs.dragon.use_dragon, inputs.dragon.exe.is_some(), true, dependency.as_ref())
+        let needed = !self.link_only || carry.is_some() || inputs.modules.wants_dragon();
+        let step = match inputs.dragon.exe.filter(|_| inputs.dragon.use_dragon && needed) {
+            Some(exe) => self.dragon_link(exe, project, carry, args, description),
+            None => self.stock_link(project, carry, args, description),
         };
-        let link = |linker: Linker, header: Option<String>, carry: Option<StockDependency>, blocked: Option<String>| LinkStep {
-            linker,
-            project: project.clone(),
+        self.steps.push(step);
+    }
+
+    fn stock_exe(&self) -> String {
+        join(&[self.inputs.tools_path, "bin", "linker_modtools.exe"])
+    }
+
+    fn stock_link(&self, project: String, carry: Option<StockDependency>, args: Vec<String>, description: &str) -> Step {
+        let dragon = self.inputs.dragon;
+        let linker = self.stock_exe();
+        let agreed = self.inputs.stock_anyway.iter().any(|link| link == description);
+        let (header, carry, blocked) = match carry {
+            Some(carry) if agreed => (Some(dragon::stock_anyway_header(&linker, Some(&carry))), None, None),
+            Some(carry) => {
+                let why = dragon::carry_blocked_reason(true, dragon.use_dragon, dragon.exe.is_some(), true, Some(&carry));
+                (None, Some(carry), why)
+            }
+            None => {
+                let note = match (dragon.exe.is_some(), dragon.use_dragon) {
+                    (true, true) => Some(dragon::PUBLISH_NOTE),
+                    (true, false) => Some(dragon::SWITCHED_OFF_NOTE),
+                    (false, _) => None,
+                };
+                // The first stock link of a build names the linker, once.
+                let named = self.steps.iter().filter_map(Step::link).any(|l| l.header.is_some());
+                ((!named).then(|| dragon::stock_header(&linker, note)), None, None)
+            }
+        };
+        let link = LinkStep {
+            linker: Linker::Stock,
+            project,
             fell_back: false,
             carry,
             blocked,
             header,
             fallback: None,
+            modules: Vec::new(),
         };
+        Step::new(Command::new(linker, args, description), StepKind::Link(link), self.inputs.modules.link_env.clone())
+    }
 
-        let needs_dragon = depends || !inputs.modules.modules.is_empty() || !inputs.modules.features.is_empty();
-        let (command, kind, mut env) = if self.link_only && !(needs_dragon && use_dragon) {
-            let header = if depends { None } else { stock_header(if use_dragon { Some(dragon::PUBLISH_NOTE) } else { switched_off }) };
-            let blocked = if depends { blocked() } else { None };
-            (Command::new(&linker, args, description), link(Linker::Stock, header, dependency.clone(), blocked), Vec::new())
-        } else if let (true, Some(dragon_exe)) = (use_dragon, inputs.dragon.exe) {
-            let mut env = dragon::install_environment(inputs.game_path, inputs.tools_path);
-            env.push(("BBL_REAL_BUILD".to_string(), "1".to_string()));
-            // The stock fallback gets the plain args: `linker_modtools.exe` doesn't know the build-info flags.
-            let fallback = Step {
-                command: Command::new(&linker, args.clone(), description),
-                kind: StepKind::Link(LinkStep { fell_back: true, ..link(Linker::Stock, None, None, None) }),
-                env: inputs.modules.link_env.clone(),
-            };
-            let step = LinkStep { fallback: Some(Box::new(fallback)), ..link(Linker::Dragon, None, dependency.clone(), None) };
-            let mut dragon_args = args;
-            dragon_args.extend(self.build_info_args());
-            if let Some(path) = &inputs.modules.overlay_path {
-                dragon_args.extend(["-modules".into(), path.clone()]);
-            }
-            // Dragon switches are environment variables, not arbitrary CLI flags.
-            for (feature, enabled) in &inputs.modules.features {
-                let key = match feature.as_str() {
-                    "luadebug" => "BO3_LUA_DEBUG",
-                    "tessellation" => "BO3_TESSELLATION",
-                    "alphaCoverageMips" => "BO3_ALPHA_COVERAGE",
-                    "weapontech" => "BO3_WEAPONTECH",
-                    "devruntime" => "BO3_DEVRUNTIME",
-                    _ => continue,
-                };
-                env.push((key.into(), u8::from(*enabled).to_string()));
-            }
-            (Command::new(dragon_exe, dragon_args, format!("{description} (Dragon)")), step, env)
-        } else if depends && inputs.link_stock_anyway {
-            let header = Some(dragon::stock_anyway_header(&linker, dependency.as_ref()));
-            (Command::new(&linker, args, description), link(Linker::Stock, header, None, None), Vec::new())
-        } else if depends {
-            (Command::new(&linker, args, description), link(Linker::Stock, None, dependency.clone(), blocked()), Vec::new())
-        } else {
-            (Command::new(&linker, args, description), link(Linker::Stock, stock_header(switched_off), None, None), Vec::new())
+    fn dragon_link(
+        &self,
+        exe: &str,
+        project: String,
+        carry: Option<StockDependency>,
+        mut args: Vec<String>,
+        description: &str,
+    ) -> Step {
+        let modules = &self.inputs.modules;
+        let link = LinkStep {
+            linker: Linker::Dragon,
+            project,
+            fell_back: false,
+            carry,
+            blocked: None,
+            header: None,
+            fallback: None,
+            modules: modules.need_dragon.clone(),
         };
-        env.extend(inputs.modules.link_env.clone());
-        self.steps.push(Step { command, kind: StepKind::Link(kind), env });
+        // The stock fallback gets the plain args: `linker_modtools.exe` doesn't know Dragon's.
+        let fallback = LinkStep { linker: Linker::Stock, fell_back: true, carry: None, modules: Vec::new(), ..link.clone() };
+        let fallback = Step::new(
+            Command::new(self.stock_exe(), args.clone(), description),
+            StepKind::Link(fallback),
+            modules.link_env.clone(),
+        );
+
+        let request = modules.request(self.inputs.tools_path).filter(|_| self.inputs.dragon.runtime_modules);
+        let input = request.map(|contents| StepInput { path: modules.request_path.clone(), contents });
+        args.extend(self.build_info_args());
+        if let Some(input) = &input {
+            args.extend(["-modules".to_string(), input.path.clone()]);
+        }
+        let mut env = dragon::install_environment(self.inputs.game_path, self.inputs.tools_path);
+        env.push(("BBL_REAL_BUILD".to_string(), "1".to_string()));
+        for (feature, enabled) in &modules.features {
+            if let Some(variable) = modules::feature_variable(feature) {
+                env.push((variable.to_string(), u8::from(*enabled).to_string()));
+            }
+        }
+        env.extend(modules.link_env.clone());
+        let link = LinkStep { fallback: Some(Box::new(fallback)), ..link };
+        let command = Command::new(exe, args, format!("{description} (Dragon)"));
+        Step { input, ..Step::new(command, StepKind::Link(link), env) }
     }
 }
 
