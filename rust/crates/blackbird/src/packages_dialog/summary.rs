@@ -1,6 +1,6 @@
 //! What a package is and what installing it does, with the choice between its versions and the installed ones.
 
-use bb_packages::{Duplicate, FileState, Inspection, Prefer};
+use bb_packages::{Duplicate, FileState, Inspection, Prefer, Shared};
 use titanium::prelude::*;
 
 use super::{Packages, Ready, files};
@@ -45,25 +45,20 @@ fn flip(
 
 /// What the package and the Mod Tools have different versions of, and the choice between them.
 fn shared(package: &Inspection, state: &Packages, packages: &Entity<Packages>) -> Stack {
-    const CHOICES: [Prefer; 3] = [Prefer::Newest, Prefer::Package, Prefer::Installed];
-    let uses_package = |newer: bool| match state.prefer {
-        Prefer::Newest => newer,
-        Prefer::Package => true,
-        Prefer::Installed => false,
-    };
+    let uses_package = |shared: &Shared| shared.package_for.contains(&state.prefer);
     let count = package.shared.len();
-    let from_package = package.shared.iter().filter(|s| uses_package(s.newer)).count();
+    let from_package = package.shared.iter().filter(|s| uses_package(s)).count();
     let title = if count == 1 { "1 shared item differs".into() } else { format!("{count} shared items differ") };
     let message = format!(
         "Uses {from_package} from this package and keeps {} installed. Removing the package undoes this.",
         count - from_package
     );
     let lines = package.shared.iter().map(|s| {
-        let used = if uses_package(s.newer) { "this package" } else { "installed" };
+        let used = if uses_package(s) { "this package" } else { "installed" };
         format!("{} · {used}", s.name)
     });
     let pick = packages.clone();
-    let selected = CHOICES.iter().position(|c| *c == state.prefer).unwrap_or_default();
+    let selected = Prefer::ALL.iter().position(|c| *c == state.prefer).unwrap_or_default();
     let options = vec!["Newest".into(), "This package's".into(), "Installed".into()];
     vstack()
         .gap(Space::S2)
@@ -81,7 +76,7 @@ fn shared(package: &Inspection, state: &Packages, packages: &Entity<Packages>) -
                 .child(Segmented::new("package-prefer", "Versions to use", options, selected).compact().on_pick(
                     move |choice, _, cx| {
                         pick.update(cx, |s, cx| {
-                            s.prefer = CHOICES[choice];
+                            s.prefer = Prefer::ALL[choice];
                             cx.notify();
                         });
                     },

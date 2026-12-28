@@ -64,7 +64,7 @@ fn place(
 pub fn remove(tools: &Path, package: &Package) -> Result<Removal> {
     let _lock = Lock::take(tools)?;
     let (state, _) = change::recover(tools)?;
-    // All of it, as another package can have its id by now.
+    // All of it, as the ids start again if the records were deleted.
     state.packages.iter().find(|p| *p == package).context("That package isn't installed any more")?;
     let mut plan = Plan::new(tools, state)?;
     plan.remove(package.id)?;

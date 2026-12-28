@@ -53,11 +53,15 @@ impl Fixture {
     }
 
     fn dated(&self, name: &str, modified: u64, files: &[(&str, &str)]) -> PathBuf {
-        let date = OffsetDateTime::from_unix_timestamp(modified as i64).unwrap();
-        let options = SimpleFileOptions::default().last_modified_time(DateTime::try_from(date).unwrap());
+        self.zip(name, &files.iter().map(|(path, text)| (*path, *text, modified)).collect::<Vec<_>>())
+    }
+
+    fn zip(&self, name: &str, files: &[(&str, &str, u64)]) -> PathBuf {
         let path = self.folder.path().join(format!("{name}.zip"));
         let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
-        for (path, text) in files {
+        for (path, text, modified) in files {
+            let date = OffsetDateTime::from_unix_timestamp(*modified as i64).unwrap();
+            let options = SimpleFileOptions::default().last_modified_time(DateTime::try_from(date).unwrap());
             zip.start_file(*path, options).unwrap();
             zip.write_all(text.as_bytes()).unwrap();
         }
@@ -136,6 +140,12 @@ impl Fixture {
     }
 }
 
+/// A conflict over `name`, where the package's version is the newer one or not.
+fn shared(name: &str, newer: bool) -> Shared {
+    let package_for = if newer { vec![Prefer::Newest, Prefer::Package] } else { vec![Prefer::Package] };
+    Shared { name: name.into(), package_for }
+}
+
 #[test]
 fn inspecting_says_what_would_change_and_changes_nothing() {
     let f = Fixture::new();
@@ -152,7 +162,7 @@ fn inspecting_says_what_would_change_and_changes_nothing() {
         found.files.iter().map(|x| x.state).collect::<Vec<_>>(),
         [FileState::Same, FileState::Differs, FileState::New]
     );
-    assert_eq!(found.shared, [Shared { name: "texture_assets/other.png".into(), newer: true }]);
+    assert_eq!(found.shared, [shared("texture_assets/other.png", true)]);
     assert_eq!(found.installed, None);
     assert_eq!(f.files(), before);
     assert_eq!(f.leftovers(), 0);
@@ -448,7 +458,7 @@ fn a_file_the_review_didnt_know_of_isnt_overwritten() {
     let reviewed = f.inspect(&package);
     f.put(path, "mine");
     let reviewed = f.changed(&reviewed, Prefer::Newest);
-    assert_eq!(reviewed.shared, [Shared { name: path.into(), newer: true }]);
+    assert_eq!(reviewed.shared, [shared(path, true)]);
     // Still a conflict, but over newer work than the review was about.
     f.put(path, "mine, edited");
     let reviewed = f.changed(&reviewed, Prefer::Newest);
@@ -463,15 +473,21 @@ fn a_file_the_review_didnt_know_of_isnt_overwritten() {
 }
 
 #[test]
-fn a_package_that_took_anothers_id_isnt_removed_for_it() {
+fn a_package_installed_again_isnt_removed_for_the_one_before() {
     let f = Fixture::new();
-    let a = f.install(&f.package("A", "1", &[("texture_assets/a.png", "a")]));
-    f.remove(&a);
-    let b = f.install(&f.package("B", "1", &[("texture_assets/b.png", "b")]));
-    assert_eq!(a.id, b.id);
-    let error = remove(&f.tools, &a).unwrap_err();
+    let path = "texture_assets/a.png";
+    let old = f.install(&f.pack("A", OLD, &[(path, "old")]));
+    // As a Blackbird without the next id wrote it.
+    let records = f.tools.join(".blackbird/packages/packages.json");
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&records).unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("next_id").unwrap();
+    fs::write(&records, json.to_string()).unwrap();
+    f.remove(&old);
+    let new = f.install(&f.pack("A", NEW, &[(path, "new")]));
+    assert_eq!((&old.name, &old.version, &old.files), (&new.name, &new.version, &new.files));
+    let error = remove(&f.tools, &old).unwrap_err();
     assert!(format!("{error:#}").contains("isn't installed any more"), "{error:#}");
-    assert_eq!(f.get("texture_assets/b.png").as_deref(), Some("b"));
+    assert_eq!(f.get(path).as_deref(), Some("new"));
 }
 
 #[test]
@@ -498,7 +514,7 @@ fn the_newest_shared_file_wins_whatever_the_order() {
             let text = |date| if date == NEW { "new" } else { "old" };
             let one = f.install(&f.pack("One", first, &[(path, text(first)), ("share/raw/one.gsc", "one")]));
             let two = f.pack("Two", second, &[(path, text(second)), ("share/raw/two.gsc", "two")]);
-            assert_eq!(f.inspect(&two).shared, [Shared { name: path.into(), newer: second == NEW }]);
+            assert_eq!(f.inspect(&two).shared, [shared(path, second == NEW)]);
             let two = f.install(&two);
             assert_eq!(f.get(path).as_deref(), Some("new"));
             let (out, stays) = if first_out { (&one, second) } else { (&two, first) };
@@ -575,7 +591,7 @@ fn assets_two_packages_share_are_in_one_gdt() {
         let a = f.install(&f.pack("A", first, &[(A, &gdt(&["shared=a", "same=1", "own_a=1"]))]));
         let pack = f.pack("B", second, &[(B, &gdt(&["shared=b", "same=1", "own_b=1"]))]);
         let found = f.inspect(&pack);
-        assert_eq!(found.shared, [Shared { name: "material shared".into(), newer: second == NEW }]);
+        assert_eq!(found.shared, [shared("material shared", second == NEW)]);
         assert_eq!(found.duplicates, []);
         let b = f.install(&pack);
         let expected = if second == NEW {
@@ -591,6 +607,55 @@ fn assets_two_packages_share_are_in_one_gdt() {
         assert!(f.files().is_empty());
         assert_eq!(f.leftovers(), 0);
     }
+}
+
+#[test]
+fn the_review_names_the_asset_the_merge_uses() {
+    // The package's other GDT is newer than what is installed, but the one with the shared asset isn't.
+    for prefer in Prefer::ALL {
+        let f = Fixture::new();
+        f.install(&f.pack("First", OLD + 5000, &[(A, &gdt(&["shared=first"]))]));
+        let second = f.zip(
+            "Second",
+            &[
+                ("package.json", r#"{"name": "Second"}"#, OLD),
+                (B, &gdt(&["shared=second"]), OLD),
+                ("source_data/c.gdt", &gdt(&["other=1"]), NEW),
+            ],
+        );
+        let reviewed = f.inspect(&second);
+        assert_eq!(reviewed.shared, [shared("material shared", false)]);
+        f.confirm(&reviewed, prefer);
+        let is_second = f.get(B).unwrap().contains("second");
+        assert_eq!(is_second, reviewed.shared[0].package_for.contains(&prefer), "{prefer:?}");
+        assert_eq!(f.get(A).unwrap().contains("first"), !is_second, "{prefer:?}");
+    }
+}
+
+#[test]
+fn a_gdt_update_only_offers_the_choices_it_keeps() {
+    for prefer in Prefer::ALL {
+        let f = Fixture::new();
+        f.put(A, &gdt(&["mine=1"]));
+        f.install(&f.pack("First", OLD, &[(A, &gdt(&["below=first"]))]));
+        f.install(&f.pack("Second", OLD + 5000, &[(A, &gdt(&["a=1"])), (B, &gdt(&["below=1", "above=1"]))]));
+        f.install(&f.pack("Third", NEW, &[("source_data/c.gdt", &gdt(&["above=third"]))]));
+        let update = f.pack("Second", OLD + 5000, &[(B, &gdt(&["below=2", "above=2"]))]);
+        let reviewed = f.inspect(&update);
+        assert_eq!(reviewed.shared, [shared("material above", false)]);
+        f.confirm(&reviewed, prefer);
+        let expected = if prefer == Prefer::Package { gdt(&["below=2", "above=2"]) } else { gdt(&["below=2"]) };
+        assert_eq!(f.get(B).unwrap(), expected, "{prefer:?}");
+    }
+
+    // The update leaves the user's GDT to them, so its own copy of their asset is never used.
+    let f = Fixture::new();
+    f.put(A, &gdt(&["mine=1"]));
+    f.install(&f.pack("Pack", NEW, &[(A, &gdt(&["a=1"]))]));
+    let update = f.pack("Pack", NEW, &[(B, &gdt(&["mine=2", "b=1"]))]);
+    assert_eq!(f.inspect(&update).shared, []);
+    f.prefer(&update, Prefer::Package);
+    assert_eq!((f.get(A).unwrap(), f.get(B).unwrap()), (gdt(&["mine=1"]), gdt(&["b=1"])));
 }
 
 #[test]
@@ -667,6 +732,36 @@ fn assets_the_user_changed_are_kept() {
     assert_eq!(f.get(B).unwrap(), gdt(&["plain=2", "own_b=1"]));
     assert_eq!(f.remove(&b), Removal::default());
     assert_eq!(f.files(), [(A.to_string(), gdt(&["shared=edited", "added=1"]))]);
+}
+
+#[test]
+fn assets_the_user_deleted_stay_deleted() {
+    let f = Fixture::new();
+    f.put(A, &gdt(&["mine=1", "old=1", "base=1", "x<base=1"]));
+    let a = f.install(&f.pack("A", NEW, &[(A, &gdt(&["shared=a", "theirs=1"]))]));
+    let b = f.install(&f.pack("B", OLD, &[(B, &gdt(&["shared=b", "own_b=1"]))]));
+    f.put(A, &gdt(&["mine=changed", "theirs=1"]));
+    // Remembered by a change that has nothing to do with them.
+    let c = f.install(&f.pack("C", NEW, &[("source_data/c.gdt", &gdt(&["c=1"]))]));
+    f.remove(&c);
+    assert_eq!(f.remove(&a).kept, [A]);
+    assert_eq!((f.get(A).unwrap(), f.get(B).unwrap()), (gdt(&["mine=changed"]), gdt(&["own_b=1"])));
+    f.remove(&b);
+    assert_eq!(f.files(), [(A.to_string(), gdt(&["mine=changed"]))]);
+}
+
+#[test]
+fn a_gdt_the_user_deleted_stays_deleted() {
+    let f = Fixture::new();
+    f.put(A, &gdt(&["mine=1"]));
+    let a = f.install(&f.pack("A", NEW, &[(A, &gdt(&["shared=a", "own_a=1"]))]));
+    f.install(&f.pack("B", OLD, &[(B, &gdt(&["shared=b"]))]));
+    fs::remove_file(join(&f.tools, A)).unwrap();
+    // The other package's GDT gets its own copy back.
+    f.install(&f.pack("C", NEW, &[("source_data/c.gdt", &gdt(&["c=1"]))]));
+    assert_eq!((f.get(A), f.get(B)), (None, Some(gdt(&["shared=b"]))));
+    f.remove(&a);
+    assert_eq!((f.get(A), f.get(B)), (None, Some(gdt(&["shared=b"]))));
 }
 
 #[test]

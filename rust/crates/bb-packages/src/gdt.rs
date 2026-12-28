@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
 use bb_fsops::analysis::gdt::looks_like_json_gdt;
 use bb_fsops::analysis::parse::{parse_legacy_gdt_header, remove_line_comment};
@@ -38,7 +39,7 @@ pub(crate) struct Gdt {
 #[derive(Clone, Debug)]
 pub(crate) struct Source {
     pub layer: Layer,
-    pub gdt: Gdt,
+    pub gdt: Rc<Gdt>,
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> String {
@@ -133,11 +134,52 @@ impl Gdt {
         Self::parse(format!("{{\r\n{text}}}\r\n"))
     }
 
+    /// The GDT without the assets in `keys` and what derives from them.
+    pub fn without(&self, keys: &HashSet<Key>) -> Option<Self> {
+        let mut gone = keys.clone();
+        let mut next = 0;
+        let lines: Vec<&str> = self.text.split_inclusive('\n').collect();
+        let mut text = String::with_capacity(self.text.len());
+        for block in &self.blocks {
+            if block.parent.as_ref().is_some_and(|p| gone.contains(p)) {
+                gone.insert(block.key.clone());
+            }
+            if gone.contains(&block.key) {
+                text.extend(lines[next..block.lines.start].iter().copied());
+                next = block.lines.end;
+            }
+        }
+        text.extend(lines[next..].iter().copied());
+        Self::parse(text)
+    }
+
     /// Whether both have the same assets, however they are laid out.
     pub fn same_assets(&self, other: &Self) -> bool {
         let contents =
             |gdt: &Self| gdt.blocks.iter().map(|b| (b.key.clone(), b.content.clone())).collect::<BTreeSet<_>>();
         contents(self) == contents(other)
+    }
+}
+
+/// Which sources are merged, and which go back to being the user's own files as no package has those any more.
+pub(crate) struct Settled {
+    pub users: Vec<Source>,
+    pub sources: Vec<Source>,
+    /// What the user's own GDTs define, with those in `users`.
+    pub elsewhere: BTreeSet<Key>,
+}
+
+impl Settled {
+    pub fn new(sources: Vec<Source>, elsewhere: &BTreeSet<Key>) -> Self {
+        let used: HashSet<String> = sources.iter().filter(|s| s.layer.is_package()).map(|s| s.layer.key()).collect();
+        let (sources, users): (Vec<_>, Vec<_>) = sources.into_iter().partition(|s| used.contains(&s.layer.key()));
+        let mut elsewhere = elsewhere.clone();
+        elsewhere.extend(users.iter().flat_map(|s| s.gdt.blocks.iter().map(|b| b.key.clone())));
+        Self { users, sources, elsewhere }
+    }
+
+    pub fn merge(&self) -> Merge<'_> {
+        Merge::new(&self.sources, &self.elsewhere)
     }
 }
 
@@ -173,16 +215,18 @@ impl<'a> Merge<'a> {
     }
 
     /// The source and block an asset's text comes from.
-    pub fn provider(&self, key: &Key) -> Option<(&'a Source, &'a Block)> {
+    fn provider(&self, key: &Key) -> Option<(&'a Source, &'a Block)> {
         let &(s, b) = self.best.get(key)?;
         Some((&self.sources[s], &self.sources[s].gdt.blocks[b]))
     }
 
+    /// The same, unless the asset is left out.
+    pub fn used(&self, key: &Key) -> Option<(&'a Source, &'a Block)> {
+        self.provider(key).filter(|_| !self.left_out.contains(key))
+    }
+
     fn home(&self, key: &Key) -> Option<String> {
-        if self.left_out.contains(key) {
-            return None;
-        }
-        let (_, block) = self.provider(key)?;
+        let (_, block) = self.used(key)?;
         Some(self.provider(&block.root)?.0.layer.key())
     }
 

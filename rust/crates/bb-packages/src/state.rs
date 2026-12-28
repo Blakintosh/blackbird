@@ -19,6 +19,7 @@ const SCHEMA: &str = "blackbird.packages/1";
 /// An installed package.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Package {
+    /// This installation's own: installing the same package again gets another.
     pub id: u32,
     pub name: String,
     pub version: Option<String>,
@@ -68,9 +69,13 @@ impl Layer {
 pub(crate) struct State {
     schema: String,
     pub packages: Vec<Package>,
+    /// The next package's id. It only goes up, so an id is never used again.
+    #[serde(default)]
+    pub next_id: u32,
     /// Lower-case path to its layers.
     pub files: BTreeMap<String, Vec<Layer>>,
-    /// GDTs are merged asset by asset, and later ones win. Their original texts are always in the store.
+    /// GDTs are merged asset by asset, and later ones win. Their texts are always in the store, without the
+    /// assets the user deleted.
     pub gdts: Vec<Layer>,
     /// Assets in the packages that the user's own GDTs define.
     pub elsewhere: BTreeSet<Key>,
@@ -83,6 +88,7 @@ impl Default for State {
         Self {
             schema: SCHEMA.into(),
             packages: Vec::new(),
+            next_id: 1,
             files: BTreeMap::new(),
             gdts: Vec::new(),
             elsewhere: BTreeSet::new(),
@@ -100,8 +106,12 @@ impl State {
             return Ok(Self::default());
         }
         let bytes = fs::read(&path).with_context(|| format!("Couldn't read {}", path.display()))?;
-        let state: Self = serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", path.display()))?;
+        let mut state: Self =
+            serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged", path.display()))?;
         ensure!(state.schema == SCHEMA, "{} is from a newer Blackbird", path.display());
+        // Older files have no next id.
+        let unused = state.packages.iter().map(|p| p.id).max().unwrap_or_default() + 1;
+        state.next_id = state.next_id.max(unused);
         Ok(state)
     }
 
@@ -141,7 +151,7 @@ pub(crate) fn stored(tools: &Path, path: &str, sha256: &str) -> PathBuf {
     store(tools).join(format!("{name:x}"))
 }
 
-/// Where a GDT's original text is.
+/// Where a GDT's text is, as its owner made it.
 pub(crate) fn stored_gdt(tools: &Path, layer: &Layer) -> PathBuf {
     stored(tools, &layer.path, &layer.sha256).with_extension("gdt")
 }
