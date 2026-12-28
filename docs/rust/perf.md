@@ -82,7 +82,7 @@ mid-run, Run then Close game, a two-project batch build, and project switches by
 15 launches). Private memory 102.8 MB after 5 cycles, 104.1 after 10, 104.2 after 15; handles 656–663; threads 67–71;
 no game process left behind; the app answered throughout.
 
-### Soak with outcome checks (`xtask/render/soak.sh`)
+### Soak with outcome checks (a script since removed)
 
 10 cycles on the final release build, 112 checks, 0 failures. Each cycle checks that a build saves "succeeded" and its
 log ends "Build completed successfully.", a cancelled build saves "cancelled" and leaves no dragon or gdtdb process, Run

@@ -1,6 +1,7 @@
 //! Workspace tasks. `cargo xtask check` is the one command to run before a commit; docs/rust/rules.md says what each
 //! step proves.
 
+mod fixture;
 mod layers;
 
 use std::ffi::OsStr;
@@ -61,8 +62,23 @@ fn main() -> ExitCode {
             Ok(steps) => check(&steps),
             Err(error) => fail(&format!("{error:#}")),
         },
-        _ => fail(&format!("usage: cargo xtask check [--no-windows | step…]\nsteps: {}", names())),
+        Some((task, folders)) if task == "fixture" => match fake_install(folders) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&format!("{error:#}")),
+        },
+        _ => fail(&format!(
+            "usage: cargo xtask check [--no-windows | step…]\n       cargo xtask fixture <write-to> [run-from]\nsteps: {}",
+            names()
+        )),
     }
+}
+
+/// Writes the fake install, once its tools are built. Its folders are Chase's, so nothing else is overwritten.
+fn fake_install(folders: &[String]) -> anyhow::Result<()> {
+    let to = Path::new(folders.first().context("cargo xtask fixture <write-to> [run-from]")?);
+    run(cargo(&root()?).args(["build", "-q", "-p", "xtask", "--bin", "fake-tool"]))?;
+    let tool = std::env::current_exe()?.with_file_name(format!("fake-tool{}", std::env::consts::EXE_SUFFIX));
+    fixture::write(&tool, to, folders.get(1).map_or(to, Path::new))
 }
 
 fn names() -> String {

@@ -4,6 +4,12 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 license.workspace = true
+default-run = "xtask"
+
+# Stands in for the Mod Tools in the fake install (`cargo xtask fixture`).
+[[bin]]
+name = "fake-tool"
+path = "src/fake_tool.rs"
 
 [dependencies]
 anyhow.workspace = true

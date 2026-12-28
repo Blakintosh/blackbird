@@ -11,7 +11,7 @@ build = ["cargo", "build", "-q", "-p", "blackbird", "-p", "chase", "--features",
 # A fake Black Ops III install and a data folder pointing at it; a fresh copy for every run.
 [data]
 env = "BLACKBIRD_DATA_DIR"
-fixture = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "xtask/fake-bo3/make.ps1", "-Data", "{dir}"]
+fixture = ["cargo", "run", "-q", "-p", "xtask", "--", "fixture", "{dir}", "{data}"]
 
 [env]
 BLACKBIRD_MICA = "0"
