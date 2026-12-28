@@ -1,6 +1,8 @@
 //! Workspace tasks. `cargo xtask check` is the one command to run before a commit; docs/rust/rules.md says what each
 //! step proves.
 
+mod layers;
+
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -12,17 +14,33 @@ use anyhow::{Context, bail};
 /// One check: its name, and what runs it. Cheap ones first, so a slip shows before anything is built.
 type Step = (&'static str, fn(&Path) -> anyhow::Result<()>);
 
+/// The step that opens real windows. CI has no desktop with a GPU, so `check --no-windows` leaves it out.
+const WINDOWS: &str = "scenarios";
+
 const STEPS: &[Step] = &[
     ("fmt", |root| run(cargo(root).args(["fmt", "--all", "--check"]))),
     ("copy", |root| titanium_lint(root, &["lint"])),
     ("tiers", |root| titanium_lint(root, &["gen-clippy", "--check"])),
+    ("layers", layers::check),
     ("deny", deny),
     ("clippy", |root| {
-        run(cargo(root).args(["clippy", "-q", "--workspace", "--all-targets", "--keep-going", "--", "-D", "warnings"]))
+        // With the harness's feature, so CI compiles that too.
+        run(cargo(root).args([
+            "clippy",
+            "-q",
+            "--workspace",
+            "--all-targets",
+            "--features",
+            "blackbird/chase",
+            "--keep-going",
+            "--",
+            "-D",
+            "warnings",
+        ]))
     }),
     ("lints-fire", lints_fire),
     ("test", |root| run(cargo(root).args(["test", "-q", "--workspace", "--all-targets"]))),
-    ("scenarios", scenarios),
+    (WINDOWS, scenarios),
 ];
 
 /// Every rule the app-tier fixture breaks, as clippy names it.
@@ -43,7 +61,7 @@ fn main() -> ExitCode {
             Ok(steps) => check(&steps),
             Err(error) => fail(&format!("{error:#}")),
         },
-        _ => fail(&format!("usage: cargo xtask check [step…]\nsteps: {}", names())),
+        _ => fail(&format!("usage: cargo xtask check [--no-windows | step…]\nsteps: {}", names())),
     }
 }
 
@@ -53,6 +71,9 @@ fn names() -> String {
 
 /// The steps named, or all of them.
 fn pick(wanted: &[String]) -> anyhow::Result<Vec<Step>> {
+    if wanted == ["--no-windows"] {
+        return Ok(STEPS.iter().filter(|(name, _)| *name != WINDOWS).copied().collect());
+    }
     if let Some(unknown) = wanted.iter().find(|w| STEPS.iter().all(|(name, _)| name != w)) {
         bail!("there is no step `{unknown}`. Steps: {}", names());
     }
@@ -61,7 +82,10 @@ fn pick(wanted: &[String]) -> anyhow::Result<Vec<Step>> {
 
 /// Runs every step, even after one fails, so one run shows everything there is to fix.
 fn check(steps: &[Step]) -> ExitCode {
-    let root = root();
+    let root = match root() {
+        Ok(root) => root,
+        Err(error) => return fail(&format!("{error:#}")),
+    };
     let mut failed = Vec::new();
     for (name, step) in steps {
         let start = Instant::now();
@@ -87,8 +111,11 @@ fn fail(text: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()
+/// The workspace `cargo xtask` was called in. Asked for now and not compiled in: checkouts that share a build folder
+/// share this binary, and it would go on checking the one that built it.
+fn root() -> anyhow::Result<PathBuf> {
+    let own = std::env::var_os("CARGO_MANIFEST_DIR").context("run this with `cargo xtask`")?;
+    Path::new(&own).parent().map(Path::to_path_buf).context("xtask has no workspace around it")
 }
 
 fn cargo(root: &Path) -> Command {
@@ -121,7 +148,10 @@ fn titanium_lint(root: &Path, args: &[&str]) -> anyhow::Result<()> {
 
 fn deny(root: &Path) -> anyhow::Result<()> {
     if !cargo(root).args(["deny", "--version"]).output().is_ok_and(|out| out.status.success()) {
-        say("      cargo-deny isn't installed, so CI checks this one");
+        if std::env::var_os("CI").is_some() {
+            bail!("cargo-deny isn't installed, or doesn't run");
+        }
+        say("      SKIPPED: cargo-deny isn't installed. CI checks this one");
         return Ok(());
     }
     run(cargo(root).args(["deny", "check"]))

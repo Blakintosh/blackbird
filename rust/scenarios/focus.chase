@@ -38,6 +38,8 @@ expect role:checkbox "Link" | focused
 key space
 expect role:checkbox "Link" | checked
 expect role:button "Run" | not disabled
+# It joins the order once the installed modules have been read.
+expect #modules
 key tab
 expect role:button "Linker: Dragon" | focused
 key tab

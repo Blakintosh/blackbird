@@ -9125,7 +9125,9 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde_json",
  "titanium-lint",
+ "toml 0.8.23",
 ]
 
 [[package]]

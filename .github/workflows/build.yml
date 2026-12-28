@@ -49,7 +49,7 @@ jobs:
         with:
           tool: cargo-deny
 
-      # Every step of `cargo xtask check` except `scenarios`, which opens real windows and needs a desktop with a GPU:
-      # run the whole of it before merging.
+      # Without the scenarios, which open real windows and need a desktop with a GPU: run the whole of
+      # `cargo xtask check` before merging.
       - name: Check
-        run: cargo xtask check fmt copy tiers deny clippy lints-fire test
+        run: cargo xtask check --no-windows

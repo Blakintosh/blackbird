@@ -28,6 +28,10 @@ path = "crates/bb-fsops/clippy.toml"
 tier = "platform"
 
 [[clippy.file]]
+path = "crates/bb-packages/clippy.toml"
+tier = "platform"
+
+[[clippy.file]]
 path = "crates/bb-services/clippy.toml"
 tier = "platform"
 

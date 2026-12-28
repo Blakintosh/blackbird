@@ -1,15 +1,16 @@
 # Checks
 
 `cargo xtask check` runs everything below, cheapest first, and carries on past a failure so one run shows all of it.
-Run it before a commit. `cargo xtask check clippy test` runs just those steps. CI runs all but `scenarios`, which
-opens real windows.
+Run it before a commit. `cargo xtask check clippy test` runs just those steps. CI runs `cargo xtask check --no-windows`:
+all but `scenarios`, which opens real windows.
 
 | Step | Proves |
 |---|---|
 | `fmt` | rustfmt, with `rustfmt.toml` |
 | `copy` | titanium-lint's rules over the source: copy, rendering, escape hatches. `cargo run -p titanium-lint -- explain <ID>` in titanium-kit says what one wants. |
 | `tiers` | Each crate's generated `clippy.toml` matches the kit's tiers and `titanium-lint.toml` |
-| `deny` | Licences, sources, advisories, and who may depend on what (`deny.toml`). Skipped locally without cargo-deny. |
+| `layers` | Every crate has a tier, and depends only on what its tier may use |
+| `deny` | Licences, sources, advisories, and who may use the few crates `deny.toml` guards. Skipped locally without cargo-deny. |
 | `clippy` | The workspace lints and the tiers, with warnings as errors |
 | `lints-fire` | The app tier still catches a deliberately broken crate, so a GPUI bump can't switch a rule off |
 | `test` | Every unit and integration test |
@@ -26,6 +27,9 @@ Clippy reads the nearest `clippy.toml` and doesn't merge them, so the files are 
 | core | `bb-core`, `bb-settings`, `bb-export2rust` | All IO, threads, the environment and clocks |
 | platform | the effect crates, `bo3` | Sleeping |
 | base | `xtask` | — |
+
+A core crate depends only on core crates, and a platform crate on core and platform ones. GPUI and Titanium are the
+app's alone. A new crate needs an entry in `titanium-lint.toml` before `layers` passes.
 
 Everywhere: no `unwrap`, `expect` or `panic!` outside tests, no prints, no `unsafe` without a `SAFETY:` comment.
 
