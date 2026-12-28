@@ -211,7 +211,7 @@ impl RenameForm {
         );
         let body = vstack()
             .gap(Space::S4)
-            .child(Field::new("New folder name", TextField::new(&self.name).locked(busy)).error(error))
+            .child(Field::input("New folder name", TextField::new(&self.name).locked(busy)).error(error))
             .child(text(Text::Body, explanation).fg(Fg::Muted));
         let submit = this.clone();
         DialogSpec::new(format!("Rename {current}"), body, Verb::new("Rename"), move |window, cx| {

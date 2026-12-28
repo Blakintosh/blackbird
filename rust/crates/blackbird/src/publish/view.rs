@@ -258,7 +258,12 @@ impl PublishModel {
             .on_action::<BbBold>(edits(m, |model, w, cx| model.format_description(Format::Bold, w, cx)))
             .on_action::<BbItalic>(edits(m, |model, w, cx| model.format_description(Format::Italic, w, cx)))
             .on_action::<BbUnderline>(edits(m, |model, w, cx| model.format_description(Format::Underline, w, cx)))
-            .child(TextArea::new(&self.description, AreaHeight::Tall).mono().locked(self.locked().is_some()));
+            .child(
+                TextArea::new(&self.description, AreaHeight::Tall)
+                    .accessible_name("Description")
+                    .mono()
+                    .locked(self.locked().is_some()),
+            );
         vstack()
             .gap(Space::S2)
             .child(
@@ -465,7 +470,9 @@ impl PublishModel {
             .child(
                 hstack()
                     .gap(Space::S2)
-                    .child(vstack().grow().child(TextField::new(&self.thumbnail).locked(self.locked().is_some())))
+                    .child(vstack().grow().child(
+                        TextField::new(&self.thumbnail).accessible_name("Thumbnail").locked(self.locked().is_some()),
+                    ))
                     .child(browse),
             )
             .children(problem(&self.checks, Section::Thumbnail))

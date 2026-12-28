@@ -214,7 +214,7 @@ impl InfoForm {
         let busy = self.submission.busy();
         let names = hstack()
             .gap(Space::S4)
-            .child(vstack().grow().child(Field::new("Display name", TextField::new(&self.display).locked(busy))))
+            .child(vstack().grow().child(Field::input("Display name", TextField::new(&self.display).locked(busy))))
             .child(vstack().grow().child(Field::new(
                 "Category",
                 form::category_field("info-category-pick", &self.category, &self.suggestions, busy),
@@ -251,7 +251,7 @@ impl InfoForm {
             .child(Field::new("Folder", folder))
             .child(Field::new("Workshop", self.workshop()))
             .children((!self.modules.is_empty()).then(|| Field::new("Modules", self.module_fields(cx))))
-            .child(Field::new("Notes", TextArea::new(&self.notes, AreaHeight::Short).locked(busy)));
+            .child(Field::input("Notes", TextArea::new(&self.notes, AreaHeight::Short).locked(busy)));
 
         let (save, restore) = (this.clone(), this.clone());
         let kind = if self.target.kind == ProjectKind::Map { "Map" } else { "Mod" };
@@ -311,7 +311,7 @@ impl InfoForm {
                         .collect();
                     rows.child(Field::new(label, MenuButton::new(id, value, entries).outlined()))
                 }
-                _ => rows.child(Field::new(label, TextField::new(&input))),
+                _ => rows.child(Field::input(label, TextField::new(&input))),
             };
             if let Some(help) = &c.setting.description {
                 rows = rows.child(text(Text::Caption, help.clone()).fg(Fg::Muted));

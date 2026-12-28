@@ -205,7 +205,7 @@ fn open_save_prompt(bench: Entity<Workbench>, suggested: String, window: &mut Wi
         let (bench, tried) = (bench.clone(), tried.clone());
         DialogSpec::new(
             "Save build preset",
-            Field::new("Name", TextField::new(&input)).error(shown),
+            Field::input("Name", TextField::new(&input)).error(shown),
             Verb::new("Save"),
             move |window, cx| match problem {
                 Some(_) => tried.update(cx, |t, cx| {

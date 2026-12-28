@@ -236,7 +236,7 @@ fn body(model: &Entity<DvarsDialog>, m: &DvarsDialog) -> impl IntoElement {
     let search = search.child(SearchField::new(&m.search));
     vstack()
         .gap(Space::S4)
-        .child(Field::new("Run options · Dev and Ship", TextField::new(&m.run_options).mono()))
+        .child(Field::input("Run options · Dev and Ship", TextField::new(&m.run_options).mono()))
         .child(
             vstack()
                 .gap(Space::S2)
@@ -266,7 +266,7 @@ fn rows(model: &Entity<DvarsDialog>, range: Range<usize>, cx: &App) -> Vec<AnyEl
                     .on_toggle(move |v, _, cx| model.update(cx, |m, cx| m.set_bool(index, v, cx)))
                     .into_any_element()
             } else if m.editing == Some(index) {
-                TextField::new(&m.editor).mono().into_any_element()
+                TextField::new(&m.editor).accessible_name(name.clone()).mono().into_any_element()
             } else {
                 let model = model.clone();
                 let shown = value.text();

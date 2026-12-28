@@ -179,14 +179,14 @@ impl DuplicateForm {
         let error = if self.show_error { self.compute_error(cx) } else { None };
         let details = hstack()
             .gap(Space::S4)
-            .child(vstack().grow().child(Field::new("Display name", TextField::new(&self.display).locked(busy))))
+            .child(vstack().grow().child(Field::input("Display name", TextField::new(&self.display).locked(busy))))
             .child(vstack().grow().child(Field::new(
                 "Category",
                 form::category_field("duplicate-category-pick", &self.category, &self.suggestions, busy),
             )));
         let body = vstack()
             .gap(Space::S4)
-            .child(Field::new("New name", TextField::new(&self.name).locked(busy)).error(error))
+            .child(Field::input("New name", TextField::new(&self.name).locked(busy)).error(error))
             .child(details);
         let submit = this.clone();
         DialogSpec::new(format!("Duplicate {}", self.shown), body, Verb::new("Duplicate"), move |window, cx| {

@@ -324,7 +324,10 @@ fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor, cx: &App) -> impl IntoElem
         let path = input.read(cx).value().to_string();
         let tail = (path.chars().count() > 48)
             .then(|| crate::project_ops::folder_text(Text::MonoSmall, std::path::Path::new(&path)));
-        let row = hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(input).mono())).child(button);
+        let row = hstack()
+            .gap(Space::S2)
+            .child(vstack().grow().child(TextField::new(input).accessible_name(label).mono()))
+            .child(button);
         Field::new(label, vstack().gap(Space::S1).child(row).children(tail))
     };
     let detect = {

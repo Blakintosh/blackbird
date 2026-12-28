@@ -299,7 +299,7 @@ impl NewItemForm {
                 .size(ControlSize::Compact)
                 .on_click(move |_, window, cx| this.update(cx, |f, cx| f.apply_prefix_fix(window, cx)))
         });
-        let name_field = Field::new("Name", TextField::new(&self.name).locked(busy))
+        let name_field = Field::input("Name", TextField::new(&self.name).locked(busy))
             .error(name_error)
             .hint(self.hint())
             .action(fix_button);
@@ -324,7 +324,7 @@ impl NewItemForm {
         let row = hstack().gap(Space::S4).child(Field::new("Type", kind_pick)).child(vstack().grow().child(second));
         let details = hstack()
             .gap(Space::S4)
-            .child(vstack().grow().child(Field::new("Display name", TextField::new(&self.display).locked(busy))))
+            .child(vstack().grow().child(Field::input("Display name", TextField::new(&self.display).locked(busy))))
             .child(vstack().grow().child(Field::new(
                 "Category",
                 form::category_field("category-pick", &self.category, &self.suggestions, busy),

@@ -77,6 +77,31 @@ expect role:dialog "New map or mod"
 key escape
 key escape
 
+# In a dialog too: Enter on Cancel cancels. From a text field it is the dialog's default action.
+key ctrl-k
+type Edit launch config
+key enter
+expect role:dialog "Launch config"
+type +set cancelled 1
+key shift-tab shift-tab
+expect #dialog-cancel | focused
+key enter
+expect no role:dialog "Launch config"
+key ctrl-k
+type Edit launch config
+key enter
+expect role:dialog "Launch config"
+expect role:textinput "Run options · Dev and Ship" | value = 
+type +set saved 1
+key enter
+expect no role:dialog "Launch config"
+key ctrl-k
+type Edit launch config
+key enter
+expect role:textinput "Run options · Dev and Ship" | value = +set saved 1
+key escape
+expect no role:dialog "Launch config"
+
 # In the smallest window the build options scroll, and Tab brings what it reaches into view: Space must never change
 # something out of sight.
 set size 880x520

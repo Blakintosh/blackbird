@@ -66,7 +66,7 @@ fn open_prompt(m: Entity<PublishModel>, kind: Prompt, window: &mut Window, cx: &
         let model = m.read(cx);
         let renaming = (kind == Prompt::Rename).then(|| model.active_profile().id.clone());
         let problem = form::validate_version_name(&name, &model.profiles.profiles, renaming.as_deref());
-        let field = Field::new("Name", TextField::new(&input)).error(problem.clone());
+        let field = Field::input("Name", TextField::new(&input)).error(problem.clone());
         let m = m.clone();
         let spec = DialogSpec::new(kind.title(), field, Verb::new(kind.verb()), move |window, cx| {
             let name = name.clone();
