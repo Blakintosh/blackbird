@@ -86,7 +86,7 @@ pub enum ChangeError {
     TargetExists(PathBuf),
     /// Another map's source is where this one's would go (the message from [`map_source_conflict`]).
     MapSourceConflict(String),
-    /// The folder couldn't be moved or copied. For Duplicate, the half-made copy has been removed.
+    /// A file or folder couldn't be read, changed or moved. Everything is back as it was.
     Io { path: PathBuf, source: io::Error },
     /// Duplicate only: the copy's `workshop.json` couldn't be written. The copy has been removed.
     Workshop(WorkshopFileError),
@@ -98,7 +98,9 @@ impl fmt::Display for ChangeError {
             Self::FolderMissing(_) => f.write_str("A folder it needed isn't there any more."),
             Self::TargetExists(path) => write!(f, "A project folder already exists at {}.", path.display()),
             Self::MapSourceConflict(message) => f.write_str(message),
-            Self::Io { source, .. } => f.write_str(text::describe_io(source)),
+            Self::Io { path, source } => {
+                write!(f, "{} ({})", text::describe_io(source), path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+            }
             Self::Workshop(error) => error.fmt(f),
         }
     }
@@ -106,7 +108,7 @@ impl fmt::Display for ChangeError {
 
 impl std::error::Error for ChangeError {}
 
-/// A step that failed after the folder had already moved.
+/// A step that failed.
 #[derive(Debug)]
 pub enum StepError {
     Io { path: PathBuf, source: io::Error },
@@ -128,8 +130,8 @@ fn io_at(path: &Path) -> impl FnOnce(io::Error) -> StepError + '_ {
     move |source| StepError::Io { path: path.to_path_buf(), source }
 }
 
-/// The project is renamed (its folder moved) but some files inside still use the old name (C#
-/// `PartialRenameException`). The settings must still follow the new key.
+/// The project is renamed, but its Workshop files still use the old name, or a failed rename couldn't be taken back
+/// (C# `PartialRenameException`). The settings must still follow the new key.
 #[derive(Debug)]
 pub struct PartialRename {
     pub old_name: String,
@@ -161,7 +163,7 @@ pub struct Renamed {
     /// For maps: every project's QuickLaunchMap equal to `.0` (ignoring case) becomes `.1` (BB-RUNMAP-05; see
     /// [`renamed_quick_launch_map`]).
     pub quick_launch_map: Option<(String, String)>,
-    /// Set when a step after the folder move failed.
+    /// Set when the project moved but not everything followed.
     pub partial: Option<PartialRename>,
 }
 
@@ -192,7 +194,7 @@ pub fn renamed_quick_launch_map(current: &str, old: &str, new: &str) -> Option<S
 
 /// Renames the project folder, the name inside its text-like files and in its file and folder names, the map source,
 /// and the Workshop folder name, type and title (keeping its Workshop identity). A case-only rename goes through a
-/// temporary name.
+/// temporary name. All or nothing: when a file can't be changed, what was already done is undone and the error names it.
 pub fn rename_project(change: &ProjectChange<'_>) -> Result<RenameOutcome, ChangeError> {
     let new_name = change.new_name();
     if change.old_name == new_name {
@@ -210,18 +212,22 @@ pub fn rename_project(change: &ProjectChange<'_>) -> Result<RenameOutcome, Chang
     if let Some(conflict) = map_source_conflict(change.game, change.kind, change.old_name, new_name) {
         return Err(ChangeError::MapSourceConflict(conflict));
     }
-    move_path(change.folder, &target)
-        .map_err(|source| ChangeError::Io { path: change.folder.to_path_buf(), source })?;
-
-    // Once the folder has moved the project *is* renamed: a failure from here on is reported as partial.
     let tokens = TokenReplacer::new(change.old_name, new_name);
-    let follow_up = (|| {
-        rename_references_in_place(&target, &tokens)?;
+    let mut undo = Undo::default();
+    let moved = undo.rename(change.folder, &target).and_then(|()| {
+        rename_references_in_place(&target, &tokens, &mut undo)?;
         if change.kind == ProjectKind::Map {
-            rename_map_source_in_place(change.game, change.old_name, new_name, &tokens)?;
+            rename_map_source_in_place(change.game, change.old_name, new_name, &tokens, &mut undo)?;
         }
-        update_renamed_workshop_identity(&target, change.kind, new_name, &change.display_name())
-    })();
+        Ok(())
+    });
+    let follow_up = match moved {
+        // The Workshop files hold nothing the project needs to build, and a damaged one mustn't keep the old name on
+        // everything else: a failure here is reported, not undone.
+        Ok(()) => update_renamed_workshop_identity(&target, change.kind, new_name, &change.display_name()),
+        Err(StepError::Io { path, source }) if undo.roll_back().is_ok() => return Err(ChangeError::Io { path, source }),
+        Err(cause) => Err(cause),
+    };
 
     Ok(RenameOutcome::Renamed(Box::new(Renamed {
         old_key: ProjectKey::new(change.kind, change.old_name),
@@ -237,6 +243,44 @@ pub fn rename_project(change: &ProjectChange<'_>) -> Result<RenameOutcome, Chang
     })))
 }
 
+/// What a rename has done so far, to take back in reverse when a later step fails.
+#[derive(Default)]
+struct Undo(Vec<UndoStep>);
+
+enum UndoStep {
+    Move { from: PathBuf, to: PathBuf },
+    Contents { path: PathBuf, before: Vec<u8> },
+}
+
+impl Undo {
+    fn rename(&mut self, from: &Path, to: &Path) -> Result<(), StepError> {
+        move_path(from, to).map_err(io_at(from))?;
+        if from != to {
+            self.0.push(UndoStep::Move { from: from.to_path_buf(), to: to.to_path_buf() });
+        }
+        Ok(())
+    }
+
+    /// Replaces the name inside a text file, keeping its encoding. A file without it isn't written.
+    fn replace_tokens(&mut self, path: &Path, tokens: &TokenReplacer) -> Result<(), StepError> {
+        let before = fs::read(path).map_err(io_at(path))?;
+        let content = text::decode(&before);
+        let replaced = tokens.replace(&content.text);
+        if replaced != content.text {
+            text::write_text(path, &replaced, content.encoding, WriteMode::Replace).map_err(io_at(path))?;
+            self.0.push(UndoStep::Contents { path: path.to_path_buf(), before });
+        }
+        Ok(())
+    }
+
+    fn roll_back(self) -> io::Result<()> {
+        self.0.into_iter().rev().try_for_each(|step| match step {
+            UndoStep::Move { from, to } => move_path(&to, &from),
+            UndoStep::Contents { path, before } => crate::atomic::write(&path, before),
+        })
+    }
+}
+
 /// Moves a file or folder, refusing to replace anything; a case-only change goes through a temporary name, since
 /// Windows sees one entry.
 fn move_path(source: &Path, target: &Path) -> io::Result<()> {
@@ -247,7 +291,10 @@ fn move_path(source: &Path, target: &Path) -> io::Result<()> {
         let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let temp = source.with_file_name(format!("{name}.{}.renaming", uuid::Uuid::new_v4().simple()));
         fs::rename(source, &temp)?;
-        return fs::rename(&temp, target);
+        return fs::rename(&temp, target).inspect_err(|_| {
+            // Back under its own name; if even that fails, the first error is the one worth reporting.
+            let _ = fs::rename(&temp, source);
+        });
     }
     if fs::symlink_metadata(target).is_ok() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", target.display())));
@@ -262,43 +309,39 @@ fn renamed_path(path: &Path, tokens: &TokenReplacer) -> PathBuf {
 
 /// Replaces the name inside every text-like file, then in file names, then folder names, deepest first: renaming
 /// an entry only changes the paths below it, which are already done. The first failure stops the rest.
-fn rename_references_in_place(folder: &Path, tokens: &TokenReplacer) -> Result<(), StepError> {
+fn rename_references_in_place(folder: &Path, tokens: &TokenReplacer, undo: &mut Undo) -> Result<(), StepError> {
     let (mut files, mut folders) = crate::walk::entries_recursive(folder).map_err(io_at(folder))?;
     for file in files.iter().filter(|f| is_text_like(f)) {
-        let content = text::read_text(file).map_err(io_at(file))?;
-        let replaced = tokens.replace(&content.text);
-        if replaced != content.text {
-            text::write_text(file, &replaced, content.encoding, WriteMode::Replace).map_err(io_at(file))?;
-        }
+        undo.replace_tokens(file, tokens)?;
     }
     files.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
     folders.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
     for entry in files.iter().chain(&folders) {
-        move_path(entry, &renamed_path(entry, tokens)).map_err(io_at(entry))?;
+        undo.rename(entry, &renamed_path(entry, tokens))?;
     }
     Ok(())
 }
 
-fn rename_map_source_in_place(game: &Path, old: &str, new: &str, tokens: &TokenReplacer) -> Result<(), StepError> {
+fn rename_map_source_in_place(
+    game: &Path,
+    old: &str,
+    new: &str,
+    tokens: &TokenReplacer,
+    undo: &mut Undo,
+) -> Result<(), StepError> {
     let source = map_source_path(game, old);
     if !source.is_file() {
         return Ok(());
     }
     let target = map_source_path(game, new);
-    if same_ignoring_case(&source, &target) {
-        let content = text::read_text(&source).map_err(io_at(&source))?;
-        let replaced = tokens.replace(&content.text);
-        if replaced != content.text {
-            text::write_text(&source, &replaced, content.encoding, WriteMode::Replace).map_err(io_at(&source))?;
-        }
-        return move_path(&source, &target).map_err(io_at(&source));
+    undo.replace_tokens(&source, tokens)?;
+    if let Some(folder) = target.parent() {
+        fs::create_dir_all(folder).map_err(io_at(folder))?;
     }
-    copy_file_with_rename(&source, &target, tokens).map_err(io_at(&target))?;
-    fs::remove_file(&source).map_err(io_at(&source))?;
-    if let Some(folder) = source.parent()
-        && fs::read_dir(folder).is_ok_and(|mut e| e.next().is_none())
-    {
-        fs::remove_dir(folder).map_err(io_at(folder))?;
+    undo.rename(&source, &target)?;
+    // The prefix folder it left behind goes when it's empty (`remove_dir` refuses any other).
+    if let Some(folder) = source.parent() {
+        let _ = fs::remove_dir(folder);
     }
     Ok(())
 }
@@ -355,10 +398,13 @@ pub fn duplicate_project(change: &ProjectChange<'_>) -> Result<Duplicated, Chang
     }
 
     let tokens = TokenReplacer::new(change.old_name, new_name);
+    // Filled under a name of its own, then moved into place whole: what's removed on a failure is only ever this
+    // call's, and a copy cut short is never taken for a project.
+    let staging = target.with_file_name(format!("{new_name}.{}.copying", uuid::Uuid::new_v4().simple()));
     let mut copied_map_source = None;
     let result = (|| {
-        fs::create_dir_all(&target).map_err(io_at(&target))?;
-        copy_directory_with_rename(change.folder, &target, &tokens)?;
+        copy_directory_with_rename(change.folder, &staging, &tokens)?;
+        reset_copied_workshop_identity(&staging, change.kind, new_name, &change.display_name())?;
         if change.kind == ProjectKind::Map {
             let source = map_source_path(change.game, change.old_name);
             if source.is_file() {
@@ -367,7 +413,7 @@ pub fn duplicate_project(change: &ProjectChange<'_>) -> Result<Duplicated, Chang
                 copied_map_source = Some(map_target);
             }
         }
-        reset_copied_workshop_identity(&target, change.kind, new_name, &change.display_name())
+        move_path(&staging, &target).map_err(io_at(&target))
     })();
 
     match result {
@@ -377,8 +423,7 @@ pub fn duplicate_project(change: &ProjectChange<'_>) -> Result<Duplicated, Chang
             map_source: copied_map_source,
         }),
         Err(error) => {
-            // This call made the folder and map source, so a half-finished copy is ours to remove.
-            let _ = fs::remove_dir_all(&target);
+            let _ = fs::remove_dir_all(&staging);
             if let Some(map) = &copied_map_source {
                 let _ = fs::remove_file(map);
             }
@@ -402,7 +447,7 @@ fn skip_when_duplicating(path: &Path, is_dir: bool) -> bool {
 }
 
 fn copy_directory_with_rename(source: &Path, target: &Path, tokens: &TokenReplacer) -> Result<(), StepError> {
-    fs::create_dir_all(target).map_err(io_at(target))?;
+    fs::create_dir(target).map_err(io_at(target))?;
     let (files, folders) = crate::walk::entries(source).map_err(io_at(source))?;
     for folder in folders.iter().filter(|f| !skip_when_duplicating(f, true)) {
         let child = target.join(renamed_path(folder, tokens).file_name().unwrap_or_default());
@@ -415,16 +460,13 @@ fn copy_directory_with_rename(source: &Path, target: &Path, tokens: &TokenReplac
     Ok(())
 }
 
-/// Copies a file under its new name, never over an existing one; text keeps its encoding.
+/// Copies a file into the new copy under its new name; text keeps its encoding and never lands on an existing file.
 fn copy_file_with_rename(source: &Path, target: &Path, tokens: &TokenReplacer) -> io::Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
     if !is_text_like(source) {
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-        io::copy(&mut input, &mut output)?;
-        return Ok(());
+        return fs::copy(source, target).map(drop);
     }
     let content = text::read_text(source)?;
     text::write_text(target, &tokens.replace(&content.text), content.encoding, WriteMode::CreateNew)

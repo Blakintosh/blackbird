@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::archive::Activity;
-use crate::change;
+use crate::change::{self, Lock};
 use crate::inspect::read;
 use crate::plan::{Plan, Prefer, Removal};
 use crate::state::{Package, State};
@@ -20,6 +20,7 @@ pub struct Installed {
 
 /// Installs a package, or updates the installed one with the same name.
 pub fn install(tools: &Path, package: &Path, prefer: Prefer, activity: &Activity) -> Result<Installed> {
+    let _lock = Lock::take(tools)?;
     let state = change::recover(tools)?;
     state.save(tools)?;
     let result = place(tools, package, state.clone(), prefer, activity);
@@ -39,6 +40,7 @@ fn place(tools: &Path, package: &Path, state: State, prefer: Prefer, activity: &
 
 /// Removes an installed package. Files other packages have too become their copies.
 pub fn remove(tools: &Path, id: u32) -> Result<Removal> {
+    let _lock = Lock::take(tools)?;
     let state = change::recover(tools)?;
     let folder = state.packages.iter().find(|p| p.id == id).map(|p| backups(tools, p)).unwrap_or_default();
     let mut plan = Plan::new(tools, state)?;
@@ -48,6 +50,7 @@ pub fn remove(tools: &Path, id: u32) -> Result<Removal> {
 
 /// Undoes whatever an install or removal left half done.
 pub fn recover(tools: &Path) -> Result<()> {
+    let _lock = Lock::take(tools)?;
     change::recover(tools).map(drop)
 }
 

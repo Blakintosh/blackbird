@@ -15,3 +15,4 @@ pub mod settings;
 pub mod tools;
 pub mod launchers;
 pub mod crash;
+pub mod writes;

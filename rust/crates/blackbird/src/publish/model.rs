@@ -14,6 +14,7 @@ use bb_workshop::form::{self, WORKSHOP_TAGS};
 use bb_workshop::model::{Profile, Profiles, RemoteItem, Visibility, WorkshopItem};
 use bb_workshop::preflight::{self, Check, Section};
 use bb_workshop::steam::Cancel;
+use bb_services::writes::{self, Queued};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
@@ -161,20 +162,30 @@ impl PublishModel {
         false
     }
 
-    /// The dialog closed: an edit still waiting is saved now, even though this model is about to go.
+    /// The dialog closed: an edit still waiting is saved now, even though this model is about to go. A save that
+    /// fails says so in the main window.
     pub(super) fn closed(&mut self, cx: &mut Context<Self>) {
         if !self.pending_autosave {
             return;
         }
         self.pending_autosave = false;
         self.store_form(cx);
-        let zone = self.zone.clone();
-        let mut profiles = self.profiles.clone();
-        let mut active = self.form_item_from(cx);
-        cx.guarded_spawn(async move {
-            files::save_workshop_files(&zone, &mut profiles, &mut active).ok();
+        let saved = self.queue_save(cx);
+        let (bench, name) = (self.bench.clone(), self.name.clone());
+        // detach: the dialog (and this model with its tasks) is closing; only a failure is left to report.
+        cx.spawn(async move |_, cx| {
+            let failure = match saved.done().await {
+                Some(Ok(_)) => return,
+                Some(Err(e)) => e.to_string(),
+                None => "It stopped unexpectedly.".to_string(),
+            };
+            bench
+                .update(cx, |b, cx| {
+                    b.status = Some(format!("Couldn't save {name}'s Workshop draft. {failure}").into());
+                    cx.notify();
+                })
+                .ok();
         })
-        // detach: the dialog (and this model with its tasks) is closing; the last edit must still reach the disk.
         .detach();
     }
 
@@ -328,23 +339,27 @@ impl PublishModel {
         self.save_draft(Some(format!("Draft autosaved {time}")), cx);
     }
 
+    /// Queues the versions file and `workshop.json` as they are now; saves land in the order they're made, even
+    /// after the dialog closes.
+    fn queue_save(&self, cx: &App) -> Queued<Result<files::SaveOutcome, files::WorkshopFileError>> {
+        let zone = self.zone.clone();
+        let mut profiles = self.profiles.clone();
+        let mut active = self.form_item_from(cx);
+        writes::queue(move || files::save_workshop_files(&zone, &mut profiles, &mut active))
+    }
+
     /// Writes the versions file and `workshop.json` off the UI thread, one save after another. `done` is the
     /// footer line once it lands.
     pub(super) fn save_draft(&mut self, done: Option<String>, cx: &mut Context<Self>) {
         self.store_form(cx);
-        let zone = self.zone.clone();
-        let mut profiles = self.profiles.clone();
-        let mut active = self.form_item_from(cx);
+        let saved = self.queue_save(cx);
         let previous = self.save.take();
         self.save = Some(cx.spawn(async move |this, cx| {
+            // The one before still has moved media or an error to hand over.
             if let Some(previous) = previous {
                 previous.await;
             }
-            let saved = cx
-                .guarded_spawn(async move {
-                    files::save_workshop_files(&zone, &mut profiles, &mut active).map_err(|e| (e.to_string(), detail_of(&e)))
-                })
-                .await;
+            let Some(saved) = saved.done().await else { return };
             this.update(cx, |this, cx| {
                 match saved {
                     Ok(outcome) => {
@@ -354,7 +369,7 @@ impl PublishModel {
                             this.draft_status = done;
                         }
                     }
-                    Err((message, detail)) => this.show_error(format!("Couldn't save the Workshop draft. {message}"), Some(detail)),
+                    Err(e) => this.show_error(format!("Couldn't save the Workshop draft. {e}"), Some(detail_of(&e))),
                 }
                 cx.notify();
             })

@@ -376,14 +376,35 @@ impl ComponentIo {
         Ok(())
     }
 
-    /// Removes the `.old` and `.new` files an earlier install left beside the components' files.
+    /// Clears what an earlier install left beside the components' files, putting back one that was cut off.
     pub fn clean_leftovers(&self) {
         for spec in specs() {
-            for file in spec.files {
-                let target = self.root_of(spec).join(normalize_bundle_path(file.path).replace('/', "\\"));
-                feed::try_delete(&crate::app::io::with_suffix(&target, ".old"));
-                feed::try_delete(&crate::app::io::with_suffix(&target, ".new"));
+            self.recover(spec);
+        }
+    }
+
+    /// Clears `spec`'s `.old` and `.new` files. A swap that was cut off (a file moved away with nothing in its place,
+    /// or new files still waiting beside ones already swapped) is undone first, so its files are all one version.
+    pub(super) fn recover(&self, spec: &ComponentSpec) {
+        let beside = |target: &Path, suffix| crate::app::io::with_suffix(target, suffix);
+        let targets: Vec<PathBuf> =
+            spec.files.iter().map(|f| self.root_of(spec).join(normalize_bundle_path(f.path).replace('/', "\\"))).collect();
+        let has_old = |t: &PathBuf| beside(t, ".old").is_file();
+        let cut_off = targets.iter().any(|t| has_old(t) && !t.is_file())
+            || (targets.iter().any(has_old) && targets.iter().any(|t| beside(t, ".new").is_file()));
+        if cut_off {
+            for target in targets.iter().filter(|t| has_old(t)) {
+                if let Err(error) = std::fs::rename(beside(target, ".old"), target) {
+                    self.log(&format!("{}: an interrupted install left {} to put back: {error}", spec.display_name, target.display()));
+                    // Kept for the next try.
+                    return;
+                }
             }
+            self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
+        }
+        for target in &targets {
+            feed::try_delete(&beside(target, ".old"));
+            feed::try_delete(&beside(target, ".new"));
         }
     }
 }

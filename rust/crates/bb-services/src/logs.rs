@@ -31,9 +31,7 @@ pub fn save_log(data_dir: &Path, project_key: &str, text: &str) -> std::io::Resu
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("log.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &path)
+    bb_fsops::atomic::write(&path, text)
 }
 
 /// Deletes a project's saved log (Clear log, BB-LOG-07). A missing file is fine. Call from a background task.

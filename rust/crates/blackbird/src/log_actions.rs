@@ -162,11 +162,7 @@ impl Workbench {
         });
         self.status = None;
         // Best effort: the result is already cleared in settings.
-        cx.guarded_spawn(async move {
-            bb_services::logs::delete_saved_log(&bb_services::logs::data_dir(), &key).ok();
-        })
-        // detach: a one-shot delete of a small file that must finish even if another log action starts.
-        .detach();
+        bb_services::writes::queue(move || bb_services::logs::delete_saved_log(&bb_services::logs::data_dir(), &key).ok());
         cx.notify();
     }
 

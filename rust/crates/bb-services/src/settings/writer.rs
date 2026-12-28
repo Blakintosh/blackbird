@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use bb_settings::{Settings, to_json};
 
-use super::atomic::write_atomic;
 use super::load::{WritesBlocked, with_suffix};
 
 /// C#'s `_settingsSaveTimer`: a save waits until changes have stopped for this long.
@@ -200,5 +199,5 @@ fn write_settings(path: &Path, settings: &Settings, backup: &Path) -> std::io::R
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    write_atomic(path, to_json(settings).as_bytes(), Some(backup))
+    bb_fsops::atomic::write_with_backup(path, to_json(settings), backup)
 }

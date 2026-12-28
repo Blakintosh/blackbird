@@ -10,7 +10,8 @@ use zip::{DateTime, ZipWriter};
 
 use super::*;
 use crate::archive::{check_path, join};
-use crate::change::{Step, move_file};
+use crate::change::{Lock, Step, commit, move_file};
+use crate::inspect::hash_bytes;
 use crate::state::{State, store, stored};
 
 /// Later than any file the tests write.
@@ -305,23 +306,52 @@ fn an_install_cut_off_part_way_is_undone_next_time() {
     let names = ["share/raw/new.gsc", "texture_assets/a.png", "texture_assets/b.png"];
     let step = |(i, path): (usize, &&str)| Step {
         path: (*path).into(),
-        from: (i > 0).then(|| "mine".into()),
-        to: Some("theirs".into()),
+        from: (i > 0).then(|| hash_bytes(b"mine")),
+        to: Some(hash_bytes(b"theirs")),
         touch: false,
     };
+    let (mine, theirs) = (hash_bytes(b"mine"), hash_bytes(b"theirs"));
     let mut state = State::default();
     state.change = names.iter().enumerate().map(step).collect();
-    state.save(&f.tools).unwrap();
-    for path in names {
-        fs::write(stored(&f.tools, path, "theirs"), "theirs").unwrap();
-    }
-    // The first file is in place, the second is only put away, and the third wasn't reached.
-    move_file(&stored(&f.tools, names[0], "theirs"), &join(&f.tools, names[0])).unwrap();
-    move_file(&join(&f.tools, names[1]), &stored(&f.tools, names[1], "mine")).unwrap();
-
+    let cut_off = || {
+        state.save(&f.tools).unwrap();
+        for path in names {
+            fs::write(stored(&f.tools, path, &theirs), "theirs").unwrap();
+        }
+        // The first file is in place, the second is only put away, and the third wasn't reached.
+        move_file(&stored(&f.tools, names[0], &theirs), &join(&f.tools, names[0])).unwrap();
+        move_file(&join(&f.tools, names[1]), &stored(&f.tools, names[1], &mine)).unwrap();
+    };
+    cut_off();
     recover(&f.tools).unwrap();
     assert_eq!(f.files(), before);
     assert_eq!(f.leftovers(), 0);
+
+    // Edited before Packages was opened again: neither edit is lost.
+    cut_off();
+    move_file(&stored(&f.tools, names[1], &theirs), &join(&f.tools, names[1])).unwrap();
+    f.put(names[0], "edited");
+    f.put(names[1], "edited");
+    recover(&f.tools).unwrap();
+    assert_eq!(f.get(names[0]).as_deref(), Some("edited"));
+    assert_eq!(f.get(names[1]).as_deref(), Some("mine"));
+    assert_eq!(f.get(".blackbird/backups/Edited/texture_assets/a.png").as_deref(), Some("edited"));
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn a_file_saved_while_a_change_runs_stops_it() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "looked at");
+    f.put("texture_assets/b.png", "saved since");
+    let removed = |path: &str| Step { path: path.into(), from: Some(hash_bytes(b"looked at")), to: None, touch: false };
+    let (steps, before) = (vec![removed("texture_assets/a.png"), removed("texture_assets/b.png")], f.files());
+    let error = commit(&f.tools, &State::default(), &State::default(), steps, || Ok(())).unwrap_err();
+    assert!(format!("{error:#}").contains("b.png was changed while this ran"), "{error:#}");
+    assert_eq!(f.files(), before);
+
+    let _held = Lock::take(&f.tools).unwrap();
+    assert!(Lock::take(&f.tools).is_err(), "one change at a time");
 }
 
 #[test]

@@ -270,15 +270,8 @@ impl ComponentRegistry {
         }
         let json = self.render(inputs, now);
         let target = self.paths.entry(inputs.install, "blackbird");
-        let temp = PathBuf::from(format!("{}.{}.tmp", target.display(), std::process::id()));
-        let written = target
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&temp, json.as_bytes()))
-            .and_then(|()| std::fs::rename(&temp, &target));
-        if written.is_err() {
-            crate::feed::try_delete(&temp);
-        }
+        let folder = target.parent().map_or(Ok(()), std::fs::create_dir_all);
+        let _ = folder.and_then(|()| bb_fsops::atomic::write(&target, json));
     }
 }
 

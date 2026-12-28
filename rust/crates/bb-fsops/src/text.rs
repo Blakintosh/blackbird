@@ -4,8 +4,7 @@
 //! BO3 sources are a mix of ANSI, UTF-8 and UTF-8 with a BOM. Text read here is written back byte for byte except
 //! where the text changed: ANSI goes through Latin-1, which maps every byte to one char and back.
 
-use std::fs::OpenOptions;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 
 /// How a file's text was stored, BOM included.
@@ -108,21 +107,19 @@ pub fn read_text(path: &Path) -> io::Result<TextContent> {
 /// Whether [`write_text`] may replace an existing file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteMode {
-    /// Create or truncate (`FileMode.Create`).
+    /// Replace what's there, whole.
     Replace,
     /// Fail when the file exists (`FileMode.CreateNew`).
     CreateNew,
 }
 
-/// Writes `text` in `encoding` (C# `TextFiles.Write`).
+/// Writes `text` in `encoding`, whole or not at all.
 pub fn write_text(path: &Path, text: &str, encoding: TextEncoding, mode: WriteMode) -> io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true);
+    let bytes = encode(text, encoding);
     match mode {
-        WriteMode::Replace => options.create(true).truncate(true),
-        WriteMode::CreateNew => options.create_new(true),
-    };
-    options.open(path)?.write_all(&encode(text, encoding))
+        WriteMode::Replace => crate::atomic::write(path, bytes),
+        WriteMode::CreateNew => crate::atomic::create(path, bytes),
+    }
 }
 
 /// Lines split the way .NET's `ReadLine` splits them: at `\r\n`, `\r` or `\n`, without the endings. A final line

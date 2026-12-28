@@ -136,18 +136,13 @@ impl PublishModel {
         let zone = self.zone.clone();
         let mut profiles = self.profiles.clone();
         let mut active = self.profiles.profiles[self.active].item();
-        let previous = self.save.take();
+        let prepared = bb_services::writes::queue(move || {
+            let saved = files::save_workshop_files(&zone, &mut profiles, &mut active)?;
+            let moved = files::prepare_zone_for_upload(&zone)?;
+            Ok::<_, files::WorkshopFileError>((saved, moved))
+        });
         self.flow_task = Some(cx.spawn(async move |this, cx| {
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let prepared = cx
-                .guarded_spawn(async move {
-                    let saved = files::save_workshop_files(&zone, &mut profiles, &mut active)?;
-                    let moved = files::prepare_zone_for_upload(&zone)?;
-                    Ok::<_, files::WorkshopFileError>((saved, moved))
-                })
-                .await;
+            let Some(prepared) = prepared.done().await else { return };
             this.update(cx, |m, cx| {
                 let result = match prepared {
                     Ok((saved, moved)) => {

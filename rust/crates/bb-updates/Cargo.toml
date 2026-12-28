@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
+bb-fsops = { path = "../bb-fsops" }
 winx.workspace = true
 anyhow.workspace = true
 serde.workspace = true

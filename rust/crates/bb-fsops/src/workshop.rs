@@ -346,7 +346,7 @@ pub fn write_workshop_json(zone: &Path, data: &WorkshopItem) -> Result<(), Works
     let mut data = data.clone();
     remap_media_paths(&mut data, zone, &HashMap::new());
     let path = zone.join(WORKSHOP_JSON_NAME);
-    write_atomic(&path, &to_dotnet_json(&data)).map_err(io_err(&path))
+    crate::atomic::write(&path, to_dotnet_json(&data)).map_err(io_err(&path))
 }
 
 /// Writes the versions file to the project folder. An older build's copy in zone, and its `zone\workshop_media`,
@@ -367,7 +367,7 @@ pub fn write_workshop_profiles(zone: &Path, data: &WorkshopProfiles) -> Result<(
     let path = project.join(PROFILES_NAME);
     let had_project_copy = path.is_file();
     fs::create_dir_all(project).map_err(io_err(project))?;
-    write_atomic(&path, &to_dotnet_json(&data)).map_err(io_err(&path))?;
+    crate::atomic::write(&path, to_dotnet_json(&data)).map_err(io_err(&path))?;
 
     // zone's copy was what this save migrated, unless the project folder already had one: then it's a separate
     // older copy, kept beside it rather than lost.
@@ -381,23 +381,6 @@ pub fn write_workshop_profiles(zone: &Path, data: &WorkshopProfiles) -> Result<(
         result.map_err(io_err(&legacy))?;
     }
     Ok(())
-}
-
-/// Writes through a temp file flushed to disk, then swaps it in (C# `JsonSettingsService.WriteAtomic`).
-fn write_atomic(path: &Path, contents: &str) -> io::Result<()> {
-    use std::io::Write as _;
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), uuid::Uuid::new_v4().simple()));
-    let result = (|| {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 /// `file_name` in `folder`, numbered `name (2).ext` when taken.

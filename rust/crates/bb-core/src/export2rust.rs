@@ -14,7 +14,6 @@ pub enum JobStatus {
     Running,
     Complete,
     Failed,
-    Skipped,
     Stopped,
 }
 
@@ -27,7 +26,6 @@ impl JobStatus {
             JobStatus::Running => "Exporting…",
             JobStatus::Complete => "Exported",
             JobStatus::Failed => "Failed",
-            JobStatus::Skipped => "Skipped",
             JobStatus::Stopped => "Stopped",
         }
     }
@@ -104,6 +102,12 @@ fn one_decimal(value: f64) -> String {
 fn same_path(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.trim().replace('/', "\\").to_lowercase();
     norm(a) == norm(b)
+}
+
+/// The same for an EXPORT and the BIN it converts to and from.
+fn pair_key(path: &Path) -> String {
+    let name = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    ["_export", "_bin"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name).to_owned()
 }
 
 /// The queue and the run over it.
@@ -226,7 +230,7 @@ impl Queue {
         }
         let mut parts = Vec::new();
         for (status, word) in
-            [(JobStatus::Complete, "exported"), (JobStatus::Failed, "failed"), (JobStatus::Skipped, "skipped"), (JobStatus::Stopped, "stopped")]
+            [(JobStatus::Complete, "exported"), (JobStatus::Failed, "failed"), (JobStatus::Stopped, "stopped")]
         {
             let n = self.count(status);
             if n > 0 {
@@ -240,35 +244,28 @@ impl Queue {
         parts.join(", ")
     }
 
-    /// The paths a run would take (everything not exported yet), for the host to check on disk.
-    #[must_use]
-    pub fn pending_paths(&self) -> Vec<PathBuf> {
-        self.jobs.iter().filter(|j| j.status != JobStatus::Complete).map(|j| j.path.clone()).collect()
-    }
-
-    /// Starts a run over [`Self::pending_paths`]; `exists[i]` says whether the i-th is still on disk. Missing files
-    /// are skipped. Returns the files to convert and the first job to select. Empty when nothing is left to run (the
-    /// run is then already over).
-    pub fn begin(&mut self, exists: &[bool]) -> (Vec<PathBuf>, Option<usize>) {
+    /// Starts a run over everything not exported yet. Returns the files to convert and the first job to select; empty
+    /// when nothing is left to run (the run is then already over). An EXPORT and the BIN it converts to can't both be
+    /// in one run: each would overwrite the other, so neither is touched.
+    pub fn begin(&mut self) -> (Vec<PathBuf>, Option<usize>) {
         self.problem = None;
         self.batch = (0..self.jobs.len()).filter(|&i| self.jobs[i].status != JobStatus::Complete).collect();
+        let pairs: Vec<String> = self.jobs.iter().map(|j| pair_key(&j.path)).collect();
         let mut valid = Vec::new();
-        for (n, &i) in self.batch.iter().enumerate() {
+        for &i in &self.batch {
+            let other = (0..pairs.len()).find(|&n| n != i && pairs[n] == pairs[i]).map(|n| self.jobs[n].file_name());
             let job = &mut self.jobs[i];
             job.reset_for_run();
-            if !exists.get(n).copied().unwrap_or(false) {
-                job.status = JobStatus::Skipped;
-                job.detail = "File not found".into();
-                job.output = format!("Skipped because the file no longer exists:\r\n{}", job.path.display());
+            if let Some(other) = other {
+                job.status = JobStatus::Failed;
+                job.detail = format!("It would overwrite {other}, which is in the list too");
+                job.output = format!("{}.\r\nRemove one of them, then export again.", job.detail);
                 continue;
             }
             job.status = JobStatus::Running;
             valid.push(i);
         }
-        if valid.is_empty() {
-            return (Vec::new(), None);
-        }
-        self.running = true;
+        self.running = !valid.is_empty();
         (valid.iter().map(|&i| self.jobs[i].path.clone()).collect(), valid.first().copied())
     }
 
@@ -329,13 +326,11 @@ mod tests {
     }
 
     #[test]
-    fn bb_ops_08_run_skips_missing_files_and_records_each_answer() {
+    fn bb_ops_08_a_run_records_each_answer() {
         let mut q = queue(&["C:\\a.xmodel_export", "C:\\b.xmodel_export", "C:\\c.xmodel_export"]);
-        let (files, first) = q.begin(&[true, false, true]);
-        assert_eq!(files, vec![PathBuf::from("C:\\a.xmodel_export"), PathBuf::from("C:\\c.xmodel_export")]);
+        let (files, first) = q.begin();
+        assert_eq!(files.len(), 3);
         assert_eq!(first, Some(0));
-        assert_eq!(q.jobs[1].status, JobStatus::Skipped);
-        assert_eq!(q.jobs[1].second_line(), "Skipped \u{00B7} File not found");
         assert_eq!(q.status_text(), "Exporting 3 files\u{2026}");
         q.file_done(Path::new("c:/a.xmodel_export"), Ok(Path::new("C:\\a.XMODEL_BIN")), Duration::from_millis(40));
         assert_eq!(q.jobs[0].status, JobStatus::Complete);
@@ -344,15 +339,25 @@ mod tests {
         assert_eq!(q.jobs[2].status, JobStatus::Failed);
         assert_eq!(q.jobs[2].detail, "line 3: invalid float \"x\"");
         assert_eq!(q.jobs[2].duration_text(), "1.0 s");
+        q.file_done(Path::new("C:\\b.xmodel_export"), Ok(Path::new("C:\\b.XMODEL_BIN")), Duration::ZERO);
         q.finish();
-        assert_eq!(q.status_text(), "1 exported, 1 failed, 1 skipped");
+        assert_eq!(q.status_text(), "2 exported, 1 failed");
         assert!(q.can_run());
+    }
+
+    #[test]
+    fn bb_ops_08_both_directions_of_one_file_are_refused() {
+        let mut q = queue(&["C:\\gun.XMODEL_BIN", "C:\\other.xanim_export", "C:/Gun.xmodel_export"]);
+        let (files, first) = q.begin();
+        assert_eq!((files, first), (vec![PathBuf::from("C:\\other.xanim_export")], Some(1)));
+        assert_eq!(q.jobs[0].detail, "It would overwrite Gun.xmodel_export, which is in the list too");
+        assert_eq!(q.jobs[2].status, JobStatus::Failed);
     }
 
     #[test]
     fn bb_ops_08_stop_keeps_unfinished_files_queued_as_stopped() {
         let mut q = queue(&["C:\\a.bin", "C:\\b.bin"]);
-        q.begin(&[true, true]);
+        q.begin();
         q.stop();
         assert_eq!(q.status_text(), "Stopping\u{2026}");
         assert!(q.jobs.iter().all(|j| j.status == JobStatus::Stopped));

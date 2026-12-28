@@ -78,6 +78,7 @@ pub struct Updates {
     pub(crate) comp_open: bool,
     install: Option<(String, String)>,
     pub busy: ToolsBusy,
+    /// The last registry write; each waits for the one before.
     registry: Option<Task<()>>,
     /// Tools > Components… is reading the install; its dialog shows a loader until `components_report` lands.
     pub(crate) components_scan: Option<Task<()>>,
@@ -345,19 +346,24 @@ impl Updates {
     pub fn write_registry(&mut self, cx: &mut Context<Self>) {
         let Some(io) = self.comp_io.clone() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
-        self.registry = Some(cx.guarded_spawn(async move { io.write_blackbird_entry(APP_VERSION, use_dragon) }));
+        self.queue_registry(move || io.write_blackbird_entry(APP_VERSION, use_dragon), cx);
     }
 
-    /// A link finished: record it in the registry (BB-DRAG-06), after the entry write that's in flight.
+    /// A link finished: record it in the registry (BB-DRAG-06).
     pub fn record_link(&mut self, project: String, outcome: bb_core::build::command::LinkOutcome, cx: &mut Context<Self>) {
         let Some(io) = self.comp_io.clone() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
+        self.queue_registry(move || io.record_link(APP_VERSION, use_dragon, &project, &outcome), cx);
+    }
+
+    /// Registry writes in order. They ask Dragon for its version first, so they have their own line.
+    fn queue_registry(&mut self, write: impl FnOnce() + Send + 'static, cx: &mut Context<Self>) {
         let previous = self.registry.take();
         self.registry = Some(cx.guarded_spawn(async move {
             if let Some(previous) = previous {
                 previous.await;
             }
-            io.record_link(APP_VERSION, use_dragon, &project, &outcome);
+            write();
         }));
     }
 

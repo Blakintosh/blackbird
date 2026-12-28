@@ -65,11 +65,6 @@ pub fn existing_files(paths: &[PathBuf]) -> Vec<(PathBuf, Option<u64>)> {
     out
 }
 
-/// Whether each path is still a file.
-pub fn files_exist(paths: &[PathBuf]) -> Vec<bool> {
-    paths.iter().map(|p| p.is_file()).collect()
-}
-
 /// Whether one path is a file.
 pub fn is_file(path: &Path) -> bool {
     path.is_file()
@@ -111,7 +106,6 @@ mod tests {
         let upper = PathBuf::from(a.to_string_lossy().to_uppercase());
         let found = existing_files(&[a.clone(), upper, dir.path().join("missing"), dir.path().to_path_buf()]);
         assert_eq!(found, vec![(a.clone(), Some(5))]);
-        assert_eq!(files_exist(&[a, dir.path().join("x")]), vec![true, false]);
     }
 
     #[test]

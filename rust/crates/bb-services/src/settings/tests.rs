@@ -42,37 +42,6 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn bb_set_03_atomic_write_keeps_bak() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let backup = dir.path().join("settings.json.bak");
-
-    write_atomic(&path, b"first", Some(&backup)).unwrap();
-    assert_eq!(fs::read(&path).unwrap(), b"first");
-    assert!(!backup.exists(), "nothing to back up on the first write");
-
-    write_atomic(&path, b"second", Some(&backup)).unwrap();
-    write_atomic(&path, b"third", Some(&backup)).unwrap();
-    assert_eq!(fs::read(&path).unwrap(), b"third");
-    assert_eq!(fs::read(&backup).unwrap(), b"second", ".bak holds the previous good save");
-    assert_eq!(files_in(dir.path()), ["settings.json", "settings.json.bak"], "no temp files left");
-}
-
-#[test]
-fn bb_set_03_failed_write_leaves_the_file_and_no_temp() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    write_atomic(&path, b"good", None).unwrap();
-    // A directory where the file should be can't be replaced by a rename.
-    let blocked = dir.path().join("folder");
-    fs::create_dir(&blocked).unwrap();
-    fs::write(blocked.join("inside"), b"x").unwrap();
-    assert!(write_atomic(&blocked, b"new", None).is_err());
-    assert_eq!(fs::read(&path).unwrap(), b"good");
-    assert_eq!(files_in(dir.path()), ["folder", "settings.json"]);
-}
-
-#[test]
 fn bb_set_05_missing_file_reads_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let loaded = load(&dir.path().join("settings.json"), &TestClock::default());

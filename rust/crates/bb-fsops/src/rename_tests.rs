@@ -172,30 +172,25 @@ fn bb_ops_04_rename_is_refused_before_anything_moves() {
 }
 
 #[test]
-fn bb_ops_04_a_failure_after_the_move_is_a_partial_rename() {
+fn bb_ops_04_a_file_that_cant_be_changed_puts_everything_back() {
     let f = fixture();
     let folder = f.game.join(r"usermaps\zm_test");
-    let locked = folder.join(r"scripts\zm\zm_test.gsc");
+    let read = |root: &Path| tree(root).into_iter().map(|p| (fs::read(root.join(&p)).unwrap(), p)).collect::<Vec<_>>();
+    let before = read(&f.game);
+    // The last file touched is the read-only one: the folder, its files and their names have all changed by then.
+    let locked = f.game.join(r"map_source\zm\zm_test.map");
     let mut permissions = fs::metadata(&locked).unwrap().permissions();
     permissions.set_readonly(true);
     fs::set_permissions(&locked, permissions.clone()).unwrap();
 
-    let outcome = rename_project(&change(&f, &folder, "zm_test", "zm_castle", "")).unwrap();
+    let error = rename_project(&change(&f, &folder, "zm_test", "zm_castle", "")).unwrap_err();
 
-    let renamed = outcome.renamed().unwrap();
-    let target = f.game.join(r"usermaps\zm_castle");
-    let partial = renamed.partial.expect("partial");
-    assert_eq!(
-        partial.to_string(),
-        format!("Renamed zm_test to zm_castle in {}, but some files inside still use the old name.", target.display())
-    );
-    assert!(matches!(partial.cause, StepError::Io { .. }));
-    assert_eq!(renamed.new_key.as_str(), "map:zm_castle", "the settings still follow the new key");
-    assert!(target.is_dir());
-    let still_old = target.join(r"scripts\zm\zm_test.gsc");
     #[allow(clippy::permissions_set_readonly_false, reason = "Windows: clears the read-only attribute only")]
     permissions.set_readonly(false);
-    fs::set_permissions(&still_old, permissions).unwrap();
+    fs::set_permissions(&locked, permissions).unwrap();
+    assert!(matches!(&error, ChangeError::Io { path, .. } if path == &locked), "{error:?}");
+    assert!(error.to_string().ends_with("(zm_test.map)"), "{error}");
+    assert_eq!(read(&f.game), before);
 }
 
 #[test]
@@ -268,11 +263,4 @@ fn bb_ops_05_a_failed_duplicate_removes_its_copy() {
     let error = duplicate_project(&change(&f, &folder, "zm_test", "zm_two", "")).unwrap_err();
     assert!(matches!(error, ChangeError::MapSourceConflict(_)));
     assert!(!f.game.join(r"usermaps\zm_two").exists());
-}
-
-#[test]
-fn bb_runmap_05_quick_launch_map_follows_a_map_rename() {
-    assert_eq!(renamed_quick_launch_map("ZM_Test", "zm_test", "zm_castle").as_deref(), Some("zm_castle"));
-    assert_eq!(renamed_quick_launch_map("", "zm_test", "zm_castle"), None);
-    assert_eq!(renamed_quick_launch_map("zm_other", "zm_test", "zm_castle"), None);
 }

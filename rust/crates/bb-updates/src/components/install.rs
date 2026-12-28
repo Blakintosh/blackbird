@@ -30,20 +30,25 @@ impl ComponentIo {
             return Some(format!("The update doesn't contain {}. Nothing was changed.", spec.exe_path));
         };
 
+        // An earlier swap that was cut off is put right first, so a stale .old can't pass for this install's.
+        self.recover(spec);
+
         let mut placed = Vec::new();
         match self.try_install(item, bundle, &root, &exe, &backup_of, &mut placed) {
             Ok(Some(refusal)) => return Some(refusal),
             Ok(None) => {}
             Err(error) => {
                 let rolled_back = roll_back(&placed, Some(&backup_of));
-                feed::try_delete_folder(&backups);
+                if rolled_back {
+                    feed::try_delete_folder(&backups);
+                }
                 self.log(&format!(
                     "Install of {} failed: {error}{}",
                     item.title(),
                     if rolled_back { "" } else { " (some files couldn't be put back)" }
                 ));
                 return Some(if !rolled_back {
-                    format!("Some files couldn't be put back. Reinstall {} from its release page.", spec.display_name)
+                    format!("Some files couldn't be put back. {}", restore_by_hand(spec.display_name, &backups))
                 } else if error.kind() == io::ErrorKind::PermissionDenied {
                     format!("Blackbird can't write to {}'s folder. Nothing was changed.", spec.display_name)
                 } else {
@@ -69,7 +74,11 @@ impl ComponentIo {
             return Some(if rolled_back {
                 format!("The new {} {problem}. The old version was put back.", spec.display_name)
             } else {
-                format!("The new {} {problem}, and some files couldn't be put back. Reinstall it from its release page.", spec.display_name)
+                format!(
+                    "The new {} {problem}, and some files couldn't be put back. {}",
+                    spec.display_name,
+                    restore_by_hand(spec.display_name, &backups)
+                )
             });
         }
 
@@ -128,13 +137,14 @@ impl ComponentIo {
                 std::fs::create_dir_all(parent)?;
             }
             let staged = with_suffix(target, ".new");
+            let existed = target.is_file();
+            // Known before it's written, so a copy that stops halfway is cleaned up too.
+            placed.push(Placed { target: target.clone(), staged: staged.clone(), had_old: existed, moved: false });
             {
                 let mut entry = archive.by_index(*index).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 let mut out = std::fs::File::create(&staged)?;
                 io::copy(&mut entry, &mut out)?;
             }
-            let existed = target.is_file();
-            placed.push(Placed { target: target.clone(), staged, had_old: existed, moved: false });
             if existed {
                 let backup = backup_of(target);
                 if let Some(parent) = backup.parent() {
@@ -147,8 +157,8 @@ impl ComponentIo {
         Ok(None)
     }
 
-    /// The new exe has to start and, if it says which version it is, say the one that was installed. None, or what
-    /// is wrong ("didn't start", "reports 1.0.0, not 1.0.1").
+    /// The new exe has to start and say it's the version that was installed; one that hangs, crashes or answers with
+    /// something else has not proved it works. None, or what is wrong ("didn't start", "reports 1.0.0, not 1.0.1").
     fn verify(&self, item: &UpdateItem, exe: &Path) -> Option<String> {
         let args: Vec<String> = item.spec.verify_args.iter().map(ToString::to_string).collect();
         let result = self.runner.run(exe, &args, &self.cli_env(item.spec), CLI_TIMEOUT);
@@ -158,10 +168,12 @@ impl ComponentIo {
         match read_field(&result.output(), item.spec.verify_field) {
             Some(said) if compare_versions(&said, &item.latest).is_ne() => Some(format!("reports {said}, not {}", item.latest)),
             Some(_) => None,
-            None => {
-                self.log(&format!("{}: ran after install but reported no version ({}).", item.title(), item.spec.verify_field));
-                None
-            }
+            None => Some(format!("didn't say its version (exit {})", result.exit_code)),
         }
     }
+}
+
+/// What's left to do when a rollback couldn't finish: the old files are still in the private backup.
+fn restore_by_hand(name: &str, backups: &Path) -> String {
+    format!("Reinstall {name} from its release page, or copy the old files back from {}.", backups.display())
 }

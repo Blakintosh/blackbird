@@ -24,24 +24,26 @@ impl LogModel {
     /// load that's still running, so a stale log can't overwrite a newer selection.
     pub fn load_saved(&mut self, key: Option<String>, cx: &mut Context<Self>) {
         self.loading = key.is_some();
+        let filter = self.store.filter().clone();
         self.store = LogStore::new();
+        self.store.set_filter(filter);
         let Some(key) = key else {
             self.load = None;
             cx.notify();
             return;
         };
-        let filter = self.store.filter().clone();
         let started = bb_services::settings::SystemClock.now();
-        let parse = cx.guarded_spawn(async move {
-            let text = bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default();
-            let mut store = LogStore::from_text(&text);
-            store.set_filter(filter);
-            store
-        });
+        // Behind any save still queued for it.
+        let parse = cx.guarded_spawn(bb_services::writes::after_saves(move || {
+            LogStore::from_text(&bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default())
+        }));
         self.load = Some(cx.spawn(async move |this, cx| {
             let store = parse.await;
             this.update(cx, |this, cx| {
+                // The filter as it is now: it may have changed while the log was read.
+                let filter = this.store.filter().clone();
                 this.store = store;
+                this.store.set_filter(filter);
                 this.loading = false;
                 let took = bb_services::settings::SystemClock.now().duration_since(started).unwrap_or_default();
                 this.switch_ms.push(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));

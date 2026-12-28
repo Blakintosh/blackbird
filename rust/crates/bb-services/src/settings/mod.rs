@@ -5,7 +5,6 @@
 //! with the load's [`LoadOutcome::writes_blocked`]. Every change after that is an immutable snapshot passed to
 //! [`SettingsWriter::submit`]; exit calls [`SettingsWriter::flush`].
 
-mod atomic;
 mod clock;
 mod load;
 mod paths;
@@ -14,7 +13,6 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
-pub use atomic::write_atomic;
 pub use clock::{Clock, SystemClock};
 pub use load::{BlockReason, LoadOutcome, Loaded, WritesBlocked, load};
 pub use paths::{DataDir, move_build_log};

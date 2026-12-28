@@ -107,10 +107,8 @@ impl State {
 
     pub fn save(&self, tools: &Path) -> Result<()> {
         let path = file(tools);
-        let temporary = path.with_extension("json.tmp");
         fs::create_dir_all(store(tools))
-            .and_then(|()| fs::write(&temporary, serde_json::to_vec(self)?))
-            .and_then(|()| fs::rename(&temporary, &path))
+            .and_then(|()| bb_fsops::atomic::write(&path, serde_json::to_vec(self)?))
             .with_context(|| format!("Couldn't write {}", path.display()))
     }
 

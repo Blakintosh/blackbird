@@ -194,40 +194,13 @@ fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-/// Writes through a temp file beside the target (`<name>.<random>.tmp`), then replaces it.
-pub(crate) fn write_atomic(path: &Path, contents: &str) -> io::Result<()> {
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), random_hex()));
-    let result = (|| {
-        use std::io::Write as _;
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-fn random_hex() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let state = std::collections::hash_map::RandomState::new();
-    let mut a = state.build_hasher();
-    a.write_u32(std::process::id());
-    let mut b = state.build_hasher();
-    b.write_u64(a.finish());
-    format!("{:016x}{:016x}", a.finish(), b.finish())
-}
-
 /// Writes `zone\workshop.json`. Either Workshop file corrupt leaves both alone.
 pub fn write_workshop_json(zone: &Path, data: &mut WorkshopItem) -> Result<(), WorkshopFileError> {
     ensure_not_corrupt(zone)?;
     fs::create_dir_all(zone).map_err(io_err(zone))?;
     remap_media_paths(data, zone, &MovedMedia::default());
     let path = zone.join(WORKSHOP_JSON_NAME);
-    write_atomic(&path, &to_json(data)).map_err(io_err(&path))
+    bb_fsops::atomic::write(&path, to_json(data)).map_err(io_err(&path))
 }
 
 /// Writes the versions file to the project folder. An older build's copy in `zone`, and its `zone\workshop_media`,
@@ -244,7 +217,7 @@ pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, Wo
     let had_project_copy = path.is_file();
     let project = project_folder_of(zone);
     fs::create_dir_all(&project).map_err(io_err(&project))?;
-    write_atomic(&path, &to_json(data)).map_err(io_err(&path))?;
+    bb_fsops::atomic::write(&path, to_json(data)).map_err(io_err(&path))?;
 
     // zone's copy was what this save migrated, unless the project folder already had one: then zone's is a
     // separate older copy, kept beside it rather than lost.

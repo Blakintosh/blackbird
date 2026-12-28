@@ -13,21 +13,17 @@ pub struct Converted {
     pub duration: Duration,
 }
 
-/// Converts `input` beside itself (`gun.xmodel_export` → `gun.XMODEL_BIN`, and back), replacing a read-only output.
+/// Converts `input` beside itself (`gun.xmodel_export` → `gun.XMODEL_BIN`, and back), whole or not at all. A read-only
+/// output is left alone.
 pub fn convert_file(input: &Path) -> Result<PathBuf, String> {
     let direction = Direction::of(input).map_err(describe)?;
     let output = direction.output_path(input).map_err(describe)?;
-    let bytes = std::fs::read(input).map_err(|e| format!("Couldn't read the file: {e}"))?;
+    let bytes = std::fs::read(input).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "The file isn't there any more.".to_string(),
+        _ => format!("Couldn't read the file: {e}"),
+    })?;
     let converted = direction.convert(&bytes).map_err(describe)?;
-    if let Ok(meta) = std::fs::metadata(&output) {
-        let mut permissions = meta.permissions();
-        if permissions.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)] // Windows: clear the read-only attribute
-            permissions.set_readonly(false);
-            std::fs::set_permissions(&output, permissions).ok();
-        }
-    }
-    std::fs::write(&output, converted).map_err(|e| format!("Couldn't write {}: {e}", output.display()))?;
+    bb_fsops::atomic::write(&output, converted).map_err(|e| format!("Couldn't write {}: {e}", output.display()))?;
     Ok(output)
 }
 

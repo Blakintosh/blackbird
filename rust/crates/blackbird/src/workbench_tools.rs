@@ -45,21 +45,11 @@ pub(crate) fn create(
         cx.observe(projects, |this, _, cx| this.sync_install(cx)),
         // Component installs wait while a build, a Prepare for publish or an upload runs (BB-COMP-10).
         cx.observe(session, |this, _, cx| this.sync_tools_busy(cx)),
-        // Exit (BB-BOOT-09): settings flushed, saved-log writes given up to 2 s, Steam shut down, then a pending
+        // Exit (BB-BOOT-09): settings flushed, queued writes given up to 2 s, Steam shut down, then a pending
         // update installs. GPUI gives quit futures only a moment, so the waiting happens here.
         cx.on_app_quit(|this, cx| {
             this.settings.read(cx).flush();
-            let saves = this.session.update(cx, |s, _| s.take_saves());
-            smol::block_on(smol::future::or(
-                async move {
-                    for save in saves {
-                        save.await;
-                    }
-                },
-                async {
-                    smol::Timer::after(std::time::Duration::from_secs(2)).await;
-                },
-            ));
+            bb_services::writes::drain(std::time::Duration::from_secs(2));
             crate::workshop::shutdown(cx);
             this.updates.update(cx, |u, _| u.exit());
             async {}

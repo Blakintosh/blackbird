@@ -144,7 +144,14 @@ impl Export2RustWindow {
         if !self.queue.can_run() {
             return;
         }
-        let pending = self.queue.pending_paths();
+        let (files, first) = self.queue.begin();
+        if first.is_some() {
+            self.selected = first;
+        }
+        self.refresh_output(cx);
+        if files.is_empty() {
+            return;
+        }
         self.show_progress = false;
         self.reveal = Some(cx.spawn(async |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
@@ -155,17 +162,6 @@ impl Export2RustWindow {
             .ok();
         }));
         self.run_task = Some(cx.spawn(async move |this, cx| {
-            let exists = cx.guarded_spawn(async move { bb_services::tools::files_exist(&pending) }).await;
-            let Ok(files) = this.update(cx, |this, cx| {
-                let (files, first) = this.queue.begin(&exists);
-                if first.is_some() {
-                    this.selected = first;
-                }
-                this.refresh_output(cx);
-                files
-            }) else {
-                return;
-            };
             for step in files.chunks(STEP) {
                 if this.update(cx, |this, _| this.queue.is_stopping()).unwrap_or(true) {
                     break;
@@ -218,7 +214,6 @@ fn glyph(status: JobStatus) -> Glyph {
         JobStatus::Running => Glyph::new(Icon::Play, Some(Intent::Accent), label),
         JobStatus::Complete => Glyph::new(Icon::Check, Some(Intent::Positive), label),
         JobStatus::Failed => Glyph::new(Icon::Error, Some(Intent::Danger), label),
-        JobStatus::Skipped => Glyph::new(Icon::Warning, Some(Intent::Caution), label),
         JobStatus::Stopped => Glyph::new(Icon::Square, None, label),
         JobStatus::Queued => Glyph::new(Icon::Minus, None, label),
     }

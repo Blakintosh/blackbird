@@ -1,14 +1,36 @@
 //! Moving files in and out of the Mod Tools folder, so a change either happens completely or not at all.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::join;
+use crate::inspect::hash;
 use crate::state::{State, stored};
+
+/// Held while the folder's packages change, so two Blackbirds can't change them at once. Windows lets go of it when
+/// the process ends, however it ends.
+pub(crate) struct Lock(#[expect(dead_code, reason = "held, not read")] fs::File);
+
+impl Lock {
+    pub fn take(tools: &Path) -> Result<Self> {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let folder = tools.join(".blackbird").join("packages");
+        let path = folder.join("lock");
+        fs::create_dir_all(&folder).with_context(|| format!("Couldn't write {}", folder.display()))?;
+        fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(&path)
+            .map(Lock)
+            .context("Another Blackbird is changing the installed packages. Try again when it's done")
+    }
+}
 
 /// One file's move from one version to another. The versions are SHA-256s, and `None` is no file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,7 +85,15 @@ pub(crate) fn recover(tools: &Path) -> Result<State> {
 fn apply(tools: &Path, step: &Step) -> Result<()> {
     let target = join(tools, &step.path);
     if let Some(from) = &step.from {
-        move_file(&target, &stored(tools, &step.path, from))?;
+        let kept = stored(tools, &step.path, from);
+        move_file(&target, &kept)?;
+        // Checked once it's out of reach: an editor may have saved it since it was looked at.
+        if hash(&kept)? != *from {
+            move_file(&kept, &target)?;
+            bail!("{} was changed while this ran. Save your work and try again", step.path);
+        }
+    } else if target.exists() {
+        bail!("{} appeared while this ran. Try again", step.path);
     }
     if let Some(to) = &step.to {
         move_file(&stored(tools, &step.path, to), &target)?;
@@ -78,7 +108,8 @@ fn apply(tools: &Path, step: &Step) -> Result<()> {
     Ok(())
 }
 
-/// Safe to run again after a failure: what has moved shows in which copies are in the store.
+/// Safe to run again after a failure: what has moved shows in which copies are in the store. A new file that was
+/// edited since stays where it is, or moves to the backups when an older one has to go back there.
 fn undo(tools: &Path, mut state: State) -> Result<()> {
     for step in state.change.iter().rev() {
         let target = join(tools, &step.path);
@@ -87,7 +118,11 @@ fn undo(tools: &Path, mut state: State) -> Result<()> {
         if let Some(to) = step.to.as_ref().map(|to| stored(tools, &step.path, to)).filter(|to| started && !to.exists())
             && target.exists()
         {
-            move_file(&target, &to)?;
+            if hash(&target)? == *step.to.as_deref().unwrap_or_default() {
+                move_file(&target, &to)?;
+            } else if from.is_some() {
+                move_file(&target, &edited(tools, &step.path))?;
+            }
         }
         if let Some(from) = from.filter(|from| from.exists()) {
             move_file(&from, &target)?;
@@ -98,6 +133,15 @@ fn undo(tools: &Path, mut state: State) -> Result<()> {
     state.save(tools)?;
     state.clean(tools);
     Ok(())
+}
+
+/// A free place under the backups for the user's edit of `path`.
+fn edited(tools: &Path, path: &str) -> PathBuf {
+    let root = tools.join(".blackbird").join("backups");
+    (1..)
+        .map(|n| join(&root.join(if n == 1 { "Edited".to_owned() } else { format!("Edited-{n}") }), path))
+        .find(|to| !to.exists())
+        .unwrap_or_default()
 }
 
 /// Moves a file, replacing one already there.

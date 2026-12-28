@@ -27,8 +27,13 @@ impl Workbench {
         }
         let taken = cx.guarded_spawn(async { bb_services::handoff::take(&bb_services::logs::data_dir()) });
         cx.spawn_in(window, async move |this, cx| {
-            let Some(zip) = taken.await else { return };
-            this.update_in(cx, |this, window, cx| this.open_components_with(Some(zip), window, cx)).ok();
+            let taken = taken.await;
+            this.update_in(cx, |this, window, cx| match taken {
+                Ok(Some(zip)) => this.open_components_with(Some(zip), window, cx),
+                Ok(None) => {}
+                Err(e) => this.set_status(&format!("Couldn't read the module BO3 Mod Tools Setup sent: {e}"), cx),
+            })
+            .ok();
         })
         .detach();
     }
@@ -486,7 +491,7 @@ mod tests {
         sample_zip(&zip);
         let arg = crate::handoff::parse(["--install-module".into(), zip.clone().into_os_string()]).unwrap();
         bb_services::handoff::forward(&data, &arg).unwrap();
-        let taken = bb_services::handoff::take(&data).unwrap();
+        let taken = bb_services::handoff::take(&data).unwrap().unwrap();
         assert_eq!(taken, zip);
         let m = modules(&root, &local);
         let state = m.inspect(&taken);

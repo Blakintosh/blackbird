@@ -133,6 +133,14 @@ pub fn icon_cache_path(icons_dir: &Path, exe: &Path) -> PathBuf {
     icons_dir.join(format!("{hex}.png"))
 }
 
+/// Reads the exe's icon into `cache`. `None` when it has none, or it can't be read or kept.
+fn cache_icon(icons_dir: &Path, exe: &Path, cache: &Path) -> Option<()> {
+    let image = winx::icons::extract_icon(exe).ok()??;
+    let png = encode_png(&image)?;
+    std::fs::create_dir_all(icons_dir).ok()?;
+    bb_fsops::atomic::write(cache, png).ok()
+}
+
 /// The exe's icon as a PNG: the cached copy when it's there, else extracted, encoded and cached (written beside
 /// the target and moved in). None when the exe has no icon or can't be read.
 pub fn icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
@@ -140,15 +148,7 @@ pub fn icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
     if cache.metadata().is_ok_and(|m| m.len() > 0) {
         return Some(cache);
     }
-    let image = winx::icons::extract_icon(exe).ok()??;
-    let png = encode_png(&image)?;
-    std::fs::create_dir_all(icons_dir).ok()?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", cache.display(), std::process::id()));
-    std::fs::write(&temp, &png).ok()?;
-    if std::fs::rename(&temp, &cache).is_err() {
-        std::fs::remove_file(&temp).ok();
-        return None;
-    }
+    cache_icon(icons_dir, exe, &cache)?;
     Some(cache)
 }
 
@@ -164,15 +164,7 @@ pub fn tool_icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
     if cache.metadata().is_ok_and(|m| m.len() > 0) {
         return Some(cache);
     }
-    let image = winx::icons::extract_icon(exe).ok()??;
-    let png = encode_png(&image)?;
-    std::fs::create_dir_all(icons_dir).ok()?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", cache.display(), std::process::id()));
-    std::fs::write(&temp, &png).ok()?;
-    if std::fs::rename(&temp, &cache).is_err() {
-        std::fs::remove_file(&temp).ok();
-        return None;
-    }
+    cache_icon(icons_dir, exe, &cache)?;
     let older = format!("{stem}-");
     for entry in std::fs::read_dir(icons_dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

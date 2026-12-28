@@ -20,6 +20,7 @@ use bb_services::gate::Gate;
 use bb_services::linker_progress::Listener;
 use bb_services::process::{self, Output, Running, Spec};
 use bb_services::settings::{Clock, SystemClock};
+use bb_services::writes;
 use titanium::prelude::*;
 
 use bb_services::build_inputs::Install;
@@ -78,8 +79,6 @@ pub struct BuildSession {
     view_claimed: bool,
     step: Option<StepRun>,
     tasks: Vec<Task<()>>,
-    /// Saved-log writes still in flight; exit waits up to 2 s for them (BB-BOOT-09).
-    saves: Vec<Task<()>>,
     ticker: Option<Task<()>>,
     pub game: GameState,
     game_handle: Option<Arc<Game>>,
@@ -106,7 +105,6 @@ impl BuildSession {
             view_claimed: false,
             step: None,
             tasks: Vec::new(),
-            saves: Vec::new(),
             ticker: None,
             game: GameState::Idle,
             game_handle: None,
@@ -182,11 +180,6 @@ impl BuildSession {
         }
     }
 
-    /// The saved-log writes still running, for exit to wait on.
-    pub fn take_saves(&mut self) -> Vec<Task<()>> {
-        std::mem::take(&mut self.saves)
-    }
-
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.dispatch(BuildEvent::Cancel, cx);
     }
@@ -228,11 +221,12 @@ impl BuildSession {
             }
             BuildEffect::CheckGate { key } => {
                 let Some(gate) = self.gate.clone() else { return };
-                let check = cx.guarded_spawn(async move {
+                // Behind the last build's record, so the check reads the state it left.
+                let check = cx.guarded_spawn(writes::after_saves(move || {
                     let mut gate = gate;
                     let up_to_date = gate.check();
                     (gate, up_to_date)
-                });
+                }));
                 self.tasks.push(cx.spawn(async move |this, cx| {
                     let (gate, up_to_date) = check.await;
                     this.update(cx, |this, cx| {
@@ -244,7 +238,7 @@ impl BuildSession {
             }
             BuildEffect::RecordGate { clean } => {
                 if let Some(gate) = self.gate.clone() {
-                    cx.guarded_spawn(async move { if clean { gate.record_clean() } else { gate.forget() } }).detach();
+                    writes::queue(move || if clean { gate.record_clean() } else { gate.forget() });
                 }
             }
             BuildEffect::Spawn { key, exe, args, working_dir, env, progress } => {
@@ -387,15 +381,7 @@ impl BuildSession {
                 p.last_publish_prep_timestamp = prep.then_some(stamp);
             });
         });
-        let text = self.texts.get(project).cloned().unwrap_or_default();
-        let key = project.to_string();
-        // Older writes have long finished; keep the recent ones so exit can wait for them.
-        if self.saves.len() > 16 {
-            self.saves.drain(..8);
-        }
-        self.saves.push(cx.guarded_spawn(async move {
-            bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok();
-        }));
+        self.save_log(project);
         let line = self.state.last.as_ref().map(|r| r.summary()).unwrap_or_else(|| {
             bb_core::build::outcome::status_line(Some(result.status), result.linker_note.as_deref()).1
         });
@@ -403,6 +389,13 @@ impl BuildSession {
             cx.emit(SessionEvent::Status(line));
         }
         cx.emit(SessionEvent::Persisted);
+    }
+
+    /// Queues a project's log for its saved copy. Best effort: the result itself is in settings.
+    fn save_log(&self, project: &str) {
+        let text = self.texts.get(project).cloned().unwrap_or_default();
+        let key = project.to_string();
+        writes::queue(move || bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok());
     }
 
     /// Run: starts the game with `command` (BB-GAME-01/02). `log_to` writes the launch lines to that project's log.
@@ -451,6 +444,7 @@ impl BuildSession {
                 };
                 if let Some(project) = log_to.as_ref().filter(|_| !line.is_empty()) {
                     this.append(project, &line, cx);
+                    this.save_log(project);
                 }
                 if let Some(status) = status {
                     cx.emit(SessionEvent::Status(status));

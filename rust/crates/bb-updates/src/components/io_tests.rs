@@ -313,12 +313,16 @@ fn bb_comp_09_failed_verify_puts_the_old_files_back() {
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
     assert!(fx.log().contains("Dragon 1.0.1 didn't verify after install: the new Dragon reports 1.0.0, not 1.0.1; the old files were put back"));
 
-    let silent = fixture(Box::new(|_, _| CliResult::not_started()));
-    silent.put("bin/dragon.exe", "old");
-    let item = installable(&silent, &[("bin/dragon.exe", b"new")]);
-    assert_eq!(silent.io.install(&item).as_deref(), Some("The new Dragon didn't start. The old version was put back."));
-    assert_eq!(silent.read("bin/dragon.exe").as_deref(), Some("old"));
-    assert_eq!(silent.read("bin/dragon.exe.new"), None);
+    // Neither one that can't start nor one that hangs or crashes has proved it works.
+    let hung = || CliResult { started: true, exit_code: -1, ..CliResult::default() };
+    for (answer, problem) in [(CliResult::not_started(), "didn't start"), (hung(), "didn't say its version (exit -1)")] {
+        let fx = fixture(Box::new(move |_, _| answer.clone()));
+        fx.put("bin/dragon.exe", "old");
+        let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
+        assert_eq!(fx.io.install(&item), Some(format!("The new Dragon {problem}. The old version was put back.")));
+        assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+        assert_eq!(fx.read("bin/dragon.exe.new"), None);
+    }
 }
 
 #[test]
@@ -387,6 +391,8 @@ fn bb_comp_06_stock_library_plugin_rules() {
 #[test]
 fn bb_comp_09_cleans_leftovers_before_a_check() {
     let fx = fixture(Box::new(|_, _| CliResult::not_started()));
+    fx.put("bin/dragon.exe", "new");
+    fx.put("sound/libFLAC.dll", "new");
     fx.put("bin/dragon.exe.old", "x");
     fx.put("bin/stocklib/stocklib.exe.new", "x");
     fx.put("sound/libFLAC.dll.old", "x");
@@ -394,6 +400,19 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
     fx.io.check_all(false);
     assert_eq!((fx.read("bin/dragon.exe.old"), fx.read("bin/stocklib/stocklib.exe.new"), fx.read("sound/libFLAC.dll.old")), (None, None, None));
     assert!(fx.read("bin/keep.old").is_some());
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
+
+    // A swap cut off between its two renames, and one cut off between two files, are undone.
+    std::fs::rename(fx.bo3().join("bin/dragon.exe"), fx.bo3().join("bin/dragon.exe.old")).unwrap();
+    fx.put("bin/stocklib/stocklib.exe", "new");
+    fx.put("bin/stocklib/stocklib.exe.old", "old");
+    fx.put("bin/plugins/StockLibrary/StockLibrary.dll", "old plugin");
+    fx.put("bin/plugins/StockLibrary/StockLibrary.dll.new", "new plugin");
+    fx.io.clean_leftovers();
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
+    assert_eq!(fx.read("bin/stocklib/stocklib.exe").as_deref(), Some("old"));
+    assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll").as_deref(), Some("old plugin"));
+    assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll.new"), None);
 }
 
 #[test]
