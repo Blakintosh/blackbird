@@ -263,10 +263,13 @@ impl InfoForm {
         .width(Width::Dialog560)
         .busy(busy)
         .error(self.submission.error())
+        // In a row of its own, so the footer doesn't stretch it.
         .status(
-            Button::new("restore-defaults", "Restore defaults")
-                .kind(ButtonKind::Ghost)
-                .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
+            hstack().child(
+                Button::new("restore-defaults", "Restore defaults")
+                    .kind(ButtonKind::Ghost)
+                    .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
+            ),
         )
     }
 
