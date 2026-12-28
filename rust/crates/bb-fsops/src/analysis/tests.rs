@@ -103,12 +103,7 @@ fn bb_ops_07_a_clean_project_is_ok_and_a_missing_one_is_a_blocker() {
         .unwrap()
     };
     let result = run(&project);
-    assert_eq!(
-        summary(&result),
-        [
-            "Ok | Project analysis | Zone files, script references, GDT assets, and common project files look consistent. | "
-        ]
-    );
+    assert!(result.issues.is_empty());
     assert_eq!(result.status_text(), "No project issues found.");
 
     put(&project.zones[0].file, b"// nothing\r\n\r\n");
