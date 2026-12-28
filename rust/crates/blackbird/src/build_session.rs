@@ -167,6 +167,11 @@ impl BuildSession {
         }
     }
 
+    /// Whether the running build still starts the game when it ends.
+    pub fn run_after(&mut self, wanted: bool, cx: &mut Context<Self>) {
+        self.dispatch(BuildEvent::RunAfter(wanted), cx);
+    }
+
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.dispatch(BuildEvent::Cancel, cx);
     }
@@ -208,7 +213,10 @@ impl BuildSession {
                 }));
             }
             BuildEffect::CheckGate { key } => {
-                let Some(gate) = self.gate.clone() else { return };
+                let Some(gate) = self.gate.clone() else {
+                    return self.later(BuildEvent::GateChecked { key, up_to_date: false }, cx);
+                };
+                let before = gate.clone();
                 // Behind the last build's record, so the check reads the state it left.
                 let check = cx.guarded_try(writes::after_saves(move || {
                     let mut gate = gate;
@@ -217,9 +225,9 @@ impl BuildSession {
                 }));
                 self.tasks.push(cx.spawn(async move |this, cx| {
                     // A check that broke down is no reason to skip the update.
-                    let (gate, up_to_date) = check.await.map_or((None, false), |(gate, same)| (Some(gate), same));
+                    let (gate, up_to_date) = check.await.unwrap_or((before, false));
                     this.update(cx, |this, cx| {
-                        this.gate = gate;
+                        this.gate = Some(gate);
                         this.dispatch(BuildEvent::GateChecked { key, up_to_date }, cx);
                     })
                     .ok();

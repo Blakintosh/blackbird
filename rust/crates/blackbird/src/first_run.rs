@@ -210,6 +210,7 @@ impl crate::workbench::Workbench {
     /// The scan finished or the install changed: offer First Run once when nothing was found (C# shows it at
     /// startup when setup has problems), and read the game's language for the launch config.
     pub(crate) fn install_changed(&mut self, projects: &Entity<Projects>, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_planning_what_moved(cx);
         match projects.read(cx).install.clone() {
             crate::projects::InstallState::NotFound if !self.first_run_offered => {
                 self.first_run_offered = true;

@@ -15,7 +15,7 @@
 #![allow(clippy::print_stdout)] // allow: a tool's output is what it prints.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -118,7 +118,7 @@ fn link_modules(request: &Path, project: &Path, ship: bool) -> Result<(), String
     let lock = project.join("linker.lock");
     let before: Value = fs::read(&lock).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
 
-    let mut files = Vec::new();
+    let (mut files, mut stuck) = (Vec::new(), Vec::new());
     for module in request["modules"].as_array().ok_or("no modules")? {
         let text =
             |value: &Value, what: &str| value.as_str().map(str::to_owned).ok_or(format!("no {what} in {module}"));
@@ -143,9 +143,52 @@ fn link_modules(request: &Path, project: &Path, ship: bool) -> Result<(), String
         if let Some(file) = old["file"].as_str()
             && !files.iter().any(|f| f["file"] == old["file"])
         {
-            fs::remove_file(zone.join(file)).ok();
-            println!("[Modules] Removed {}: {file}", old["module"].as_str().unwrap_or_default());
+            let name = old["module"].as_str().unwrap_or_default();
+            match fs::remove_file(zone.join(file)) {
+                Err(e) if e.kind() != ErrorKind::NotFound => {
+                    stuck.push(format!("couldn't remove {name}: {file}: {e}"));
+                    files.push(old.clone());
+                }
+                _ => println!("[Modules] Removed {name}: {file}"),
+            }
         }
     }
-    fs::write(lock, json!({ "deployed": { "files": files } }).to_string()).map_err(said)
+    fs::write(lock, json!({ "deployed": { "files": files } }).to_string()).map_err(said)?;
+    if stuck.is_empty() { Ok(()) } else { Err(stuck.join("; ")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    use super::*;
+
+    #[test]
+    fn a_module_that_cant_be_removed_stays_in_the_inventory_and_fails_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (request, dll) = (dir.path().join("request.json"), dir.path().join("zone/livewire.dll"));
+        fs::write(dir.path().join("source.dll"), "MZ").unwrap();
+        let link = |modules: Value| {
+            let request_text = json!({ "schema": "bo3mt.link-modules/1", "install": dir.path(), "modules": modules });
+            fs::write(&request, request_text.to_string()).unwrap();
+            link_modules(&request, dir.path(), false)
+        };
+        let deployed = || {
+            let lock: Value = serde_json::from_slice(&fs::read(dir.path().join("linker.lock")).unwrap()).unwrap();
+            lock["deployed"]["files"].as_array().unwrap().iter().map(|f| f["file"].clone()).collect::<Vec<_>>()
+        };
+        let runtime = json!({ "api": 1, "dll": { "source": "source.dll", "deployName": "livewire.dll" } });
+        link(json!([{ "id": "livewire", "name": "Livewire", "options": {}, "runtime": runtime }])).unwrap();
+        assert!(dll.is_file());
+
+        // The game has it open: others may read it but not delete it.
+        const FILE_SHARE_READ: u32 = 1;
+        let game = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&dll).unwrap();
+        assert!(link(json!([])).unwrap_err().contains("Livewire"));
+        assert_eq!(deployed(), ["livewire.dll"]);
+
+        drop(game);
+        link(json!([])).unwrap();
+        assert!(!dll.exists() && deployed().is_empty());
+    }
 }

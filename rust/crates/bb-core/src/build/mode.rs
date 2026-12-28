@@ -115,9 +115,10 @@ impl BuildContext {
         }
     }
 
-    /// Whether a build in `mode` would start the game: not while one is running.
-    fn starts_game(&self, mode: BuildMode) -> bool {
-        mode.runs_after() && !self.game_running
+    /// What a build in `mode` is when it starts now: it never queues a second game. The button says this, so closing
+    /// the game before the build ends doesn't start another.
+    pub fn effective(&self, mode: BuildMode) -> BuildMode {
+        if self.game_running { BuildMode::Build } else { mode }
     }
 
     /// The Build button's face for one project, or for the `runnable` of several that have something to build. The
@@ -126,8 +127,8 @@ impl BuildContext {
         let what = if self.is_batch && runnable > 0 { format!("Build {runnable}") } else { "Build".to_string() };
         match mode {
             BuildMode::Build => what,
-            _ if self.starts_game(mode) => format!("{what} & run"),
-            _ => format!("{what} only"),
+            _ if self.game_running => format!("{what} only"),
+            _ => format!("{what} & run"),
         }
     }
 
@@ -169,7 +170,7 @@ impl BuildContext {
         if let Some(reason) = &self.modules_blocked {
             return reason.clone();
         }
-        if mode.runs_after() {
+        if self.effective(mode).runs_after() {
             if !self.can_launch {
                 return crate::launch::missing_exe(self.launch_online).into();
             }
@@ -252,6 +253,7 @@ mod tests {
         );
         let running = BuildContext { game_running: true, ..batch };
         assert_eq!(running.build_label(BuildAndRun, 1), "Build 1 only", "a second game isn't started");
+        assert_eq!(running.effective(BuildAndRunIgnoringErrors), Build, "and none is queued for when this one closes");
         assert_eq!(
             (running.note(Build), running.note(BuildAndRun)),
             ("", "The game is running. Close it to run after the build.")
@@ -271,5 +273,7 @@ mod tests {
         let map = BuildContext { run_map_missing: Some("zm_gone wasn't found.".into()), ..map_ctx() };
         assert_eq!(map.blocked_reason(BuildAndRun), "zm_gone wasn't found.");
         assert_eq!(map.blocked_reason(Build), "");
+        let running = BuildContext { game_running: true, ..map };
+        assert_eq!(running.blocked_reason(BuildAndRun), "", "nothing will be run, so its map doesn't matter");
     }
 }

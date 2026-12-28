@@ -100,11 +100,19 @@ mod tests {
     #[test]
     fn dropping_the_listener_ends_its_reader_with_or_without_a_silent_linker() {
         for connects in [false, true] {
-            let listener = Listener::start(|_| {}).unwrap();
+            let (tx, rx) = mpsc::channel();
+            let listener = Listener::start(move |e| drop(tx.send(e))).unwrap();
             let target = listener.target().to_string();
-            let silent = connects.then(|| std::fs::OpenOptions::new().write(true).open(&target).unwrap());
+            let silent = connects.then(|| {
+                let mut client = std::fs::OpenOptions::new().write(true).open(&target).unwrap();
+                writeln!(client, r#"{{"event":"progress","pct":1.0,"done":1,"total":100}}"#).unwrap();
+                rx.recv_timeout(Duration::from_secs(20)).unwrap();
+                client
+            });
             drop(listener);
-            assert!(std::fs::OpenOptions::new().write(true).open(&target).is_err(), "the pipe is still there");
+            // The reader owned the only sender, and held the pipe's name.
+            assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)), "the reader is still there");
+            drop(Server::new(&target, 1, MAX_LINE, |_| {}).unwrap());
             drop(silent);
         }
     }

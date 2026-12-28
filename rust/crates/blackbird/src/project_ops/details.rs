@@ -164,7 +164,7 @@ impl InfoForm {
     }
 
     fn renamed(&mut self, name: String, folder: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.status = Some("Folder renamed. Save applies the remaining edits.".into());
+        self.status = Some("Folder renamed. Save applies other edits.".into());
         // A title that was the folder's name is the new one's now; a display name stays.
         if self.header == self.target.name {
             self.header.clone_from(&name);
@@ -241,6 +241,10 @@ impl InfoForm {
             .align(Align::Center)
             .child(vstack().grow().child(super::folder_text(Text::Mono, &self.target.folder)))
             .child(rename_button);
+        let folder = vstack()
+            .gap(Space::S1)
+            .child(folder)
+            .children(self.status.clone().map(|s| text(Text::Caption, s).fg(Fg::Muted)));
 
         let body = vstack()
             .gap(Space::S4)
@@ -260,15 +264,9 @@ impl InfoForm {
         .busy(busy)
         .error(self.submission.error())
         .status(
-            hstack()
-                .gap(Space::S2)
-                .align(Align::Center)
-                .child(
-                    Button::new("restore-defaults", "Restore defaults")
-                        .kind(ButtonKind::Ghost)
-                        .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
-                )
-                .children(self.status.clone().map(|s| text(Text::Body, s).fg(Fg::Muted))),
+            Button::new("restore-defaults", "Restore defaults")
+                .kind(ButtonKind::Ghost)
+                .on_click(move |_, window, cx| restore.update(cx, |f, cx| f.restore_defaults(window, cx))),
         )
     }
 

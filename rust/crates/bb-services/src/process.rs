@@ -253,6 +253,43 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// When output goes out and when a run is over, by the clock it is handed.
+struct Batches {
+    pending: String,
+    delivered: Option<Instant>,
+    next_look: Instant,
+    /// When the process was seen to have exited, and its code.
+    exit: Option<(Instant, Option<i32>)>,
+}
+
+impl Batches {
+    fn new(now: Instant) -> Self {
+        Batches { pending: String::new(), delivered: None, next_look: now + EXIT_LOOK, exit: None }
+    }
+
+    /// The batch to deliver now: at once after a quiet spell, else when its window is over or it is full.
+    fn due(&mut self, now: Instant) -> Option<String> {
+        let waited = self.delivered.is_none_or(|at| now.duration_since(at) >= BATCH_WINDOW);
+        if self.pending.is_empty() || !(waited || self.pending.len() >= BATCH_BYTES) {
+            return None;
+        }
+        self.delivered = Some(now);
+        Some(std::mem::take(&mut self.pending))
+    }
+
+    /// Whether the process has exited and its pipes have had `drain` to finish. Asks `exited` every [`EXIT_LOOK`].
+    fn over(&mut self, now: Instant, drain: Duration, exited: impl FnOnce() -> Option<Option<i32>>) -> bool {
+        if now < self.next_look {
+            return false;
+        }
+        self.next_look = now + EXIT_LOOK;
+        if self.exit.is_none() {
+            self.exit = exited().map(|code| (now, code));
+        }
+        self.exit.is_some_and(|(at, _)| now.duration_since(at) > drain)
+    }
+}
+
 /// Coalesces reader output into batches until every reader has closed, or until the process has exited and the
 /// `drain` has passed. Returns the exit code if it was seen while draining. A tool that never stops talking
 /// still gets its batches out on time and its exit noticed.
@@ -263,36 +300,26 @@ fn batch_until_closed(
     drain: Duration,
     mut exited: impl FnMut() -> Option<Option<i32>>,
 ) -> Option<Option<i32>> {
-    let mut pending = String::new();
-    let mut delivered = Instant::now().checked_sub(BATCH_WINDOW);
-    let mut exit_seen: Option<(Instant, Option<i32>)> = None;
-    let mut next_look = Instant::now() + EXIT_LOOK;
+    let mut batches = Batches::new(Instant::now());
     while open_readers > 0 {
         let now = Instant::now();
-        let due = delivered.is_none_or(|at| now.duration_since(at) >= BATCH_WINDOW);
-        if !pending.is_empty() && (due || pending.len() >= BATCH_BYTES) {
-            sink.deliver(Output::Text(std::mem::take(&mut pending)));
-            delivered = Some(now);
+        if let Some(text) = batches.due(now) {
+            sink.deliver(Output::Text(text));
         }
-        if now >= next_look {
-            next_look = now + EXIT_LOOK;
-            match exit_seen {
-                Some((at, _)) if at.elapsed() > drain => break,
-                Some(_) => {}
-                None => exit_seen = exited().map(|code| (now, code)),
-            }
+        if batches.over(now, drain, &mut exited) {
+            break;
         }
-        match raw.recv_timeout(if pending.is_empty() { EXIT_LOOK } else { BATCH_WINDOW }) {
-            Ok(Some(text)) => pending.push_str(&text),
+        match raw.recv_timeout(if batches.pending.is_empty() { EXIT_LOOK } else { BATCH_WINDOW }) {
+            Ok(Some(text)) => batches.pending.push_str(&text),
             Ok(None) => open_readers -= 1,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    if !pending.is_empty() {
-        sink.deliver(Output::Text(pending));
+    if !batches.pending.is_empty() {
+        sink.deliver(Output::Text(batches.pending));
     }
-    exit_seen.map(|(_, code)| code)
+    batches.exit.map(|(_, code)| code)
 }
 
 #[cfg(test)]
@@ -358,22 +385,28 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_that_never_goes_quiet_is_batched_and_its_exit_noticed() {
-        let (raw_tx, raw_rx) = mpsc::sync_channel(1);
-        // A child that kept the pipe goes on talking after the process has exited.
-        let talker = std::thread::spawn(move || {
-            let mut said = 0_usize;
-            while raw_tx.send(Some("line\n".to_string())).is_ok() {
-                said += 1;
-            }
-            said
-        });
-        let (tx, rx) = mpsc::channel();
-        let drain = Duration::from_millis(50);
-        assert_eq!(batch_until_closed(raw_rx, 1, &tx, drain, || Some(Some(7))), Some(Some(7)));
-        let said = talker.join().unwrap();
-        let updates = rx.try_iter().count();
-        assert!(updates >= 2 && updates * 4 < said, "{updates} updates for {said} lines");
+    fn output_goes_out_at_once_then_in_batches() {
+        let start = Instant::now();
+        let mut batches = Batches::new(start);
+        batches.pending.push_str("first");
+        assert_eq!(batches.due(start).as_deref(), Some("first"));
+        batches.pending.push('a');
+        assert_eq!(batches.due(start + BATCH_WINDOW / 2), None);
+        batches.pending.push('b');
+        assert_eq!(batches.due(start + BATCH_WINDOW).as_deref(), Some("ab"));
+        batches.pending = "x".repeat(BATCH_BYTES);
+        assert!(batches.due(start + BATCH_WINDOW).is_some(), "a full batch waited for its window");
+    }
+
+    #[test]
+    fn a_tool_whose_child_keeps_talking_is_over_once_its_pipes_had_time_to_drain() {
+        let start = Instant::now();
+        let mut batches = Batches::new(start);
+        let seen = start + EXIT_LOOK;
+        assert!(!batches.over(seen, DRAIN, || Some(Some(7))));
+        assert!(!batches.over(seen + DRAIN, DRAIN, || None), "cut off while its pipes could still drain");
+        assert!(batches.over(seen + DRAIN + EXIT_LOOK, DRAIN, || None));
+        assert_eq!(batches.exit.map(|(_, code)| code), Some(Some(7)));
     }
 
     #[test]

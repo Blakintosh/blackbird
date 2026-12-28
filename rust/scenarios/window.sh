@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # BB-SET-09, BB-WIN-12: the window reopens where it was. A script scenario, because it restarts the app and moves
-# the real window (`chase window`). `chase check` runs it with the app stopped, $C (chase), $DATA (a fresh data folder) and
-# $APP_EXE set; it launches and quits the app itself. Positions are logical pixels. Win32's visible frame differs
+# the real window (`chase window`). `chase check` runs it with the app stopped, $C (chase) and $DATA (a fresh data folder)
+# set; it launches and quits the app itself. Positions are logical pixels. Win32's visible frame differs
 # from GPUI's window rect by the 1 px border and the custom title bar's top inset, so ±6 px; a place that wasn't
 # restored is hundreds of pixels out.
 set -u
 fail() { echo "    $*"; exit 1; }
 near() { local d=$(( $1 - $2 )); [ "${d#-}" -le 6 ]; }
 rect() { "$C" window "$@" | tr -d '\r'; }
-pid() { powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \"Name='modlauncher.exe'\" | ? { \$_.ExecutablePath -eq '$APP_EXE' }).ProcessId" | tr -d '\r'; }
-setting() { python -c "import json,sys;print(int(json.load(open(sys.argv[1],encoding='utf-8-sig'))[sys.argv[2]]))" "$DATA/settings.json" "$1"; }
+saved() { python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8-sig'));print(int(d['WindowX']),int(d['WindowY']))" "$DATA/settings.json" 2>/dev/null | tr -d '\r'; }
 seed() { python -c "
 import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding='utf-8-sig'))
 d.update(WindowX=float(sys.argv[2]),WindowY=float(sys.argv[3]),WindowWidth=float(sys.argv[4]),WindowHeight=float(sys.argv[5]),WindowMaximized=sys.argv[6]=='1')
 json.dump(d,open(p,'w',encoding='utf-8'))" "$DATA/settings.json" "$@"; }
-quit() { $C quit >/dev/null 2>&1; for _ in $(seq 1 25); do [ -z "$(pid)" ] && return; sleep 0.2; done; fail "the app didn't quit"; }
+quit() { "$C" quit >/dev/null || fail "the app didn't quit cleanly"; }
 
 # 1. A saved place and size are where it opens.
 seed 240 160 1100 700 0
@@ -25,9 +24,14 @@ echo "    opened at the saved place: $x,$y ${w}×$h"
 
 # 2. Moving it, as a drag would, is saved.
 read -r x y _ <<<"$(rect --move 400,220)"
-sleep 1.2   # the settings model writes 400 ms after the last change
-near "$(setting WindowX)" 400 && near "$(setting WindowY)" 220 || fail "moved to $x,$y but settings say $(setting WindowX),$(setting WindowY)"
-echo "    moving it saved $(setting WindowX),$(setting WindowY)"
+# The settings model writes a moment after the last change.
+for _ in $(seq 1 50); do
+  read -r sx sy <<<"$(saved)"
+  near "${sx:-0}" 400 && near "${sy:-0}" 220 && break
+  sleep 0.1
+done
+near "${sx:-0}" 400 && near "${sy:-0}" 220 || fail "moved to $x,$y but settings say $sx,$sy"
+echo "    moving it saved $sx,$sy"
 quit
 
 # 3. It reopens where it was moved to.

@@ -27,14 +27,18 @@ expect role:status | value ~ Build succeeded
 click role:textinput "Find in log"
 type [Modules]
 expect #log-matches | value ^= 2 of
+# The first build has to update the GDT database.
+key ctrl-a
+type No GDT changes
+expect #log-matches | value ^= 0 of
 
 # A published build can't have the development-only one in it, and only Dragon can take it out.
 click #linker
 click role:menuitem "Stock linker"
 key ctrl-shift-u
-expect role:dialog "Publish to Workshop"
-shot publish-modules
+expect role:listitem "Development modules"
 key escape
+expect no role:dialog "Publish to Workshop"
 click #linker
 click role:menuitem "Dragon"
 
@@ -49,8 +53,20 @@ key ctrl-a
 type [Modules] Removed
 expect #log-matches | value ^= 0 of
 key ctrl-b
+timeout 20000
 expect #log-matches | value ^= 2 of
+expect #status-bar | value ~ Build succeeded
 timeout 3000
+
+# No GDT changed since, so that build left the database alone. And nothing is left to keep the map from being published.
+key ctrl-a
+type No GDT changes
+expect #log-matches | value ^= 1 of
+key ctrl-shift-u
+expect role:listitem "Prepare for publish"
+expect no role:listitem "Development modules"
+key escape
+expect no role:dialog "Publish to Workshop"
 
 # The dialog lists what's installed, and closes.
 key ctrl-k

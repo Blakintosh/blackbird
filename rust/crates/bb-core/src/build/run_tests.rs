@@ -290,6 +290,15 @@ fn bb_build_14_run_after_build_and_just_run() {
     );
     let said = sim.state.last.as_ref().unwrap().summary();
     assert!(said.ends_with(" · Game was already running"), "{said}");
+    // Unticking Run after build while it runs withdraws the launch, and ticking it again brings it back.
+    for (wanted, last) in [(false, true), (true, false)] {
+        let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], Some(game()));
+        sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
+        sim.send(BuildEvent::RunAfter(last));
+        sim.send(BuildEvent::RunAfter(wanted));
+        sim.exit(0, 1, 0, &[]);
+        assert_eq!(sim.launched(), wanted);
+    }
     // No steps + Build & run is just a run.
     let empty = ProjectPlan { key: "map:zm_a".into(), name: "zm_a".into(), steps: vec![] };
     let sim = Sim::start(build(false), vec![empty.clone()], Some(game()));

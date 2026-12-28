@@ -41,8 +41,10 @@ expect role:dialog "Blackbird"
 key escape
 expect no role:dialog "Blackbird"
 
-# Keys still reach the app.
+# Keys still reach the app. A command that removes files at once says whose.
 key ctrl-k
 expect role:dialog "Command palette"
+type delete
+expect "Delete project · zm_fake"
 key escape
 expect no role:dialog "Command palette"

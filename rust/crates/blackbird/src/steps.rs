@@ -19,8 +19,15 @@ pub type RunFace = (bool, String);
 /// What the rail's two buttons show.
 pub struct Faces {
     pub mode: BuildMode,
+    pub after: RunAfter,
     pub build: BuildFace,
     pub run: RunFace,
+}
+
+/// Run after build: whether the game runs, and why that can't change now.
+pub struct RunAfter {
+    pub checked: bool,
+    pub locked: Option<&'static str>,
 }
 
 /// A menu's current choice and its entries.
@@ -201,7 +208,7 @@ pub fn column(
             .map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))),
     );
     body = body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(
-        row().child(run_after(&bench, faces.mode)).child(
+        row().child(run_after(&bench, &faces.after)).child(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
         ),
     );
@@ -318,14 +325,18 @@ fn row() -> Stack {
     hstack().justify(Justify::Between).align(Align::Center).gap(Space::S1_5).min_height(ControlSize::Compact)
 }
 
-fn run_after(bench: &Entity<Workbench>, mode: BuildMode) -> Checkbox {
+fn run_after(bench: &Entity<Workbench>, face: &RunAfter) -> Checkbox {
     let bench = bench.clone();
-    Checkbox::new("run-after", "Run after build", mode != BuildMode::Build)
+    let checkbox = Checkbox::new("run-after", "Run after build", face.checked)
         .tooltip("Use the Build menu to change error handling.")
         .on_toggle(move |checked, _, cx| {
             let next = if checked { BuildMode::BuildAndRun } else { BuildMode::Build };
             bench.update(cx, |b, cx| b.set_mode(next, cx));
-        })
+        });
+    match face.locked {
+        Some(why) => checkbox.disabled(why),
+        None => checkbox,
+    }
 }
 
 /// Keep the actions reachable regardless of the seam position or the batch size.
@@ -412,7 +423,7 @@ pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> imp
         .child(divider())
         .children(batch.compiler.map(|c| labelled("Compiler", tool_menu("compiler", "Compiler", c))))
         .child(labelled("Linker", tool_menu("linker", "Linker", batch.linker)))
-        .child(row().child(run_after(&bench, faces.mode)))
+        .child(row().child(run_after(&bench, &faces.after)))
         .child(labelled("Run target", target_menu(&bench, batch.targets, batch.current)))
         .child(divider())
         .child(vstack().gap(Space::S1).children(batch.rows.into_iter().map(|r| {

@@ -29,6 +29,7 @@ pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
 const PLANNING: &str = "Getting the build ready…";
+const NOT_RUN_AFTER: &str = "This build ends without running the game.";
 const MOVED: &str = "The projects changed while the build was getting ready. Check them, then build again.";
 
 /// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
@@ -42,6 +43,12 @@ struct Request {
     publish: bool,
     /// The links the user agreed to run without Dragon.
     stock_anyway: Vec<String>,
+}
+
+/// The build being planned, until it starts.
+pub(crate) struct Planning {
+    request: Request,
+    cancelled: Arc<AtomicBool>,
 }
 
 /// What planning hands back to the UI thread.
@@ -247,6 +254,18 @@ impl Workbench {
         }
     }
 
+    /// Run after build's face. While a build runs it is about that build: unticking it withdraws the launch, and a
+    /// build that started without one doesn't get one.
+    pub(crate) fn run_after_face(&self, cx: &App) -> crate::steps::RunAfter {
+        let checked = self.mode.runs_after();
+        let session = self.session.read(cx);
+        match session.state.batch.as_ref() {
+            Some(batch) if batch.launch.is_none() => crate::steps::RunAfter { checked, locked: Some(NOT_RUN_AFTER) },
+            Some(batch) => crate::steps::RunAfter { checked: batch.run_after, locked: None },
+            None => crate::steps::RunAfter { checked, locked: self.planning.then_some(PLANNING) },
+        }
+    }
+
     /// Each selected project's line in the batch column, in the order they build; what's left out comes first, so it
     /// is seen before the button is pressed.
     pub(crate) fn batch_rows(&self, cx: &App) -> Vec<crate::steps::BatchRow> {
@@ -273,16 +292,19 @@ impl Workbench {
     /// A project's request, a line per step with the program and modules it names.
     fn request(&self, project: &Project, ps: &bb_settings::ProjectSettings, cx: &App) -> String {
         let env = self.env();
+        let context = bb_services::modules::context(project.kind, ps);
+        let linker = crate::menus::linker_name(self, cx);
         let modules: Vec<String> = env
             .modules
-            .states(bb_services::modules::context(project.kind, ps))
+            .states(context)
             .into_iter()
             .filter(bb_modules::ModuleState::is_active)
             .map(|m| m.name)
             .collect();
         let tools = batch::Tools {
             compiler: crate::menus::compiler_name(self, cx),
-            linker: crate::menus::linker_name(self, cx),
+            linker,
+            profile: (linker == "Dragon").then_some(if context.ship { "Ship" } else { "Dev" }),
             modules: &modules,
         };
         let steps = build_inputs::project_steps(project, ps);
@@ -429,6 +451,7 @@ impl Workbench {
             self.set_status(&reason, cx);
             return;
         }
+        let mode = self.build_context(cx).effective(mode);
         let Some(install) = self.install(cx) else { return };
         let selected: Vec<Project> = self.projects.read(cx).selected_projects().into_iter().cloned().collect();
         self.plan_and_start(
@@ -524,6 +547,10 @@ impl Workbench {
 
     /// Plans in the background, then starts the build or asks about linking without Dragon.
     fn plan_and_start(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
+        // A question can stay open while a rescan finds another install.
+        if !self.is_still_there(&request, cx) {
+            return self.set_status(MOVED, cx);
+        }
         match self.updates.read(cx).lease.take(Work::Build) {
             Ok(held) => self.build_lease = Some(Arc::new(held)),
             Err(work) => return self.set_status(work.wait(), cx),
@@ -585,7 +612,7 @@ impl Workbench {
                 }
             })
         };
-        self.plan_cancel = Some(cancelled);
+        self.plan = Some(Planning { request: request.clone(), cancelled });
         self.set_planning(true, cx);
         let window_handle = window.window_handle();
         self.plan_task = Some(cx.spawn(async move |this, cx| {
@@ -593,10 +620,13 @@ impl Workbench {
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
                     this.set_planning(false, cx);
+                    this.plan = None;
                     let decision = match decision {
-                        Some(Planned::Decision(BatchDecision::Ready { .. }) | Planned::Publish { .. })
-                            if !this.is_still_there(&request, cx) =>
-                        {
+                        Some(
+                            Planned::Decision(BatchDecision::Ready { .. })
+                            | Planned::Publish { .. }
+                            | Planned::Cancelled,
+                        ) if !this.is_still_there(&request, cx) => {
                             Planned::Decision(BatchDecision::Refused(MOVED.into()))
                         }
                         Some(decision) => decision,
@@ -623,6 +653,13 @@ impl Workbench {
         }));
     }
 
+    /// The projects or the install changed: planning for ones that are gone stops before it touches them.
+    pub(crate) fn stop_planning_what_moved(&self, cx: &App) {
+        if let Some(plan) = self.plan.as_ref().filter(|plan| !self.is_still_there(&plan.request, cx)) {
+            plan.cancelled.store(true, Ordering::Release);
+        }
+    }
+
     /// Whether the install and the projects are still the ones the request was planned for: a rescan can find others.
     fn is_still_there(&self, request: &Request, cx: &App) -> bool {
         let projects = &self.projects.read(cx).projects;
@@ -645,8 +682,8 @@ impl Workbench {
     pub(crate) fn cancel_build(&mut self, cx: &mut Context<Self>) {
         if self.planning {
             self.plan_task = None;
-            if let Some(cancelled) = self.plan_cancel.take() {
-                cancelled.store(true, Ordering::Release);
+            if let Some(plan) = self.plan.take() {
+                plan.cancelled.store(true, Ordering::Release);
             }
             self.build_lease = None;
             self.set_planning(false, cx);

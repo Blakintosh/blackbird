@@ -23,6 +23,8 @@ struct Candidate {
     order: usize,
     /// Words besides its title that find it. A project is found by its name only.
     keywords: Option<String>,
+    /// It removes files at once: never offered until it is asked for, as Enter alone would run it.
+    removes: bool,
 }
 
 impl Candidate {
@@ -43,16 +45,20 @@ fn candidates(bench: &Workbench, cx: &App) -> Vec<Candidate> {
     let position = |list: &[String], id: &str| list.iter().position(|r| r.eq_ignore_ascii_case(id));
     let order =
         |id: &str, priority: u16| position(&settings.recent_command_actions, id).unwrap_or(usize::from(priority) + 100);
+    let target = bench.projects.read(cx).active().map(|p| p.name.clone()).unwrap_or_default();
     let mut all = Vec::new();
     for command in Command::ALL {
         let spec = command.spec();
         if !spec.in_palette || bench.blocked(command, cx).is_some() {
             continue;
         }
+        let removes = matches!(command, Command::DeleteProject | Command::CleanXpaks);
+        let title = if removes { format!("{} · {target}", spec.label) } else { spec.label.to_string() };
         all.push(Candidate {
+            removes,
             entry: Entry::Command(command),
             item: PaletteItem {
-                title: spec.label.into(),
+                title: title.into(),
                 detail: spec.detail.into(),
                 shortcut: (!spec.shortcut.is_empty()).then(|| spec.shortcut.replace('+', " ").into()),
                 ..Default::default()
@@ -66,6 +72,7 @@ fn candidates(bench: &Workbench, cx: &App) -> Vec<Candidate> {
         entry: Entry::Extra(e.id),
         item: PaletteItem { title: e.title.into(), detail: e.detail.into(), ..Default::default() },
         keywords: Some(e.keywords),
+        removes: false,
     }));
     all.extend(bench.tools.read(cx).pinned.iter().map(|tool| {
         let exe = tool.exe.to_string_lossy();
@@ -79,6 +86,7 @@ fn candidates(bench: &Workbench, cx: &App) -> Vec<Candidate> {
             },
             order: 135,
             keywords: Some("custom tool launch run open exe shortcut external".into()),
+            removes: false,
         }
     }));
     all.extend(bench.palette_projects(cx).into_iter().map(|(key, name, kind)| Candidate {
@@ -91,8 +99,29 @@ fn candidates(bench: &Workbench, cx: &App) -> Vec<Candidate> {
         },
         entry: Entry::Project(key),
         keywords: None,
+        removes: false,
     }));
     all
+}
+
+/// What `query` finds, best first. With nothing typed: actions, then projects. Otherwise the best match, a project
+/// before an equal action.
+fn ranked(all: Vec<Candidate>, query: &str) -> Vec<Candidate> {
+    let mut ranked: Vec<((bool, usize, bool, String), Candidate)> = all
+        .into_iter()
+        .filter(|c| !(c.removes && query.is_empty()))
+        .filter_map(|c| {
+            let title = c.item.title.to_lowercase();
+            let rank = if query.is_empty() {
+                (c.is_project(), c.order, false, title)
+            } else {
+                (false, c.score(query)?, !c.is_project(), title)
+            };
+            Some((rank, c))
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.cmp(&b.0));
+    ranked.into_iter().map(|(_, c)| c).collect()
 }
 
 pub struct PaletteModel {
@@ -110,22 +139,7 @@ impl PaletteSource for PaletteModel {
     fn items(&mut self, query: &str, cx: &mut App) -> Vec<PaletteItem> {
         let Some(bench) = self.bench.upgrade() else { return Vec::new() };
         let all = candidates(bench.read(cx), cx);
-        let query = query.trim();
-        let mut ranked: Vec<((bool, usize, bool, String), Candidate)> = all
-            .into_iter()
-            .filter_map(|c| {
-                let title = c.item.title.to_lowercase();
-                // Nothing typed: actions, then projects. Otherwise the best match, a project before an equal action.
-                let rank = if query.is_empty() {
-                    (c.is_project(), c.order, false, title)
-                } else {
-                    (false, c.score(query)?, !c.is_project(), title)
-                };
-                Some((rank, c))
-            })
-            .collect();
-        ranked.sort_by(|a, b| a.0.cmp(&b.0));
-        let (shown, items) = ranked.into_iter().map(|(_, c)| (c.entry, c.item)).unzip();
+        let (shown, items) = ranked(all, query.trim()).into_iter().map(|c| (c.entry, c.item)).unzip();
         self.shown = shown;
         items
     }
@@ -163,4 +177,28 @@ fn record_recent(bench: &Entity<Workbench>, id: &str, cx: &mut App) {
     settings.update(cx, |s, cx| {
         s.update(cx, |s| s.recent_command_actions = bb_settings::push_recent_command(&s.recent_command_actions, &id))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bb_pal_02_what_removes_files_waits_to_be_asked_for() {
+        let action = |command, title: &str, order, removes| Candidate {
+            entry: Entry::Command(command),
+            item: PaletteItem { title: title.to_string().into(), ..Default::default() },
+            order,
+            keywords: Some(String::new()),
+            removes,
+        };
+        let titles = |query| -> Vec<String> {
+            // Delete was run last, so it is the most recent.
+            let delete = action(Command::DeleteProject, "Delete project · zm_a", 0, true);
+            let all = vec![action(Command::Build, "Build only", 140, false), delete];
+            ranked(all, query).iter().map(|c| c.item.title.to_string()).collect()
+        };
+        assert_eq!(titles(""), ["Build only"]);
+        assert_eq!(titles("delete"), ["Delete project · zm_a"]);
+    }
 }

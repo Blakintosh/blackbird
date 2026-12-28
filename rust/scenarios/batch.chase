@@ -20,7 +20,7 @@ click role:menuitem "zm_fake"
 expect #build | not disabled
 expect no role:status | value ~ fake_mod has no zone ticked
 
-# Both build, each named in the log, and a filtered log still says which project a match is from.
+# Both build into the one log.
 click #run-after
 click role:checkbox "core_mod"
 expect role:button "Build 2"
@@ -28,6 +28,10 @@ key ctrl-b
 timeout 30000
 expect role:status | value ~ Built 2 projects · 2 succeeded
 timeout 3000
+click role:textinput "Find in log"
+type fake warning
+expect #log-matches | value ^= 2 of
+key escape
 
 # One failure among them keeps the game from starting, and that is said.
 click role:treeitem "zm_faulty"

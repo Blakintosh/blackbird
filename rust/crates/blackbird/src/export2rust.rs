@@ -31,6 +31,10 @@ impl LogSource for OutputPane {
     fn placeholder(&self) -> Option<SharedString> {
         None
     }
+
+    fn longest(&self) -> usize {
+        self.store.longest()
+    }
 }
 
 /// Files converted per background step: results show as they land, and Stop takes effect between steps.

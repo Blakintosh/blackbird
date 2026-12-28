@@ -137,7 +137,7 @@ fn main() {
                             Theme::set(id, cx);
                             Ok(format!("theme {value}"))
                         }
-                        _ => Err(format!("unknown setting {key}; try theme or open")),
+                        _ => Err(format!("unknown setting {key}; try size, theme or open")),
                     }),
                 };
                 chase::probe::start(window, "app", host, cx).ok();

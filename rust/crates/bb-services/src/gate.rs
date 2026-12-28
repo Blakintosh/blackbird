@@ -135,20 +135,22 @@ fn walk_parallel(roots: Vec<PathBuf>) -> Option<Vec<InputFile>> {
     }
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(roots.len()).max(1);
     let queue = std::sync::Mutex::new(roots);
+    let work = || {
+        let mut found = Vec::new();
+        while let Some(root) = queue.lock().ok().and_then(|mut q| q.pop()) {
+            walk(&root, &mut found)?;
+        }
+        Some(found)
+    };
     std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut found = Vec::new();
-                    while let Some(root) = queue.lock().ok().and_then(|mut q| q.pop()) {
-                        walk(&root, &mut found)?;
-                    }
-                    Some(found)
-                })
-            })
-            .collect();
-        let found: Option<Vec<_>> = handles.into_iter().map(|h| h.join().ok().flatten()).collect();
-        found.map(|parts| parts.into_iter().flatten().collect())
+        // This thread walks too, so with no other to be had it only takes longer.
+        let handles: Vec<_> =
+            (1..workers).filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok()).collect();
+        let mut found = work()?;
+        for handle in handles {
+            found.extend(handle.join().ok().flatten()?);
+        }
+        Some(found)
     })
 }
 

@@ -1,5 +1,9 @@
 //! Who is using the Mod Tools now. A build, an upload and each kind of install take the lease before they start and
 //! hold it until they end, wherever they run, so none of them changes files under another.
+//!
+//! It is this Blackbird's own. BO3 Mod Tools Setup has a lock too, which a module change holds and a build looks at
+//! before it starts; a build doesn't hold it, because Setup's own reads wait on it and would hang for as long as the
+//! build runs.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

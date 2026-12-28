@@ -140,6 +140,8 @@ pub struct LogStore {
     section: Option<u32>,
     /// How many of the visible lines are there only to name a section.
     headings: usize,
+    /// The most characters a complete line has.
+    longest: usize,
 }
 
 impl LogStore {
@@ -224,6 +226,7 @@ impl LogStore {
                 color: c,
             });
         }
+        self.longest = self.longest.max(self.text[text_start as usize..].chars().count());
         let index = self.lines.len() as u32;
         self.lines.push(Line {
             text: text_start..self.text.len() as u32,
@@ -262,8 +265,11 @@ impl LogStore {
         severity_ok && (self.query_lower.is_empty() || contains_ignore_case(self.line_text(index), &self.query_lower))
     }
 
-    /// Re-filters every line. O(lines); run it off the UI thread for big logs, debounced (BB-LOG-05).
+    /// Re-filters every line, about 0.1 ms for each thousand: typing debounces it (BB-LOG-05).
     pub fn set_filter(&mut self, filter: Filter) {
+        if filter == self.filter {
+            return;
+        }
         self.query_lower = filter.query.to_lowercase();
         self.filter = filter;
         self.visible.clear();
@@ -298,6 +304,11 @@ impl LogStore {
 
     pub fn line_runs(&self, index: usize) -> &[Run] {
         self.lines.get(index).map(|l| &self.runs[l.runs.start as usize..l.runs.end as usize]).unwrap_or(&[])
+    }
+
+    /// The most characters a line has, whether or not the filter shows it.
+    pub fn longest(&self) -> usize {
+        self.longest.max(self.pending_raw().chars().count())
     }
 
     /// The incomplete last line without its codes, if any.

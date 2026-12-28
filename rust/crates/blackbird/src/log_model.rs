@@ -38,7 +38,7 @@ impl LogModel {
         self.matches = None;
         let filter = self.store.filter().clone();
         self.store = LogStore::new();
-        self.store.set_filter(filter);
+        self.set_filter(filter);
         let Some(key) = key else {
             self.load = None;
             cx.notify();
@@ -73,7 +73,7 @@ impl LogModel {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         let filter = Filter { severity: Severity::All, ..self.store.filter().clone() };
         self.store = LogStore::new();
-        self.store.set_filter(filter);
+        self.set_filter(filter);
         self.loading = false;
         self.load = None;
         self.matches = None;
@@ -82,12 +82,15 @@ impl LogModel {
 
     /// Appends streamed output; follows the tail only while the view is already at the bottom (BB-LOG-06).
     pub fn append(&mut self, chunk: &str, cx: &mut Context<Self>) {
-        let pinned = self.place.follows(&self.scroll);
+        self.place.grew(&self.scroll);
         self.store.append(chunk);
-        if pinned {
-            self.scroll.scroll_to_bottom();
-        }
         cx.notify();
+    }
+
+    /// Shows the lines `filter` lets through. A place held among the others says nothing about these.
+    fn set_filter(&mut self, filter: Filter) {
+        self.place = LogPlace::default();
+        self.store.set_filter(filter);
     }
 
     /// The room for the log is about to change: it stays at its end, or at the line it shows first.
@@ -99,14 +102,14 @@ impl LogModel {
         let mut filter = self.store.filter().clone();
         filter.severity = if filter.severity == severity { Severity::All } else { severity };
         self.matches = None;
-        self.store.set_filter(filter);
+        self.set_filter(filter);
         cx.notify();
     }
 
     /// Shows every line again, with the 1-based `line` in the middle. [`Self::back_to_matches`] undoes it.
     pub fn show_line(&mut self, line: usize, cx: &mut Context<Self>) {
         self.matches = Some((self.store.filter().clone(), line));
-        self.store.set_filter(Filter::default());
+        self.set_filter(Filter::default());
         self.scroll.scroll_to_item_strict(line.saturating_sub(1), ScrollStrategy::Center);
         cx.notify();
     }
@@ -115,7 +118,7 @@ impl LogModel {
     pub fn back_to_matches(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let (filter, line) = self.matches.take()?;
         let query = filter.query.clone();
-        self.store.set_filter(filter);
+        self.set_filter(filter);
         let row = self.store.visible().partition_point(|&l| (l as usize) + 1 < line);
         self.scroll.scroll_to_item_strict(row, ScrollStrategy::Center);
         cx.notify();
@@ -132,7 +135,7 @@ impl LogModel {
         }
         self.matches = None;
         let filter = Filter { query, ..self.store.filter().clone() };
-        self.store.set_filter(filter);
+        self.set_filter(filter);
         cx.notify();
     }
 }
@@ -172,5 +175,13 @@ impl LogSource for LogModel {
             return None;
         }
         self.store.summary().placeholder.map(SharedString::from)
+    }
+
+    fn longest(&self) -> usize {
+        self.store.longest()
+    }
+
+    fn search(&self) -> &str {
+        &self.store.filter().query
     }
 }

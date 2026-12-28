@@ -75,3 +75,13 @@ expect role:button "New…" | focused
 key enter
 expect role:dialog "New map or mod"
 key escape
+key escape
+
+# In the smallest window the build options scroll, and Tab brings what it reaches into view: Space must never change
+# something out of sight.
+set size 880x520
+click #step-light
+mark #run-after
+key tab tab tab tab tab
+expect #run-after | focused
+expect #run-after | not moved 0 0

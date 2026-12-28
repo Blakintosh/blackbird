@@ -71,7 +71,7 @@ fn bb_runmap_02_rows_for_a_zombies_mod() {
     let alpha = &rows[3];
     assert!(alpha.is_title_code && !alpha.selectable);
     assert_eq!(alpha.note_text(), "Not built");
-    assert_eq!(alpha.disabled_reason.as_deref(), Some("zm_alpha hasn't been built. Build it once to run into it."));
+    assert_eq!(alpha.disabled_reason.as_deref(), Some("Build this map once to run it."));
     assert!(rows[5].is_current);
     assert_eq!(initial_selection(&rows, ""), Some(5));
     assert_eq!(picker.footer_text(), "Zombies maps · type to search every mode");

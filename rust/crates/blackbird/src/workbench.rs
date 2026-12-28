@@ -71,7 +71,7 @@ pub struct Workbench {
     pub(crate) env_inputs: Option<crate::builds::LaunchEnvInputs>,
     pub(crate) plan_task: Option<Task<()>>,
     /// Set to stop a Prepare for publish before it changes anything.
-    pub(crate) plan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) plan: Option<crate::builds::Planning>,
     /// The Mod Tools, held from planning a build to its end, and for an upload.
     pub(crate) build_lease: Option<std::sync::Arc<bb_services::lease::Held>>,
     pub(crate) run_map_task: Option<Task<()>>,
@@ -132,7 +132,7 @@ impl Workbench {
             env_task: None,
             env_inputs: None,
             plan_task: None,
-            plan_cancel: None,
+            plan: None,
             build_lease: None,
             run_map_task: None,
             planning: false,
@@ -331,6 +331,7 @@ impl Workbench {
 
     pub(crate) fn set_mode(&mut self, mode: BuildMode, cx: &mut Context<Self>) {
         self.mode = mode;
+        self.session.update(cx, |s, cx| s.run_after(mode.runs_after(), cx));
         if let Some(key) = self.projects.read(cx).active().map(|p| p.key().to_string()) {
             let saved = bb_settings::BuildMode::from_index(mode.index());
             self.settings.update(cx, |s, cx| s.update_project(&key, cx, |p| p.build_mode = saved));
@@ -435,11 +436,11 @@ impl Workbench {
             .on_action(self.open_menu::<keys::OpenToolsMenu>(2))
             .on_action(self.open_menu::<keys::OpenHelpMenu>(3))
             .on_action({
-                // Alt+F4, as File > Exit: settings flushed, then the normal quit hooks.
+                // Alt+F4: settings flushed and the Workshop draft saved, then the normal quit hooks.
                 let settings = self.settings.clone();
-                move |_: &keys::Quit, _, cx| {
+                move |_: &keys::Quit, window, cx| {
                     settings.read(cx).flush();
-                    cx.quit();
+                    crate::publish::quit(window, cx, |_, cx| cx.quit());
                 }
             })
     }
@@ -572,7 +573,12 @@ impl Workbench {
     }
 
     fn render_steps(&mut self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let faces = crate::steps::Faces { mode: self.mode, build: self.build_face(cx), run: self.run_button(cx) };
+        let faces = crate::steps::Faces {
+            mode: self.mode,
+            after: self.run_after_face(cx),
+            build: self.build_face(cx),
+            run: self.run_button(cx),
+        };
         let compiler = crate::menus::compiler(self, &cx.entity(), cx);
         let linker = crate::menus::linker(self, &cx.entity(), cx);
         if self.projects.read(cx).selected.len() > 1 {

@@ -194,5 +194,5 @@ fn lints_fire(root: &Path) -> anyhow::Result<()> {
 /// The real app against the fake install, driven through its real input path. It opens windows.
 fn scenarios(root: &Path) -> anyhow::Result<()> {
     run(cargo(root).args(["build", "-q", "-p", "blackbird", "-p", "chase", "--features", "blackbird/chase"]))?;
-    run(Command::new(root.join("target/debug/chase")).arg("check").current_dir(root))
+    run(Command::new(root.join("target/debug/chase")).args(["check", "--built"]).current_dir(root))
 }

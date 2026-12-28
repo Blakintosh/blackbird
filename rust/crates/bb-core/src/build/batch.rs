@@ -30,10 +30,12 @@ pub fn skipped(steps: &ProjectSteps) -> Option<&'static str> {
 pub struct Tools<'a> {
     pub compiler: &'a str,
     pub linker: &'a str,
+    /// The launch config a link by Dragon builds for ("Dev" or "Ship"). The stock linker has one profile.
+    pub profile: Option<&'a str>,
     pub modules: &'a [String],
 }
 
-/// The request as a line per step, each with the program it asked for: "Link core_mod · Dragon · Weapon Tech · English".
+/// The request as a line per step, each with the program it asked for: "Link core_mod · Dragon · Dev · Weapon Tech · English".
 /// A step that's off isn't there, and neither is its program.
 pub fn request(steps: &ProjectSteps, tools: &Tools, effective_language: &str) -> Vec<String> {
     let (compile, light, link) = match steps {
@@ -56,6 +58,7 @@ pub fn request(steps: &ProjectSteps, tools: &Tools, effective_language: &str) ->
         compile.map(|c| format!("{c} · {}", tools.compiler)).into_iter().chain(light).collect();
     lines.extend(link.map(|link| {
         let mut parts = vec![link, tools.linker.to_string()];
+        parts.extend(tools.profile.map(str::to_string));
         parts.extend(tools.modules.iter().cloned());
         parts.push(label_of(effective_language).to_string());
         parts.join(" · ")
@@ -103,10 +106,10 @@ mod tests {
         assert_eq!(step_summary(&map, "english"), "Compile · Light (high) · Link · English");
         assert_eq!(skipped(&map), None);
         let modules = ["Weapon Tech".to_string()];
-        let tools = Tools { compiler: "cod2map64", linker: "Dragon", modules: &modules };
+        let tools = Tools { compiler: "cod2map64", linker: "Dragon", profile: Some("Ship"), modules: &modules };
         assert_eq!(
             request(&map, &tools, "english"),
-            ["Compile · cod2map64", "Light (high)", "Link · Dragon · Weapon Tech · English"]
+            ["Compile · cod2map64", "Light (high)", "Link · Dragon · Ship · Weapon Tech · English"]
         );
         let zone = |name: &str, checked| Zone { mod_name: "m".into(), name: name.into(), checked };
         let mod_with = |link, zones| ProjectSteps::Mod { name: "m".into(), link, zones };

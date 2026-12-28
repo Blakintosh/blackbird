@@ -1,0 +1,39 @@
+# The output with the keyboard: it is a Tab stop, the keys pick a line and keep it in sight, a search shows its match in
+# a long line, and neither expanding the output nor coming back loses the line being read.
+
+click role:treeitem "zm_fake"
+click #step-link
+expect #run-after | not checked
+key ctrl-b
+timeout 20000
+expect role:status | value ~ Build succeeded
+timeout 3000
+set size 880x640
+
+# Up from the end to the start and back.
+click role:textinput "Find in log"
+key tab tab tab tab
+expect role:log | focused
+key home
+expect #log/scrollbar | value ^= 0 of
+key pagedown pagedown
+expect #log/scrollbar | not value ^= 0 of
+
+# A match past the right edge is scrolled to; without a search the lines start at their beginning again.
+expect #log-across | value ^= 0 of
+key ctrl-f
+type -debug
+expect #log-matches | value ~ of 31 lines
+expect #log-across | not value ^= 0 of
+key escape
+expect #log-across | value ^= 0 of
+
+# The place read before expanding is the place after it, though the larger pane reached the end.
+scroll -100000 role:log
+scroll 300 role:log
+expect #log/scrollbar | value ^= 300 of
+click #expand-output
+expect #log/scrollbar | not value ^= 300 of
+click #expand-output
+expect #log/scrollbar | value ^= 306 of
+shot log-place

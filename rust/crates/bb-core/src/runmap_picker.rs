@@ -94,10 +94,7 @@ impl Picker {
                 let title = (m.display_name != m.name).then(|| m.display_name.clone());
                 let (note, disabled_reason) = match m.built {
                     Some(stamp) => (format!("Built {}", stamp.day_month()), None),
-                    None => (
-                        "Not built".to_string(),
-                        Some(format!("{} hasn't been built. Build it once to run into it.", m.name)),
-                    ),
+                    None => ("Not built".to_string(), Some("Build this map once to run it.".to_string())),
                 };
                 Candidate {
                     code_name: m.name.clone(),

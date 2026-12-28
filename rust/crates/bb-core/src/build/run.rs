@@ -98,6 +98,8 @@ pub enum BuildEvent {
         at_ms: u64,
     },
     Cancel,
+    /// Run after build was ticked or unticked while the build runs. It only matters to a build that has a launch.
+    RunAfter(bool),
     /// After [`BuildEffect::KillRun`] when there was no process left to report an exit.
     ProcessesGone {
         run: RunId,
@@ -228,6 +230,8 @@ pub struct Batch {
     pub kind: BuildKind,
     pub projects: Vec<ProjectPlan>,
     pub launch: Option<Command>,
+    /// The launch is still wanted: Run after build can be unticked while the build runs.
+    pub run_after: bool,
     pub results: Vec<(String, Option<ProjectResult>)>,
     pub current: Current,
     pub cancelling: bool,
@@ -273,6 +277,11 @@ pub fn reduce(mut next: BuildState, event: BuildEvent) -> (BuildState, Vec<Build
         BuildEvent::GameRunning(running) => next.game_running = running,
         BuildEvent::Start { run, kind, projects, launch, at_ms } => {
             start(&mut next, &mut fx, run, kind, projects, launch, at_ms)
+        }
+        BuildEvent::RunAfter(wanted) => {
+            if let Some(batch) = next.batch.as_mut() {
+                batch.run_after = wanted;
+            }
         }
         BuildEvent::Cancel => {
             if let Some(batch) = next.batch.as_mut().filter(|b| !b.cancelling) {
@@ -409,7 +418,8 @@ fn start(
         started_ms: at_ms,
         last_ms: at_ms,
     };
-    state.batch = Some(Batch { run, kind, projects, launch, results: Vec::new(), current, cancelling: false });
+    state.batch =
+        Some(Batch { run, kind, projects, launch, run_after: true, results: Vec::new(), current, cancelling: false });
     start_project(state, fx, 0, at_ms);
 }
 

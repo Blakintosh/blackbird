@@ -55,7 +55,7 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
     let last = cancelled || index + 1 >= batch.projects.len();
     let mut not_run = None;
 
-    if last && let Some(command) = batch.launch.clone() {
+    if last && let Some(command) = batch.launch.clone().filter(|_| batch.run_after) {
         let statuses: Vec<BuildStatus> =
             batch.results.iter().filter_map(|(_, r)| r.as_ref().map(|r| r.status)).chain([status]).collect();
         if statuses.iter().any(|s| matches!(s, BuildStatus::Failed | BuildStatus::Cancelled)) {
