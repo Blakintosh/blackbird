@@ -30,11 +30,6 @@ impl BuildMode {
         }
     }
 
-    /// The Build button's face. "Ignore errors" is said beside the button, not on it.
-    pub fn label(self) -> &'static str {
-        if self.runs_after() { "Build & run" } else { "Build" }
-    }
-
     /// The choice under "After build".
     pub fn after_build(self) -> &'static str {
         match self {
@@ -72,16 +67,6 @@ pub enum F5 {
     Build(BuildMode),
 }
 
-impl F5 {
-    /// What the status bar says F5 does.
-    pub fn label(self) -> &'static str {
-        match self {
-            F5::Run => "Run",
-            F5::Build(mode) => mode.label(),
-        }
-    }
-}
-
 pub const ALREADY_RUNNING: &str = "A build is already running. Use Cancel to stop it.";
 pub const NOTHING_TO_BUILD: &str = "Select a project and at least one build step.";
 pub const NO_STEPS_GAME_RUNNING: &str = "No build steps selected, and the game is already running.";
@@ -107,6 +92,11 @@ pub struct BuildContext {
     pub run_map_missing: Option<String>,
     /// Why the selection's modules can't be linked, when it links.
     pub modules_blocked: Option<String>,
+    /// Several projects are selected.
+    pub is_batch: bool,
+    /// The mod the run target loads, when its Link is ticked with no zone: running would load its last build.
+    pub target_without_zones: Option<String>,
+    pub game_running: bool,
 }
 
 impl BuildContext {
@@ -114,12 +104,50 @@ impl BuildContext {
     fn steps_message(&self) -> &'static str {
         if self.has_steps {
             ""
+        } else if self.is_batch && !self.link_checked {
+            "Tick a step in one of these projects to build."
         } else if self.is_map {
             "Tick Compile, Light or Link to build."
         } else if self.link_checked {
             "Tick a zone in the project list to link."
         } else {
             "Tick Link to build this mod."
+        }
+    }
+
+    /// Whether a build in `mode` would start the game: not while one is running.
+    fn starts_game(&self, mode: BuildMode) -> bool {
+        mode.runs_after() && !self.game_running
+    }
+
+    /// The Build button's face for one project, or for the `runnable` of several that have something to build. The
+    /// count is what will build, never what is ticked.
+    pub fn build_label(&self, mode: BuildMode, runnable: usize) -> String {
+        let what = if self.is_batch && runnable > 0 { format!("Build {runnable}") } else { "Build".to_string() };
+        match mode {
+            BuildMode::Build => what,
+            _ if self.starts_game(mode) => format!("{what} & run"),
+            _ => format!("{what} only"),
+        }
+    }
+
+    /// The Build button's tooltip when it can start.
+    pub fn build_tooltip(&self, mode: BuildMode) -> &'static str {
+        if mode.runs_after() && self.game_running {
+            "Build (F5). The game is running, so it isn't started again."
+        } else {
+            mode.tooltip()
+        }
+    }
+
+    /// What to know before building in `mode`, said beside the button.
+    pub fn note(&self, mode: BuildMode) -> &'static str {
+        if mode.runs_after() && self.game_running {
+            "The game is running. Close it to run after the build."
+        } else if mode.ignores_errors() {
+            "Runs the game even if the build reports errors."
+        } else {
+            ""
         }
     }
 
@@ -147,6 +175,9 @@ impl BuildContext {
             }
             if let Some(reason) = &self.run_map_missing {
                 return reason.clone();
+            }
+            if let Some(name) = &self.target_without_zones {
+                return format!("{name} has no zone ticked to link. Tick one, or choose another run target.");
             }
         }
         String::new()
@@ -193,6 +224,38 @@ mod tests {
         let m = BuildContext { is_map: false, has_steps: false, link_checked: true, ..map_ctx() };
         assert_eq!(m.blocked_reason(BuildMode::BuildAndRun), "Tick a zone in the project list to link.");
         assert_eq!(m.f5(BuildMode::BuildAndRun), F5::Build(BuildMode::BuildAndRun));
+    }
+
+    #[test]
+    fn bb_batch_03_a_run_target_without_a_zone_blocks_the_run_not_the_build() {
+        let batch = BuildContext { is_batch: true, target_without_zones: Some("m".into()), ..map_ctx() };
+        assert_eq!(
+            batch.blocked_reason(BuildMode::BuildAndRun),
+            "m has no zone ticked to link. Tick one, or choose another run target."
+        );
+        assert_eq!(batch.blocked_reason(BuildMode::Build), "", "the map still builds");
+        // Nothing in the batch would build: F5 runs only when no link was asked for.
+        let empty = BuildContext { has_steps: false, link_checked: true, ..batch };
+        assert_eq!(empty.f5(BuildMode::BuildAndRun), F5::Build(BuildMode::BuildAndRun));
+        let unticked = BuildContext { link_checked: false, ..empty };
+        assert_eq!(unticked.f5(BuildMode::BuildAndRun), F5::Run);
+        assert_eq!(unticked.blocked_reason(BuildMode::Build), "Tick a step in one of these projects to build.");
+    }
+
+    #[test]
+    fn bb_build_14_the_button_says_what_it_will_do() {
+        use BuildMode::*;
+        let batch = BuildContext { is_batch: true, ..map_ctx() };
+        assert_eq!(
+            (map_ctx().build_label(BuildAndRun, 1), batch.build_label(Build, 3)),
+            ("Build & run".into(), "Build 3".into())
+        );
+        let running = BuildContext { game_running: true, ..batch };
+        assert_eq!(running.build_label(BuildAndRun, 1), "Build 1 only", "a second game isn't started");
+        assert_eq!(
+            (running.note(Build), running.note(BuildAndRun)),
+            ("", "The game is running. Close it to run after the build.")
+        );
     }
 
     #[test]

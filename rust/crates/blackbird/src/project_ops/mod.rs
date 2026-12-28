@@ -286,7 +286,7 @@ pub(crate) fn message(window: &mut Window, cx: &mut App, title: &str, text: Stri
 }
 
 /// A folder by its last two names, which tell it apart, with the whole path as its tooltip.
-fn folder_text(style: Text, folder: &std::path::Path) -> impl IntoElement + use<> {
+pub(crate) fn folder_text(style: Text, folder: &std::path::Path) -> impl IntoElement + use<> {
     let names: Vec<_> = folder.iter().map(|name| name.to_string_lossy()).collect();
     let full = folder.display().to_string();
     let short = match names.as_slice() {

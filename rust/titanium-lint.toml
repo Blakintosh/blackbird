@@ -64,7 +64,7 @@ ban = [
 ]
 
 [lint]
-proper-nouns = [
+proper-nouns = ["Dev", "Ship", 
   "Blackbird", "Black Ops III", "Workshop", "Steam", "Radiant", "Mod Tools", "Setup Doctor", "Asset Editor", "GSCode",
   "VS Code", "Export2Rust", "Treyarch", "Dragon", "Stock Library", "Ultrasound", "Build menu",
 ]

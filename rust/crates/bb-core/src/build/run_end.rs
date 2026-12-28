@@ -53,15 +53,20 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
         failed_step: batch.current.failed_step.or(stopped_at.filter(|_| failed)),
     };
     let last = cancelled || index + 1 >= batch.projects.len();
+    let mut not_run = None;
 
     if last && let Some(command) = batch.launch.clone() {
         let statuses: Vec<BuildStatus> =
             batch.results.iter().filter_map(|(_, r)| r.as_ref().map(|r| r.status)).chain([status]).collect();
         if statuses.iter().any(|s| matches!(s, BuildStatus::Failed | BuildStatus::Cancelled)) {
-            // A failed or cancelled build never runs the game.
+            // A failed or cancelled build never runs the game. One failure among several projects isn't an obvious
+            // reason for that, so it is said.
+            not_run = (!cancelled && batch.projects.len() > 1).then_some("Game not started");
         } else if !ignore && statuses.contains(&BuildStatus::CompletedWithErrors) {
+            not_run = Some("Game not started");
             log(state, fx, NOT_LAUNCHED_LINE.to_string());
         } else if state.game_running {
+            not_run = Some("Game was already running");
             log(state, fx, ALREADY_RUNNING_LINE.to_string());
         } else {
             fx.push(BuildEffect::Launch { command, log_to: Some(key.clone()) });
@@ -77,7 +82,7 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
     }
     let mut results = std::mem::take(&mut batch.results);
     results.extend(batch.projects.iter().skip(index + 1).map(|p| (p.key.clone(), None)));
-    state.last = Some(BatchReport { kind: batch.kind, results });
+    state.last = Some(BatchReport { kind: batch.kind, results, not_run });
     state.batch = None;
 }
 
@@ -85,6 +90,14 @@ impl BatchReport {
     /// The status line when a batch of more than one ends (BB-BATCH-08): "Built 3 projects · 2 succeeded ·
     /// 1 with errors", or "Cancelled · finished 1 of 3 projects · 1 succeeded". Counts that are 0 are left out. A single project's line is [`outcome::status_line`].
     pub fn summary(&self) -> String {
+        let result = self.result();
+        match self.not_run {
+            Some(why) => format!("{result} · {why}"),
+            None => result,
+        }
+    }
+
+    fn result(&self) -> String {
         let failure = |key: &str, result: &ProjectResult| {
             let name = key.split_once(':').map_or(key, |(_, name)| name);
             result.failed_step.map(|step| format!("{name} · {step} failed"))

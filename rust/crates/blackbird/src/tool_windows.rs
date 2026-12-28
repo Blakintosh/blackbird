@@ -9,7 +9,7 @@ use titanium::prelude::*;
 
 use crate::analysis::AnalysisWindow;
 use crate::export2rust::Export2RustWindow;
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 actions!(tool_window, [CloseTool, RemoveJob]);
 
@@ -125,7 +125,7 @@ fn report_open_failure(bench: &WeakEntity<Workbench>, what: &str, error: &anyhow
     let message = format!("Couldn't open {what}: {error}");
     bench
         .update(cx, |b, cx| {
-            b.status = Some(message.into());
+            b.status = Some(Status::Said(message.into()));
             cx.notify();
         })
         .ok();

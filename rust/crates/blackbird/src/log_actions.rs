@@ -7,7 +7,7 @@ use bb_core::log::Severity;
 use titanium::prelude::*;
 
 use crate::commands::Command;
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 /// What a copy or export takes from the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ impl Workbench {
     }
 
     fn say(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.status = Some(message.into());
+        self.status = Some(Status::Said(message.into()));
         cx.notify();
     }
 
@@ -196,6 +196,6 @@ impl Workbench {
             MenuEntry::Separator,
             item("Clear log…", Command::ClearLog),
         ];
-        MenuButton::new("log-actions", "Log actions", entries).icon(Icon::More).size(ControlSize::Compact)
+        MenuButton::new("log-actions", "Log actions", entries).icon(Icon::More).size(ControlSize::Compact).tab_stop()
     }
 }

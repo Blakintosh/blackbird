@@ -288,6 +288,8 @@ fn bb_build_14_run_after_build_and_just_run() {
         sim.log("map:zm_a")
             .ends_with("\nBuild completed successfully.\n\nGame is already running; skipped launch step.\n")
     );
+    let said = sim.state.last.as_ref().unwrap().summary();
+    assert!(said.ends_with(" · Game was already running"), "{said}");
     // No steps + Build & run is just a run.
     let empty = ProjectPlan { key: "map:zm_a".into(), name: "zm_a".into(), steps: vec![] };
     let sim = Sim::start(build(false), vec![empty.clone()], Some(game()));
@@ -385,7 +387,7 @@ fn bb_batch_05_batch_continues_past_failures_in_order() {
     assert!(!sim.launched());
     assert_eq!(
         sim.state.last.as_ref().unwrap().summary(),
-        "Built 3 projects · 1 succeeded · 1 with errors · 1 failed · zm_a · Link failed"
+        "Built 3 projects · 1 succeeded · 1 with errors · 1 failed · zm_a · Link failed · Game not started"
     );
 }
 

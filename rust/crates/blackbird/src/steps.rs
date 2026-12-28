@@ -10,7 +10,7 @@ use crate::workbench::{Steps, Workbench};
 
 /// The Build button: what it says, and why it can't start.
 pub enum BuildFace {
-    Ready { label: String, blocked: Option<String> },
+    Ready { label: String, tooltip: &'static str, note: &'static str, blocked: Option<String> },
     Building { cancelling: bool },
 }
 /// Whether Run can start, and its tooltip.
@@ -46,14 +46,13 @@ fn actions(bench: &Entity<Workbench>, faces: Faces) -> Stack {
             let cancel = if cancelling { cancel.disabled("Stopping the build…") } else { cancel };
             (cancel, primary("Building…".into()).disabled("A build is running."), true)
         }
-        BuildFace::Ready { label, blocked } => {
+        BuildFace::Ready { label, tooltip: build_tooltip, blocked, .. } => {
             let (can_run, tooltip) = faces.run;
             let run = Button::new("run", "Run")
                 .icon(Icon::Play)
                 .tooltip(tooltip.clone())
                 .on_click(on(|b, _, cx| b.run_game(cx)));
-            let build =
-                primary(label).tooltip(mode.tooltip()).on_click(on(|b, window, cx| b.build(b.mode, window, cx)));
+            let build = primary(label).tooltip(build_tooltip).on_click(on(|b, window, cx| b.build(b.mode, window, cx)));
             let build = match blocked {
                 Some(reason) => build.disabled(reason).show_reason(),
                 None => build,
@@ -66,7 +65,11 @@ fn actions(bench: &Entity<Workbench>, faces: Faces) -> Stack {
         .gap(Space::S1_5)
         .min_height(ControlSize::Large)
         .child(side.size(ControlSize::Large).width(Width::Column96))
-        .child(SplitButton::new(build, "build-mode", "After build", mode_entries(bench, mode)).hide_menu(building))
+        .child(
+            SplitButton::new(build, "build-mode", "After build", mode_entries(bench, mode))
+                .tab_stop()
+                .hide_menu(building),
+        )
 }
 
 /// The Build split's menu: what happens once the build ends, the current choice ticked.
@@ -146,6 +149,8 @@ pub fn column(
                         &bench,
                         &key,
                     )))
+                    .child(spacer())
+                    .children(target.compiler.map(|c| tool_menu("compiler", "Compiler", c)))
                     .child(
                         Segmented::new(
                             "compile-mode",
@@ -157,7 +162,6 @@ pub fn column(
                         .on_pick(on_step(|s, v| s.compile_full = v == 1, &bench, &key)),
                     ),
             )
-            .children(target.compiler.map(compiler_row))
             .children(slot(AfterCompile))
             .child(
                 row()
@@ -215,12 +219,13 @@ fn on_step<V: 'static>(
     move |value, _, cx| bench.update(cx, |b, cx| b.set_steps(&key, cx, |s| set(s, value)))
 }
 
-/// The map a mod runs in.
+/// The map a mod runs in: a choice, so it looks like the menus above it.
 fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState) -> Stack {
     let bench = bench.clone();
     let mut picker = Button::new("run-map", short_option(&state.title()))
-        .accessible_name(state.accessible_name())
         .size(ControlSize::Compact)
+        .picker()
+        .accessible_name(state.accessible_name())
         .tooltip(state.tooltip())
         .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
     if state.is_missing() {
@@ -230,15 +235,26 @@ fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState) 
 }
 
 /// The rail with nothing selected: what to do next, where the steps will appear.
-pub fn empty_column() -> Card {
+pub fn empty_column(bench: Entity<Workbench>) -> Card {
+    let find = Button::new("choose-project", "Find a project").tooltip("Find a project (Ctrl+P)").on_click(
+        move |_, window, cx| {
+            bench.update(cx, |b, cx| b.run_command(crate::commands::Command::ProjectPicker, window, cx));
+        },
+    );
     Card::new().width(Width::StepsColumn).child(
-        vstack().fill().pad(Space::S3).gap(Space::S1).child(text(Text::BodyStrong, "Build")).child(
-            text(
-                Text::Body,
-                "Select a map or mod to choose its steps. Ctrl+click or tick several to build them together.",
+        vstack()
+            .fill()
+            .pad(Space::S3)
+            .gap(Space::S2)
+            .child(text(Text::BodyStrong, "No project selected"))
+            .child(
+                text(
+                    Text::Body,
+                    "Select a map or mod to choose its steps. Ctrl+click or tick several to build them together.",
+                )
+                .fg(Fg::Muted),
             )
-            .fg(Fg::Muted),
-        ),
+            .child(hstack().child(find)),
     )
 }
 
@@ -252,10 +268,6 @@ fn tool_menu(id: &'static str, what: &str, (face, entries): Choice) -> MenuButto
 
 fn labelled(label: &'static str, control: impl IntoElement) -> Stack {
     row().child(text(Text::Body, label).fg(Fg::Muted)).child(control)
-}
-
-fn compiler_row(choice: Choice) -> Stack {
-    labelled("Compiler", tool_menu("compiler", "Compiler", choice))
 }
 
 fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control) -> AnyElement {
@@ -275,7 +287,7 @@ fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control)
         .iter()
         .map(|v| {
             let (value, set) = (v.clone(), set.clone());
-            MenuEntry::item(v.clone(), move |_, cx| set(value.clone().into(), cx)).checked(c.value == *v)
+            MenuEntry::item(v.clone(), move |_, cx| set(value.clone().into(), cx)).radio(c.value == *v)
         })
         .collect();
     row()
@@ -287,7 +299,7 @@ fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control)
 fn zone_summary(scope: &[String]) -> impl IntoElement {
     let zones = scope.join(", ");
     if zones.is_empty() {
-        text(Text::Caption, "Tick a zone in the tree to link.").intent(Intent::Caution)
+        text(Text::Caption, "0 zones ticked").intent(Intent::Caution)
     } else {
         text(Text::MonoSmall, zones.clone()).fg(Fg::Muted).truncate().tooltip(zones)
     }
@@ -322,19 +334,22 @@ fn rail(body: Stack, bench: &Entity<Workbench>, faces: Faces) -> Card {
     let note = match &faces.build {
         BuildFace::Building { .. } => None,
         BuildFace::Ready { blocked: Some(reason), .. } => Some(reason.clone()),
-        BuildFace::Ready { .. } => {
-            faces.mode.ignores_errors().then(|| "Runs the game even if the build reports errors.".to_string())
-        }
+        BuildFace::Ready { note, .. } => (!note.is_empty()).then(|| (*note).to_string()),
     };
     Card::new().width(Width::StepsColumn).child(
         vstack()
             .fill()
-            .pad_x(Space::S3)
             .pad_y(Space::S2)
             .gap(Space::S2)
-            .child(vstack().grow().scroll("build-options").child(body))
-            .children(note.map(|n| text(Text::Caption, n).intent(Intent::Caution)))
-            .child(actions(bench, faces)),
+            // The side padding is inside the scrolling part, so its bar has the card's edge to itself.
+            .child(vstack().grow().scroll("build-options").scrollbar().child(body.pad_x(Space::S3)))
+            .child(
+                vstack()
+                    .pad_x(Space::S3)
+                    .gap(Space::S2)
+                    .children(note.map(|n| text(Text::Caption, n).intent(Intent::Caution)))
+                    .child(actions(bench, faces)),
+            ),
     )
 }
 
@@ -351,16 +366,16 @@ fn target_menu(
         entries.push(MenuEntry::Header(heading.into()));
         for target in targets {
             let bench = bench.clone();
-            let checked = current.as_ref() == Some(&target);
+            let chosen = current.as_ref() == Some(&target);
             let label = target.label();
             entries.push(
                 MenuEntry::item(label, move |_, cx| bench.update(cx, |b, cx| b.pick_run_target(target.clone(), cx)))
-                    .checked(checked),
+                    .radio(chosen),
             );
         }
     }
     let label = current.map_or_else(|| "Choose run target".to_string(), |t| t.label());
-    MenuButton::new("run-target", middle_trim(&label), entries)
+    MenuButton::new("run-target", short_option(&label), entries)
         .accessible_name(format!("Run target: {label}"))
         .outlined()
         .size(ControlSize::Compact)
@@ -384,26 +399,28 @@ pub struct Batch {
 }
 
 pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> impl IntoElement {
+    let skipped = batch.rows.iter().filter(|r| r.skipped.is_some()).count();
+    let mut heading = format!("{} selected", batch.rows.len());
+    if skipped > 0 {
+        heading.push_str(&format!(" · {skipped} skipped"));
+    }
     let body = vstack()
         .gap(Space::S1_5)
-        .child(text(Text::BodyStrong, format!("{} projects selected", batch.rows.len())))
-        .child(text(Text::Caption, "Each builds with its own saved steps. Select one to change them.").fg(Fg::Muted))
+        .child(
+            text(Text::BodyStrong, heading).tooltip("Each builds with its own saved steps. Select one to change them."),
+        )
         .child(divider())
-        .children(batch.compiler.map(compiler_row))
+        .children(batch.compiler.map(|c| labelled("Compiler", tool_menu("compiler", "Compiler", c))))
         .child(labelled("Linker", tool_menu("linker", "Linker", batch.linker)))
         .child(row().child(run_after(&bench, faces.mode)))
-        .child(text(Text::Caption, "Run target").fg(Fg::Muted))
-        .child(target_menu(&bench, batch.targets, batch.current))
+        .child(labelled("Run target", target_menu(&bench, batch.targets, batch.current)))
         .child(divider())
-        .child(vstack().gap(Space::S2).children(batch.rows.into_iter().map(|r| {
+        .child(vstack().gap(Space::S1).children(batch.rows.into_iter().map(|r| {
             let what = match r.skipped {
                 Some(why) => text(Text::Caption, why).intent(Intent::Caution),
-                None => text(Text::Caption, r.what).fg(Fg::Muted),
+                None => text(Text::Caption, r.what.clone()).fg(Fg::Muted).truncate().tooltip(r.what),
             };
-            vstack()
-                .gap(Space::S0_5)
-                .child(text(Text::Mono, middle_trim(&r.name)).truncate().tooltip(r.name))
-                .child(what)
+            vstack().child(text(Text::Mono, middle_trim(&r.name)).truncate().tooltip(r.name)).child(what)
         })));
     rail(body, &bench, faces)
 }

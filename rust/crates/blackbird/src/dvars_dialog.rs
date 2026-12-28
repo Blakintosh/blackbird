@@ -7,9 +7,9 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bb_core::dvars::{Catalogue, DvarSheet, DvarType, DvarValue, LaunchConfig};
+use titanium::actions::{FocusHandle, InputEnter};
 use titanium::prelude::*;
 
 use crate::launch_config::config_of;
@@ -25,12 +25,12 @@ pub struct DvarsDialog {
     pub visible: Vec<usize>,
     pub query: String,
     pub search: Entity<TextInput>,
+    search_scope: FocusHandle,
     pub run_options: Entity<TextInput>,
     editor: Entity<TextInput>,
     /// The row whose value is in the editor.
     pub editing: Option<usize>,
     scroll: UniformListScrollHandle,
-    debounce: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -66,7 +66,7 @@ impl DvarsDialog {
                     let query = input.read(cx).value().to_string();
                     // Esc clears a search before it cancels the dialog.
                     input.update(cx, |i, _| i.set_clean_on_escape(!query.is_empty()));
-                    this.search_changed(query, cx);
+                    this.apply_query(query, cx);
                 }
             }),
             cx.subscribe_in(&editor, window, |this, _, event: &TextInputEvent, _, cx| {
@@ -85,28 +85,17 @@ impl DvarsDialog {
             visible,
             query: String::new(),
             search,
+            search_scope: cx.focus_handle(),
             run_options,
             editor,
             editing: None,
             scroll: UniformListScrollHandle::new(),
-            debounce: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// Filters rebuild after a 150 ms pause; clearing applies at once.
-    fn search_changed(&mut self, query: String, cx: &mut Context<Self>) {
-        if query.trim().is_empty() {
-            self.debounce = None;
-            self.apply_query(query, cx);
-            return;
-        }
-        self.debounce = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(150)).await;
-            this.update(cx, |this, cx| this.apply_query(query, cx)).ok();
-        }));
-    }
-
+    /// At once, not after a pause: filtering the whole catalogue costs less than a frame, and what Tab reaches next
+    /// has to be the results of what was typed.
     fn apply_query(&mut self, query: String, cx: &mut Context<Self>) {
         self.commit(cx);
         self.visible = self.sheet.visible(&self.catalogue, &query);
@@ -120,6 +109,13 @@ impl DvarsDialog {
 
     pub fn empty_message(&self) -> String {
         DvarSheet::empty_message(&self.query)
+    }
+
+    fn open_only_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let [index] = self.visible[..] else { return };
+        if self.catalogue.dvars.get(index).is_some_and(|d| d.ty != DvarType::Bool) {
+            self.start_edit(index, window, cx);
+        }
     }
 
     fn start_edit(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -218,7 +214,7 @@ pub fn open(
         })
         .subtitle(subtitle.clone())
         .width(Width::Dialog560)
-        .status(reset)
+        .status(hstack().child(reset))
     });
 }
 
@@ -227,15 +223,33 @@ fn body(model: &Entity<DvarsDialog>, m: &DvarsDialog) -> impl IntoElement {
         let model = model.clone();
         move |range: Range<usize>, _: &mut Window, cx: &mut App| rows(&model, range, cx)
     };
-    vstack().gap(Space::S4).child(Field::new("Run options", TextField::new(&m.run_options).mono())).child(
-        vstack().gap(Space::S2).child(text(Text::BodyStrong, "Dvars")).child(SearchField::new(&m.search)).child(
-            panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).child(
-                VirtualList::new("dvars", m.visible.len(), &m.scroll, rows)
-                    .height(ListHeight::Medium)
-                    .empty(m.empty_message()),
-            ),
-        ),
-    )
+    let search = {
+        let model = model.clone();
+        key_scope("DvarSearch", &m.search_scope).capture_action(move |_: &InputEnter, window, cx| {
+            // Enter saves the dialog from anywhere else. Here it is about what was typed.
+            if model.read(cx).is_searching() {
+                cx.stop_propagation();
+                model.update(cx, |m, cx| m.open_only_match(window, cx));
+            }
+        })
+    };
+    let search = search.child(SearchField::new(&m.search));
+    vstack()
+        .gap(Space::S4)
+        .child(Field::new("Run options · Dev and Ship", TextField::new(&m.run_options).mono()))
+        .child(
+            vstack()
+                .gap(Space::S2)
+                .child(text(Text::BodyStrong, format!("{} dvars", m.config.name())))
+                .child(search)
+                .child(
+                    panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).child(
+                        VirtualList::new("dvars", m.visible.len(), &m.scroll, rows)
+                            .height(ListHeight::Medium)
+                            .empty(m.empty_message()),
+                    ),
+                ),
+        )
 }
 
 fn rows(model: &Entity<DvarsDialog>, range: Range<usize>, cx: &App) -> Vec<AnyElement> {
@@ -265,7 +279,7 @@ fn rows(model: &Entity<DvarsDialog>, range: Range<usize>, cx: &App) -> Vec<AnyEl
             };
             let remove = def.is_set(value).then(|| {
                 let model = model.clone();
-                IconButton::new(("dvar-remove", index), Icon::Close, format!("Remove {name}"))
+                IconButton::new(("dvar-remove", index), Icon::Minus, format!("Unset {name}"))
                     .kind(ButtonKind::Ghost)
                     .size(ControlSize::Compact)
                     .on_click(move |_, _, cx| model.update(cx, |m, cx| m.remove(index, cx)))

@@ -14,7 +14,7 @@ fn bb_game_06_presets_give_the_csharp_arguments() {
     // Ship: false bools and int 0 are left out.
     assert!(build_command_args(&manual, &LaunchConfig::Ship.preset()).is_empty());
     assert!(!needs_full_catalogue(&LaunchConfig::Dev.preset()));
-    assert_eq!(LaunchConfig::Dev.reset_label(), "Reset to Dev defaults");
+    assert_eq!(LaunchConfig::Dev.reset_label(), "Reset Dev dvars");
     assert_eq!(LaunchConfig::Ship.summary(true), "Ship · Online");
     assert_eq!(LaunchConfig::from_index(1), LaunchConfig::Ship);
     assert_eq!(LaunchConfig::from_index(7), LaunchConfig::Dev);

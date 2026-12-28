@@ -7,26 +7,23 @@ expect named role:textinput
 
 click role:textinput "Filter projects"
 key tab
+expect role:button "Project filters" | focused
+
+# The tree is one stop, whatever has boxes in it.
+key tab
+expect role:tree "Projects" | focused
+click role:treeitem "zm_fake"
 expect role:tree "Projects" | focused
 key tab
-expect role:checkbox "zm_fake" | focused
-key tab
-expect role:checkbox "fake_mod" | focused
-key space
-expect role:checkbox "fake_mod" | checked
-expect role:button "Build 0 of 2"
-key space
-expect role:checkbox "fake_mod" | not checked
-key tab
-expect role:checkbox "core_mod" | focused
+expect role:button "Project actions" | focused
 key tab
 expect #preset | focused
 key tab
 expect role:checkbox "Compile" | focused
 key tab
-expect role:radiogroup "Compile mode" | focused
-key tab
 expect #compiler | focused
+key tab
+expect role:radiogroup "Compile mode" | focused
 key tab
 expect role:checkbox "Light" | focused
 key tab
@@ -52,8 +49,14 @@ key tab
 expect role:button "Run" | focused
 key tab
 expect role:button "Build" | focused
+key tab
+expect role:button "After build" | focused
 key shift-tab
-expect role:button "Run" | focused
+expect role:button "Build" | focused
+key alt-down
+expect role:menuitem "Run the game"
+key escape
+expect role:button "Build" | focused
 
 # Arrows choose within a radio group.
 click role:textinput "Filter projects"

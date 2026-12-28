@@ -50,9 +50,9 @@ impl LaunchConfig {
             .collect()
     }
 
-    /// The dvars dialog's Reset button: "Reset to Dev defaults".
+    /// The dvars dialog's Reset button: "Reset Dev dvars".
     pub fn reset_label(self) -> String {
-        format!("Reset to {} defaults", self.name())
+        format!("Reset {} dvars", self.name())
     }
 
     /// The Launch config button's face: "Dev · Offline".

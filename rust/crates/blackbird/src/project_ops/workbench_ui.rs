@@ -58,7 +58,7 @@ impl Workbench {
         let ops = self.ops.read(cx);
         let entries =
             project_actions(Self::run_from_menu(cx), project.kind, ops.favorite_label(cx), &|c| self.blocked(c, cx));
-        Some(MenuButton::new("project-actions", "Project actions", entries).icon(Icon::More))
+        Some(MenuButton::new("project-actions", "Project actions", entries).icon(Icon::More).tab_stop())
     }
 
     /// The active filter as a chip; clicking it shows all projects again.

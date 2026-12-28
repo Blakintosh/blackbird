@@ -307,10 +307,7 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
         body = body.child(Banner::new("package-message", Intent::Positive, Icon::CircleCheck, message.clone()));
     }
     if state.installed.is_empty() {
-        return body.child(
-            text(Text::Body, "No packages are installed. Choose Install a package…, or drop its ZIP on Blackbird.")
-                .fg(Fg::Muted),
-        );
+        return body.child(text(Text::Body, "No packages are installed. Install one from a ZIP.").fg(Fg::Muted));
     }
     let mut list = vstack().gap(Space::S0).scroll("installed-packages").max_height(ListHeight::Medium);
     for (i, package) in state.installed.iter().enumerate() {

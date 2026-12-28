@@ -307,10 +307,10 @@ fn version_line(row: &ModuleRow) -> String {
 fn module_row(row: &ModuleRow, state: &Modules, modules: &Entity<Modules>) -> Stack {
     let glyph = match row.status {
         ModuleStatus::Installed => Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "Installed"),
-        ModuleStatus::UpdateAvailable => Glyph::new(Icon::CircleCheck, Some(Intent::Positive), "Update available"),
+        ModuleStatus::UpdateAvailable => Glyph::new(Icon::Refresh, Some(Intent::Accent), "Update available"),
         ModuleStatus::Damaged => Glyph::new(Icon::Warning, Some(Intent::Caution), "Needs repair"),
         ModuleStatus::Available => Glyph::new(Icon::CircleDashed, None, "Not installed"),
-        ModuleStatus::Incompatible => Glyph::new(Icon::CircleDashed, None, "Can't be installed"),
+        ModuleStatus::Incompatible => Glyph::new(Icon::Ban, None, "Can't be installed"),
     };
     let blocked = state.blocked();
     let button = |id: &str, label: &'static str| {
@@ -328,7 +328,7 @@ fn module_row(row: &ModuleRow, state: &Modules, modules: &Entity<Modules>) -> St
                 "Update" => (format!("Updating {name}…"), format!("Updated {name}.")),
                 _ => (
                     format!("Installing {name}…"),
-                    format!("Installed {name}. Turn it on under Link in the build steps."),
+                    format!("Installed {name}. Tick Link, then turn it on under Modules."),
                 ),
             };
             modules.update(cx, |s, cx| s.change(doing, done, cx, move |m| m.apply(&id, false)));
@@ -453,10 +453,9 @@ fn body(state: &Modules, modules: &Entity<Modules>) -> Stack {
         .children(state.zip.as_ref().map(|zip| Card::new().child(zip_panel(zip, state, modules))));
     if state.rows.is_empty() {
         return match state.doing {
-            Doing::Nothing if !state.is_looking => body.child(
-                text(Text::Body, "No modules are installed. Install one from a ZIP, or drop the ZIP on Blackbird.")
-                    .fg(Fg::Muted),
-            ),
+            Doing::Nothing if !state.is_looking => {
+                body.child(text(Text::Body, "No modules are installed. Install one from a ZIP.").fg(Fg::Muted))
+            }
             _ if state.zip.is_some() => body,
             _ => body.child(
                 vstack()
@@ -484,9 +483,7 @@ fn show(modules: Entity<Modules>, window: &mut Window, cx: &mut App) {
         };
         let pick = modules.clone();
         DialogSpec::message("Modules", body(state, &modules), "Close")
-            .subtitle(
-                "Extra features Dragon can add to a map or mod. You turn them on per project, beside its build steps.",
-            )
+            .subtitle("Extra features Dragon can add to a map or mod. Turn them on for each project, below its linker.")
             .width(Width::Dialog560)
             .status(text(Text::Caption, status))
             .error(state.error.clone())

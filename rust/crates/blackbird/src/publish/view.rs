@@ -299,12 +299,13 @@ impl PublishModel {
         ))
     }
 
-    /// The Workshop tags, six to a row.
+    /// The Workshop tags, four to a row: the longest fits its column.
     fn tags_block(&self, m: &Model) -> Stack {
         let selected = self.tags.iter().filter(|t| **t).count();
-        let tag_rows = WORKSHOP_TAGS.chunks(6).enumerate().map(|(row, chunk)| {
+        const COLUMNS: usize = 4;
+        let tag_rows = WORKSHOP_TAGS.chunks(COLUMNS).enumerate().map(|(row, chunk)| {
             hstack().gap(Space::S2).children(chunk.iter().enumerate().map(|(col, tag)| {
-                let i = row * 6 + col;
+                let i = row * COLUMNS + col;
                 let m = m.clone();
                 vstack().grow().child(
                     Checkbox::new(("tag", i), *tag, self.tags[i])
@@ -497,7 +498,9 @@ impl PublishModel {
                     .child(label("Gallery images"))
                     .child(text(Text::Caption, form::image_count(self.gallery.len())).fg(Fg::Muted)),
             )
-            .child(panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S1).children(rows))
+            .children((!self.gallery.is_empty()).then(|| {
+                panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S1).children(rows)
+            }))
             .child(hstack().gap(Space::S2).child(add).child(remove).child(spacer()).child(open_media))
             .children(problem(&self.checks, Section::Gallery))
     }

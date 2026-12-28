@@ -43,12 +43,10 @@ pub struct Projects {
     pub selected: Vec<ProjectKey>,
     pub hidden_selected: usize,
     anchor: Option<ProjectKey>,
-    /// The moving end of a keyboard range (Shift+↑↓).
-    cursor: Option<ProjectKey>,
     /// Why the selection can't change right now (a build is running).
     pub locked: Option<SharedString>,
-    /// Projects a running batch hasn't reached yet: their Last build cell reads "Queued" (BB-BATCH-06).
-    pub queued: Vec<String>,
+    /// What the Last build cell says of each project in the running build: its step, or "Queued" (BB-BATCH-06).
+    pub building: Vec<(String, String)>,
     rows: Vec<Row>,
     scan: Option<Task<()>>,
     housekeeping: Option<Task<()>>,
@@ -102,9 +100,8 @@ impl Projects {
             selected: Vec::new(),
             hidden_selected: 0,
             anchor: None,
-            cursor: None,
             locked: None,
-            queued: Vec::new(),
+            building: Vec::new(),
             rows: Vec::new(),
             scan: None,
             housekeeping: None,
@@ -318,35 +315,14 @@ impl Projects {
             .collect()
     }
 
-    /// ↑↓ move to the next visible project; with Shift the range from the anchor grows or shrinks (BB-BATCH-01).
-    pub fn step(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
-        if self.locked.is_some() {
+    /// The first visible project, unless one is selected already: where the keyboard starts in the tree.
+    pub fn select_first(&mut self, cx: &mut Context<Self>) {
+        if self.locked.is_some() || !self.selected.is_empty() {
             return;
         }
-        let order = self.visible_keys();
-        if order.is_empty() {
-            return;
-        }
-        let from = self
-            .cursor
-            .clone()
-            .filter(|c| self.selected.contains(c))
-            .or_else(|| if delta > 0 { self.selected.last().cloned() } else { self.selected.first().cloned() });
-        let at = from.and_then(|k| order.iter().position(|o| o == &k));
-        let next = match at {
-            Some(i) => i.saturating_add_signed(delta).min(order.len() - 1),
-            None if delta > 0 => 0,
-            None => order.len() - 1,
-        };
-        let key = order[next].clone();
-        if extend && let Some(anchor) = self.anchor.clone().filter(|a| order.contains(a)) {
-            let a = order.iter().position(|k| k == &anchor).unwrap_or(next);
-            self.selected = order[a.min(next)..=a.max(next)].to_vec();
-        } else {
-            self.selected = vec![key.clone()];
-            self.anchor = Some(key.clone());
-        }
-        self.cursor = Some(key);
+        let Some(key) = self.visible_keys().into_iter().next() else { return };
+        self.selected = vec![key.clone()];
+        self.anchor = Some(key);
         self.selection_changed(true, cx);
     }
 
@@ -360,7 +336,6 @@ impl Projects {
             return;
         }
         self.anchor = order.first().cloned();
-        self.cursor = order.last().cloned();
         self.selected = order;
         self.selection_changed(false, cx);
     }
@@ -575,7 +550,6 @@ impl Projects {
                 }
                 let Some(Row::Item(i)) = self.rows.get(index).cloned() else { return };
                 let key = self.projects[i].key();
-                self.cursor = Some(key.clone());
                 if toggle {
                     if let Some(pos) = self.selected.iter().position(|k| k == &key) {
                         self.selected.remove(pos);
@@ -723,20 +697,22 @@ impl TreeSource for Projects {
                 let ps = settings.project(p.key().as_str());
                 let display = ps.map(|s| s.display_name.clone()).filter(|d| !d.is_empty() && d != &p.name);
                 let key = p.key();
-                let queued = self.queued.iter().any(|k| k == key.as_str());
+                let building = self.building.iter().find(|(k, _)| k == key.as_str()).map(|(_, now)| now.clone());
                 let cells = vec![
                     if self.published.contains(&key) {
                         Cell::Text { text: "Published".into(), fg: Fg::Muted, mono: false }
                     } else {
                         Cell::Empty
                     },
-                    if queued {
-                        Cell::Status { text: bb_core::build::batch::QUEUED.into(), intent: None }
-                    } else {
-                        last_build_cell(ps)
+                    match &building {
+                        Some(now) if now == bb_core::build::batch::QUEUED => {
+                            Cell::Status { text: now.clone().into(), intent: None }
+                        }
+                        Some(now) => Cell::Status { text: now.clone().into(), intent: Some(Intent::Accent) },
+                        None => last_build_cell(ps),
                     },
                     Cell::Text {
-                        text: if queued { None } else { ps.and_then(last_duration) }
+                        text: if building.is_some() { None } else { ps.and_then(last_duration) }
                             .unwrap_or_else(|| "—".into())
                             .into(),
                         fg: Fg::Muted,

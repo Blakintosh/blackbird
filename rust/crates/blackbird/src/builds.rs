@@ -21,7 +21,7 @@ use titanium::prelude::*;
 
 use crate::commands::Command as UserCommand;
 use crate::projects::InstallState;
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 /// What the launch environment was read for: the install, and each mod with the map it runs in.
 pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
@@ -55,6 +55,9 @@ enum Planned {
     /// Cancelled before anything changed.
     Cancelled,
 }
+
+/// What each project's build was asked for, for comparing the next one with.
+type Requests = HashMap<String, String>;
 
 fn step_summary(project: &Project, ps: &bb_settings::ProjectSettings, env: &LaunchEnv) -> String {
     batch::step_summary(&build_inputs::project_steps(project, ps), &build_inputs::effective_language(env, ps))
@@ -167,13 +170,8 @@ impl Workbench {
         self.updates.read(cx).lease.current().map(|w| w.wait().to_string())
     }
 
-    /// What F5 does now: the status bar and the Edit menu show the same answer.
-    pub(crate) fn f5(&self, cx: &App) -> F5 {
-        self.build_context(cx).f5(self.mode)
-    }
-
     pub(crate) fn f5_command(&self, cx: &App) -> UserCommand {
-        match self.f5(cx) {
+        match self.build_context(cx).f5(self.mode) {
             F5::Run => UserCommand::Run,
             F5::Build(mode) if mode.ignores_errors() => UserCommand::BuildRunIgnoreErrorsOnce,
             F5::Build(_) => UserCommand::BuildRunOnce,
@@ -187,6 +185,8 @@ impl Workbench {
             has_project: !projects.selected.is_empty(),
             build_running: session.is_running(),
             busy: self.busy_reason(cx),
+            is_batch: projects.selected.len() > 1,
+            game_running: session.game.is_running(),
             ..BuildContext::default()
         };
         if self.install(cx).is_none() {
@@ -196,6 +196,7 @@ impl Workbench {
         let selected = projects.selected_projects();
         let steps_of = |p: &Project| build_inputs::project_steps(p, &settings.project_or_default(&p.key().to_string()));
         context.has_steps = selected.iter().any(|p| steps_of(p).has_steps());
+        context.link_checked = selected.iter().any(|p| steps_of(p).link_checked());
         context.modules_blocked = selected.iter().filter(|p| steps_of(p).link_checked()).find_map(|p| {
             let ps = settings.project_or_default(&p.key().to_string());
             let why = self.launch_env.as_ref()?.modules_blocked(p.kind, &ps, settings.use_dragon)?;
@@ -204,7 +205,6 @@ impl Workbench {
         if let [project] = selected.as_slice() {
             let ps = settings.project_or_default(&project.key().to_string());
             context.is_map = project.kind == ProjectKind::Map;
-            context.link_checked = steps_of(project).link_checked();
             context.launch_online = ps.launch_online;
             context.can_launch = self.can_launch(ps.launch_online);
             context.run_map_missing = self.run_map(project).filter(RunMapState::is_missing).map(|r| r.missing_reason());
@@ -213,9 +213,23 @@ impl Workbench {
             if let Some(target) = self.current_run_target(cx) {
                 (context.launch_online, context.run_map_missing) = self.target_launch(&target, cx);
                 context.can_launch = self.can_launch(context.launch_online);
+                let mod_name = target.mod_name();
+                let unlinked = |p: &&&Project| {
+                    p.kind == ProjectKind::Mod
+                        && Some(p.name.as_str()) == mod_name
+                        && steps_of(p).link_checked()
+                        && !steps_of(p).has_steps()
+                };
+                context.target_without_zones = selected.iter().find(unlinked).map(|p| p.name.clone());
             }
         }
         context
+    }
+
+    /// What the Build button and the F5 hint call a build in the chosen mode.
+    pub(crate) fn build_label(&self, cx: &App) -> String {
+        let runnable = self.batch_rows(cx).iter().filter(|r| r.skipped.is_none()).count();
+        self.build_context(cx).build_label(self.mode, runnable)
     }
 
     /// The Build button's face.
@@ -224,16 +238,12 @@ impl Workbench {
         if self.session.read(cx).is_running() || self.planning {
             return BuildFace::Building { cancelling: self.session.read(cx).state.is_cancelling() };
         }
-        let rows = self.projects.read(cx).selected.len();
-        let label = if rows > 1 {
-            let runnable = self.batch_rows(cx).iter().filter(|r| r.skipped.is_none()).count();
-            batch::build_button_text(rows, runnable, self.mode)
-        } else {
-            self.mode.label().to_string()
-        };
+        let context = self.build_context(cx);
         BuildFace::Ready {
-            label,
-            blocked: Some(self.build_context(cx).blocked_reason(self.mode)).filter(|r| !r.is_empty()),
+            label: self.build_label(cx),
+            tooltip: context.build_tooltip(self.mode),
+            note: context.note(self.mode),
+            blocked: Some(context.blocked_reason(self.mode)).filter(|r| !r.is_empty()),
         }
     }
 
@@ -260,26 +270,61 @@ impl Workbench {
         rows
     }
 
+    /// A project's request, a line per step with the program and modules it names.
+    fn request(&self, project: &Project, ps: &bb_settings::ProjectSettings, cx: &App) -> String {
+        let env = self.env();
+        let modules: Vec<String> = env
+            .modules
+            .states(bb_services::modules::context(project.kind, ps))
+            .into_iter()
+            .filter(bb_modules::ModuleState::is_active)
+            .map(|m| m.name)
+            .collect();
+        let tools = batch::Tools {
+            compiler: crate::menus::compiler_name(self, cx),
+            linker: crate::menus::linker_name(self, cx),
+            modules: &modules,
+        };
+        let steps = build_inputs::project_steps(project, ps);
+        batch::request(&steps, &tools, &build_inputs::effective_language(&env, ps)).join("\n")
+    }
+
     pub(crate) fn compare_steps(&self, window: &mut Window, cx: &mut App) {
         let Some(project) = self.projects.read(cx).active() else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(project.key().as_str());
-        let next = step_summary(project, &ps, &self.env());
+        let next = self.request(project, &ps, cx);
         let heading = match ps.last_build_steps.as_ref() {
-            Some(last) if last == &next => "Next build · Same steps",
-            Some(_) => "Next build · Steps changed",
+            Some(last) if last == &next => "Next build · Same request",
+            Some(_) => "Next build · Changed",
             None => "Next build",
         };
-        let previous = ps.last_build_steps.unwrap_or_else(|| "Steps were not recorded for this build.".into());
+        let cancelled = matches!(
+            ps.last_build_status,
+            Some(bb_settings::BuildStatus::Cancelled | bb_settings::BuildStatus::PublishPrepCancelled)
+        );
+        let last = if cancelled { "Last request · Cancelled" } else { "Last build" };
+        let previous = ps.last_build_steps.unwrap_or_else(|| "Its steps weren't recorded.".into());
+        // A line that isn't in the other request is one that changed.
+        let lines = |of: &str, other: &str| -> Vec<(SharedString, bool)> {
+            of.lines().map(|l| (l.to_string().into(), !other.lines().any(|o| o == l))).collect()
+        };
+        let (previous_lines, next_lines) = (lines(&previous, &next), lines(&next, &previous));
         let title = format!("Build steps · {}", project.name);
         window.defer(cx, move |window, cx| {
             titanium::overlay::open_dialog(window, cx, move |_, _| {
+                let list = |lines: &[(SharedString, bool)]| {
+                    vstack().gap(Space::S1).children(lines.iter().map(|(line, changed)| {
+                        let line = text(Text::Body, line.clone());
+                        if *changed { line.intent(Intent::Caution) } else { line.fg(Fg::Muted) }
+                    }))
+                };
                 let body = vstack()
                     .gap(Space::S2)
-                    .child(text(Text::BodyStrong, "Last build · Requested steps"))
-                    .child(text(Text::Body, previous.clone()).fg(Fg::Muted))
+                    .child(text(Text::BodyStrong, last))
+                    .child(list(&previous_lines))
                     .child(divider())
                     .child(text(Text::BodyStrong, heading))
-                    .child(text(Text::Body, next.clone()));
+                    .child(list(&next_lines));
                 DialogSpec::message(title.clone(), body, "Close")
             });
         });
@@ -500,7 +545,7 @@ impl Workbench {
                 let summary = if request.publish {
                     "Prepare for publish · Link all languages".to_string()
                 } else {
-                    step_summary(p, &settings.project_or_default(&key), &env)
+                    self.request(p, &settings.project_or_default(&key), cx)
                 };
                 (key, summary)
             })
@@ -617,7 +662,7 @@ impl Workbench {
         plans: Vec<bb_core::build::run::ProjectPlan>,
         launch: Option<Command>,
         moved_xpaks: Option<usize>,
-        summaries: HashMap<String, String>,
+        summaries: Requests,
         cx: &mut Context<Self>,
     ) {
         if self.session.read(cx).is_running() {
@@ -714,7 +759,7 @@ impl Workbench {
     }
 
     pub(crate) fn set_status(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.status = Some(text.to_string().into());
+        self.status = Some(Status::Said(text.to_string().into()));
         cx.notify();
     }
 
@@ -722,23 +767,18 @@ impl Workbench {
     pub(crate) fn session_changed(&mut self, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         let running = session.is_running();
-        let queued: Vec<String> = session
-            .state
-            .batch
-            .as_ref()
-            .map(|b| b.projects.iter().skip(b.current.project + 1).map(|p| p.key.clone()).collect())
-            .unwrap_or_default();
-        let (locked, was_queued) = {
+        let building = session.state.batch.as_ref().map(bb_core::build::run::Batch::places).unwrap_or_default();
+        let (locked, moved) = {
             let p = self.projects.read(cx);
-            (p.locked.is_some(), p.queued.clone())
+            (p.locked.is_some(), p.building != building)
         };
-        if (locked && !running && !self.planning) || queued != was_queued {
+        if (locked && !running && !self.planning) || moved {
             let planning = self.planning;
             self.projects.update(cx, |p, cx| {
                 if !running && !planning {
                     p.locked = None;
                 }
-                p.queued = queued;
+                p.building = building;
                 cx.notify();
             });
         }

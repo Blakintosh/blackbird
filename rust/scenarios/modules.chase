@@ -1,4 +1,5 @@
-# Modules are switched on beside Link, reach Dragon as a request, and never link without it.
+# Modules are switched on beside Link, reach Dragon as a request, never link without it, and come out again when they
+# are switched off.
 
 click role:treeitem "zm_fake"
 expect role:status | value = Ready
@@ -21,9 +22,34 @@ click role:menuitem "Dragon"
 expect #build | not disabled
 
 key ctrl-b
-expect role:status | value ^= Building
 timeout 20000
 expect role:status | value ~ Build succeeded
+click role:textinput "Find in log"
+type [Modules]
+expect #log-matches | value ^= 2 of
+
+# A published build can't have the development-only one in it, and only Dragon can take it out.
+click #linker
+click role:menuitem "Stock linker"
+key ctrl-shift-u
+expect role:dialog "Publish to Workshop"
+shot publish-modules
+key escape
+click #linker
+click role:menuitem "Dragon"
+
+# Switched off, the next link takes both out.
+click #modules
+click role:menuitem "Weapon Tech"
+click #modules
+click role:menuitem "Hot Reload"
+expect role:button "Modules: None"
+click role:textinput "Find in log"
+key ctrl-a
+type [Modules] Removed
+expect #log-matches | value ^= 0 of
+key ctrl-b
+expect #log-matches | value ^= 2 of
 timeout 3000
 
 # The dialog lists what's installed, and closes.

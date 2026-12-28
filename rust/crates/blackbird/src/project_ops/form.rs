@@ -75,5 +75,5 @@ pub(crate) fn category_field(
         .gap(Space::S1)
         .align(Align::Center)
         .child(vstack().grow().child(TextField::new(input).locked(locked)))
-        .child(MenuButton::new(id, "Choose a category", entries).icon(Icon::ChevronDown))
+        .child(MenuButton::new(id, "Choose a category", entries).icon(Icon::ChevronDown).size(ControlSize::Compact))
 }

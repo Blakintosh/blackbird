@@ -142,9 +142,9 @@ pub fn icon_cache_path(icons_dir: &Path, exe: &Path) -> PathBuf {
     icons_dir.join(format!("{hex}.png"))
 }
 
-/// Reads the exe's icon into `cache`. `None` when it has none, or it can't be read or kept.
-fn cache_icon(icons_dir: &Path, exe: &Path, cache: &Path) -> Option<()> {
-    let image = winx::icons::extract_icon(exe).ok()??;
+/// Keeps an exe's icon in `cache`. `None` when it has none, or it can't be kept.
+fn cache_icon(icons_dir: &Path, image: Option<winx::icons::RgbaImage>, cache: &Path) -> Option<()> {
+    let image = image?;
     let png = encode_png(&image)?;
     std::fs::create_dir_all(icons_dir).ok()?;
     bb_fsops::atomic::write(cache, png).ok()
@@ -157,23 +157,24 @@ pub fn icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
     if cache.metadata().is_ok_and(|m| m.len() > 0) {
         return Some(cache);
     }
-    cache_icon(icons_dir, exe, &cache)?;
+    cache_icon(icons_dir, winx::icons::extract_icon(exe).ok()?, &cache)?;
     Some(cache)
 }
 
 /// A Mod Tools program's icon (Asset Editor, Radiant, Apex), cached under a name that changes when the exe does, so
 /// an updated program shows its new icon at once (and the image cache, which goes by file name, can't hold the old
-/// one). Older copies are removed.
+/// one). Older copies are removed. `None` for a program without an icon of its own: Windows' generic one says less than
+/// the toolbar's own glyph.
 pub fn tool_icon_png(icons_dir: &Path, exe: &Path) -> Option<PathBuf> {
     let modified = exe.metadata().and_then(|m| m.modified()).ok()?;
     let stamp = modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let base = icon_cache_path(icons_dir, exe);
     let stem = base.file_stem()?.to_string_lossy().into_owned();
-    let cache = icons_dir.join(format!("{stem}-{stamp:x}.png"));
+    let cache = icons_dir.join(format!("{stem}-own-{stamp:x}.png"));
     if cache.metadata().is_ok_and(|m| m.len() > 0) {
         return Some(cache);
     }
-    cache_icon(icons_dir, exe, &cache)?;
+    cache_icon(icons_dir, winx::icons::own(exe).ok()?, &cache)?;
     let older = format!("{stem}-");
     for entry in std::fs::read_dir(icons_dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

@@ -1,0 +1,41 @@
+# Several projects build one after another, and the game never starts with a mod whose link was asked for and left out.
+
+click role:checkbox "Link"
+click role:treeitem "fake_mod"
+click role:checkbox "Link"
+click role:checkbox "core_mod"
+click role:checkbox "zm_fake"
+expect role:button "Build 1"
+click #run-after
+expect role:button "Build 1 & run"
+click #run-target
+click role:menuitem "zm_fake with fake_mod"
+expect #build | disabled
+key f5
+expect role:status | value ~ fake_mod has no zone ticked
+
+# The map still builds and runs on its own, and the reason goes as soon as it no longer holds.
+click #run-target
+click role:menuitem "zm_fake"
+expect #build | not disabled
+expect no role:status | value ~ fake_mod has no zone ticked
+
+# Both build, each named in the log, and a filtered log still says which project a match is from.
+click #run-after
+click role:checkbox "core_mod"
+expect role:button "Build 2"
+key ctrl-b
+timeout 30000
+expect role:status | value ~ Built 2 projects · 2 succeeded
+timeout 3000
+
+# One failure among them keeps the game from starting, and that is said.
+click role:treeitem "zm_faulty"
+click role:checkbox "Link"
+click role:checkbox "zm_fake"
+click #run-after
+expect role:button "Build 2 & run"
+key f5
+timeout 30000
+expect role:status | value ~ 1 succeeded · 1 failed · zm_faulty · Link failed · Game not started
+expect no #close-game

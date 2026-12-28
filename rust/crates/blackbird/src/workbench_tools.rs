@@ -9,7 +9,7 @@ use crate::projects::{InstallState, Projects};
 use crate::settings_model::SettingsModel;
 use crate::tools::{Tools, ToolsEvent};
 use crate::updates::{APP_VERSION, Updates, UpdatesEvent};
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 pub const GSCODE_LIBRARY_URL: &str = "https://gscode.net/library";
 
@@ -28,13 +28,13 @@ pub(crate) fn create(
         cx.observe(&updates, |_, _, cx| cx.notify()),
         cx.subscribe(&tools, |this, _, event: &ToolsEvent, cx| match event {
             ToolsEvent::Status(text) => {
-                this.status = Some(text.clone());
+                this.status = Some(Status::Said(text.clone()));
                 cx.notify();
             }
         }),
         cx.subscribe(&updates, |this, _, event: &UpdatesEvent, cx| match event {
             UpdatesEvent::Status(text) => {
-                this.status = Some(text.clone());
+                this.status = Some(Status::Said(text.clone()));
                 cx.notify();
             }
             // Install now swapped the files: close, and the new version starts from the exit.

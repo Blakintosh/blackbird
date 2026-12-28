@@ -132,8 +132,10 @@ fn module_forms(
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<ModuleForm> {
-    catalogue
-        .states(context)
+    let mut states = catalogue.states(context);
+    // Single switches first, as the Modules menu has them, so none reads as part of a group above it.
+    states.sort_by_key(|m| m.switches.len() != 1 || m.has_options);
+    states
         .into_iter()
         .map(|state| ModuleForm {
             settings: catalogue
@@ -162,7 +164,11 @@ impl InfoForm {
     }
 
     fn renamed(&mut self, name: String, folder: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.status = Some(format!("Renamed the folder to {name}.").into());
+        self.status = Some("Folder renamed. Save applies the remaining edits.".into());
+        // A title that was the folder's name is the new one's now; a display name stays.
+        if self.header == self.target.name {
+            self.header.clone_from(&name);
+        }
         self.display.update(cx, |i, cx| i.set_placeholder(name.clone(), window, cx));
         self.target.name = name;
         self.target.folder = folder;
@@ -300,7 +306,7 @@ impl InfoForm {
                             MenuEntry::item(choice.clone(), move |window, cx| {
                                 input.update(cx, |i, cx| i.set_value(next.clone(), window, cx))
                             })
-                            .checked(*choice == value)
+                            .radio(*choice == value)
                         })
                         .collect();
                     rows.child(Field::new(label, MenuButton::new(id, value, entries).outlined()))

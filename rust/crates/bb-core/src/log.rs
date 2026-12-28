@@ -85,6 +85,21 @@ pub struct Line {
     runs: Range<u32>,
     pub is_error: bool,
     pub is_warning: bool,
+    /// Names the project the lines after it are about ("2 of 3 · zm_b").
+    is_section: bool,
+}
+
+/// The line that opens a project's part of a batch's log.
+pub fn section_line(index: usize, count: usize, name: &str) -> String {
+    format!("{index} of {count} · {name}")
+}
+
+fn is_section(raw: &str) -> bool {
+    let number = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    raw.strip_prefix("^5")
+        .and_then(|r| r.split_once(" · "))
+        .and_then(|(position, _)| position.split_once(" of "))
+        .is_some_and(|(index, count)| number(index) && number(count))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,6 +136,10 @@ pub struct LogStore {
     filter: Filter,
     query_lower: String,
     visible: Vec<u32>,
+    /// The section the lines are in, until a line in it is shown: a filtered log names the project of its matches.
+    section: Option<u32>,
+    /// How many of the visible lines are there only to name a section.
+    headings: usize,
 }
 
 impl LogStore {
@@ -211,10 +230,24 @@ impl LogStore {
             runs: runs_start..self.runs.len() as u32,
             is_error,
             is_warning,
+            is_section: is_section(raw),
         });
         self.errors += usize::from(is_error);
         self.warnings += usize::from(is_warning);
-        if self.passes(index as usize) {
+        self.show(index);
+    }
+
+    /// Adds a line to the shown ones when it passes the filter, after the heading of the section it is in.
+    fn show(&mut self, index: u32) {
+        let passes = self.passes(index as usize);
+        if self.lines[index as usize].is_section {
+            self.section = (!passes).then_some(index);
+        }
+        if passes {
+            if let Some(heading) = self.section.take() {
+                self.visible.push(heading);
+                self.headings += 1;
+            }
             self.visible.push(index);
         }
     }
@@ -233,7 +266,11 @@ impl LogStore {
     pub fn set_filter(&mut self, filter: Filter) {
         self.query_lower = filter.query.to_lowercase();
         self.filter = filter;
-        self.visible = (0..self.lines.len()).filter(|&i| self.passes(i)).map(|i| i as u32).collect();
+        self.visible.clear();
+        (self.section, self.headings) = (None, 0);
+        for index in 0..self.lines.len() {
+            self.show(index as u32);
+        }
     }
 
     pub fn filter(&self) -> &Filter {
@@ -350,7 +387,7 @@ impl LogStore {
             errors: format_count(self.errors(), "error"),
             warnings: format_count(self.warnings(), "warning"),
             matches: (self.filter.is_active() && total > 0)
-                .then(|| format!("{} of {} lines", group(self.visible_total()), group(total))),
+                .then(|| format!("{} of {} lines", group(self.visible_total() - self.headings), group(total))),
             placeholder: self.placeholder(),
         }
     }
@@ -366,7 +403,7 @@ impl LogStore {
     }
 }
 
-pub const EMPTY_LOG_TEXT: &str = "No build output yet. Build with Ctrl+B and the output appears here.";
+pub const EMPTY_LOG_TEXT: &str = "Build output appears here.";
 pub const NO_MATCHES_TEXT: &str = "No lines match. Press Esc to show the whole log.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -411,6 +448,22 @@ pub fn group(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bb_log_05_a_filtered_batch_names_the_project_of_each_match() {
+        let mut store = LogStore::new();
+        store.set_filter(Filter { severity: Severity::Errors, query: String::new() });
+        for (i, name) in ["zm_a", "zm_b", "zm_c"].iter().enumerate() {
+            let error = if i == 1 { "fine" } else { "^1ERROR: same" };
+            store.append(&format!("^5{}\ncommand 1 of 2\n{error}\n{error}\n", section_line(i + 1, 3, name)));
+        }
+        let shown = |s: &LogStore| s.visible().iter().map(|&l| s.line_text(l as usize).to_string()).collect::<Vec<_>>();
+        let expected = ["1 of 3 · zm_a", "ERROR: same", "ERROR: same", "3 of 3 · zm_c", "ERROR: same", "ERROR: same"];
+        assert_eq!(shown(&store), expected, "as it streams in");
+        assert_eq!(store.summary().matches.as_deref(), Some("4 of 12 lines"), "a heading isn't a match");
+        store.set_filter(store.filter().clone());
+        assert_eq!(shown(&store), expected, "and when the filter is set after");
+    }
 
     #[test]
     fn bb_log_01_strips_codes_and_records_runs() {

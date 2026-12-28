@@ -64,6 +64,22 @@ fn choice(
     entries
 }
 
+/// The compiler builds use now.
+pub fn compiler_name(this: &Workbench, cx: &App) -> &'static str {
+    let there = this.tools.read(cx).probe.as_ref().is_none_or(|p| p.crucible_missing.is_none());
+    if there && this.settings.read(cx).snapshot.use_crucible {
+        "Crucible"
+    } else {
+        bb_core::build::crucible::STOCK_NAME
+    }
+}
+
+/// The linker builds use now. Dragon only when it is there and chosen, so a missing linker never reads as on.
+pub fn linker_name(this: &Workbench, cx: &App) -> &'static str {
+    let there = this.tools.read(cx).probe.as_ref().is_some_and(|p| p.dragon_missing.is_none());
+    if there && this.settings.read(cx).snapshot.use_dragon { "Dragon" } else { "Stock" }
+}
+
 /// The Compile step's program. Offered only where Crucible is (or was) in use: it isn't released, and nobody is shown
 /// a tool they can't get.
 pub fn compiler(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Option<Choice> {
@@ -72,20 +88,20 @@ pub fn compiler(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Option
     if !chosen && missing.is_some() {
         return None;
     }
-    let on = chosen && missing.is_none();
+    let face = compiler_name(this, cx);
+    let on = face == "Crucible";
     let options = [(bb_core::build::crucible::STOCK_NAME, !on, None), ("Crucible", on, missing)];
-    let face = if on { "Crucible" } else { bb_core::build::crucible::STOCK_NAME };
     Some((face.to_string(), choice(bench, "Compiler for all projects", options, Workbench::set_crucible)))
 }
 
 /// The Link step's program.
 pub fn linker(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Choice {
-    // On only when Dragon is there and the setting is on, so a missing linker never reads as on.
     let missing = match this.tools.read(cx).probe.as_ref() {
         Some(p) => p.dragon_missing.clone(),
         None => Some("Checking the tools folder…".to_string()),
     };
-    let on = missing.is_none() && this.settings.read(cx).snapshot.use_dragon;
+    let face = linker_name(this, cx);
+    let on = face == "Dragon";
     let mut entries = choice(
         bench,
         "Linker for all projects",
@@ -97,7 +113,7 @@ pub fn linker(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Choice {
         this.menu_item(bench, Command::Components, cx),
         this.menu_item(bench, Command::SetupDoctor, cx),
     ]);
-    (if on { "Dragon" } else { "Stock" }.to_string(), entries)
+    (face.to_string(), entries)
 }
 
 /// The modules a project's link includes: a switch each, or a group of them. None when there's nothing to choose.
@@ -119,7 +135,8 @@ pub fn modules(this: &Workbench, bench: &Entity<Workbench>, key: &str, kind: Pro
     let (ones, groups): (Vec<_>, Vec<_>) = states.iter().partition(|m| single(m));
     for module in ones.into_iter().chain(groups) {
         if !single(module) {
-            entries.push(MenuEntry::Header(module.name.clone().into()));
+            let why = module.sits_out.map(|why| format!(" · {why}")).unwrap_or_default();
+            entries.push(MenuEntry::Header(format!("{}{why}", module.name).into()));
         }
         for switch in &module.switches {
             let label = if single(module) { module.name.clone() } else { switch.setting.label.clone() };

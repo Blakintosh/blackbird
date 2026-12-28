@@ -302,7 +302,7 @@ pub fn open(settings: Entity<SettingsModel>, projects: Entity<Projects>, window:
         let m = model.read(cx);
         let busy = m.saving;
         let save = model.clone();
-        DialogSpec::new("Setup Doctor", body(&model, m), Verb::new("Save"), move |_, cx| {
+        DialogSpec::new("Setup Doctor", body(&model, m, cx), Verb::new("Save"), move |_, cx| {
             save.update(cx, |m, cx| m.save(cx))
         })
         .subtitle("Where Blackbird finds Black Ops III and the Mod Tools. Checks update as you type.")
@@ -314,16 +314,18 @@ pub fn open(settings: Entity<SettingsModel>, projects: Entity<Projects>, window:
     });
 }
 
-fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor) -> impl IntoElement {
+fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor, cx: &App) -> impl IntoElement {
     let browse = |id: &'static str, which: Which| {
         let model = model.clone();
         Button::new(id, "Browse…").on_click(move |_, _, cx| model.update(cx, |m, cx| m.browse(which, cx)))
     };
     let folder = |label: &'static str, input: &Entity<TextInput>, button: Button| {
-        Field::new(
-            label,
-            hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(input).mono())).child(button),
-        )
+        // The box shows a long path's start; which of several installs it is shows at the end.
+        let path = input.read(cx).value().to_string();
+        let tail = (path.chars().count() > 48)
+            .then(|| crate::project_ops::folder_text(Text::MonoSmall, std::path::Path::new(&path)));
+        let row = hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(input).mono())).child(button);
+        Field::new(label, vstack().gap(Space::S1).child(row).children(tail))
     };
     let detect = {
         let model = model.clone();

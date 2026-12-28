@@ -301,7 +301,9 @@ fn card(model: &Entity<FirstRun>, m: &FirstRun) -> impl IntoElement {
             hstack()
                 .gap(Space::S3)
                 .align(Align::Center)
-                .child(vstack().grow().child(text(Text::Mono, m.game.clone()).fg(Fg::Muted).truncate()))
+                .child(
+                    vstack().grow().child(crate::project_ops::folder_text(Text::Mono, std::path::Path::new(&m.game))),
+                )
                 .child(action("change-folder", "Change…", FirstRun::choose_folder)),
         );
     }

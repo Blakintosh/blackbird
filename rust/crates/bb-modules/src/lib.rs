@@ -396,8 +396,8 @@ fn needs_dragon(out: &mut ProjectModules, name: &str) {
 
 fn sits_out(c: &Component, ship: bool) -> Option<&'static str> {
     match (c.runtime.as_ref()?.scope, ship) {
-        (RuntimeScope::DevOnly, true) => Some("Development builds only."),
-        (RuntimeScope::ShipOnly, false) => Some("Ship builds only."),
+        (RuntimeScope::DevOnly, true) => Some("Saved for Dev · excluded from Ship"),
+        (RuntimeScope::ShipOnly, false) => Some("Saved for Ship · excluded from Dev"),
         _ => None,
     }
 }

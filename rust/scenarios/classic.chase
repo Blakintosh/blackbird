@@ -17,7 +17,7 @@ expect role:checkbox "zm_fake" | checked
 click role:checkbox "fake_mod"
 expect role:checkbox "fake_mod" | checked
 expect role:checkbox "zm_fake" | checked
-expect role:button "Build 0 of 2"
+expect role:button "Build"
 expect #run-target
 click role:textinput "Filter projects"
 type zm

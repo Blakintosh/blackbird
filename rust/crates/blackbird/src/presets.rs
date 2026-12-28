@@ -9,7 +9,7 @@ use bb_settings::{BuildPreset, ProjectSettings};
 use bo3::project::Project;
 use titanium::prelude::*;
 
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 use titanium::message::{Choice, Message};
 
 /// Writes steps back into the project's settings.
@@ -163,7 +163,7 @@ impl Workbench {
                     .collect();
             })
         });
-        self.status = Some(format!("Saved build preset “{name}”.").into());
+        self.status = Some(Status::Said(format!("Saved build preset “{name}”.").into()));
         cx.notify();
     }
 

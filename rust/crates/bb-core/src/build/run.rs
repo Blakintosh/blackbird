@@ -182,6 +182,8 @@ pub struct BatchReport {
     pub kind: BuildKind,
     /// Each project in batch order, with its result, or None when it wasn't built (cancelled first).
     pub results: Vec<(String, Option<ProjectResult>)>,
+    /// Why the game it was to run didn't start, when the build itself doesn't say.
+    pub not_run: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,6 +231,22 @@ pub struct Batch {
     pub results: Vec<(String, Option<ProjectResult>)>,
     pub current: Current,
     pub cancelling: bool,
+}
+
+impl Batch {
+    /// Where each project still in the build is: the running one's step, and "Queued" for the ones after it.
+    pub fn places(&self) -> Vec<(String, String)> {
+        let step = self.current.queue.get(self.current.step).map(|s| match s.kind {
+            StepKind::GdtDb => "Updating GDTs…",
+            StepKind::Compile(_) => "Compiling…",
+            StepKind::Light => "Lighting…",
+            StepKind::Link(_) => "Linking…",
+        });
+        let now = if self.cancelling { "Cancelling…" } else { step.unwrap_or("Starting…") };
+        let after = self.projects.iter().skip(self.current.project + 1);
+        let current = self.projects.get(self.current.project).map(|p| (p.key.clone(), now.to_string()));
+        current.into_iter().chain(after.map(|p| (p.key.clone(), super::batch::QUEUED.to_string()))).collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -399,7 +417,7 @@ fn start_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize
     let Some(batch) = state.batch.as_mut() else { return };
     let Some(plan) = batch.projects.get(index) else { return };
     let count = batch.projects.len();
-    let section = (count > 1).then(|| format!("{} of {count} · {}", index + 1, plan.name));
+    let section = (count > 1).then(|| crate::log::section_line(index + 1, count, &plan.name));
     fx.push(BuildEffect::BeginLog { project: plan.key.clone(), section });
     batch.current = Current {
         project: index,

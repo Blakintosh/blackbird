@@ -4,7 +4,7 @@ use titanium::prelude::*;
 
 use crate::commands::Command;
 use crate::game_run::GameState;
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 /// A handler that runs `command` on the workbench.
 fn run(bench: &Entity<Workbench>, command: Command) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -110,12 +110,12 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
     let mut tools: Vec<AnyElement> = Vec::new();
     if probe.is_some_and(|p| p.apex.is_some()) {
         let tip = if t.ape_is_apex { "Apex (Ctrl+Shift+A)" } else { "Apex" };
-        tools.push(builtin("apex", "Apex", Icon::Model, Command::Apex, t.icons.apex.clone(), tip));
+        tools.push(builtin("apex", "Apex", Icon::AssetEditor, Command::Apex, t.icons.apex.clone(), tip));
     }
     tools.push(builtin(
         "radiant",
         "Radiant",
-        Icon::Sun,
+        Icon::LevelEditor,
         Command::Radiant,
         t.icons.radiant.clone(),
         "Radiant (Ctrl+Shift+R)",
@@ -175,7 +175,12 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
 }
 
 pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
-    let (log, session, message) = (&bench.log, &bench.session, bench.status.clone());
+    let (log, session) = (&bench.log, &bench.session);
+    let message = match &bench.status {
+        Some(Status::Said(text)) => Some(text.clone()),
+        Some(Status::Blocked(command)) => bench.blocked(*command, cx).map(Into::into),
+        None => None,
+    };
     let store = &log.read(cx).store;
     let build = session.read(cx);
     let activity = build.activity();
@@ -201,18 +206,26 @@ pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
         } else {
             close = close.on_click(move |_, _, cx| session.update(cx, |s, cx| s.close_game(cx)));
         }
-        bar = bar.left(StatusPill::new(label, Intent::Positive).action(close));
+        bar = bar.left(StatusPill::new(label, Intent::Positive).icon(Icon::Play).action(close));
     }
     if activity.is_none() {
-        let f5 = bench.f5(cx).label();
+        // F5 is worth naming only while it does something.
+        let f5 = bench.f5_command(cx);
+        let f5 = bench.blocked(f5, cx).is_none().then(|| match f5 {
+            Command::Run => "Run".to_string(),
+            _ => bench.build_label(cx),
+        });
         let duration = bench
             .projects
             .read(cx)
             .active()
             .and_then(|p| bench.settings.read(cx).snapshot.project(p.key().as_str()))
             .and_then(crate::projects::last_duration);
-        let prefix = duration.map(|d| format!("Last build  {d}     ·     ")).unwrap_or_default();
-        bar = bar.right(format!("{prefix}F5  {f5}"));
+        let parts = [duration.map(|d| format!("Last build  {d}")), f5.map(|f| format!("F5  {f}"))];
+        let parts: Vec<String> = parts.into_iter().flatten().collect();
+        if !parts.is_empty() {
+            bar = bar.right(parts.join("     ·     "));
+        }
     }
     bar.message(status)
 }

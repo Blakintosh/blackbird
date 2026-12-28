@@ -1,5 +1,5 @@
-# A build of the fake map runs its tools to success, its log overflows and scrolls, and a second build cancelled
-# part-way stops cleanly.
+# A build of the fake map runs its tools to success, one that is cancelled stops its tool, one whose tool fails says
+# so, and the game a run starts is closed again.
 
 click role:treeitem "zm_fake"
 expect role:status | value = Ready
@@ -9,11 +9,7 @@ key ctrl-b
 expect role:status | value ~ Tick Compile, Light or Link
 click role:checkbox "Link"
 expect role:checkbox "Link" | checked
-
 key ctrl-b
-expect role:status | value ^= Building
-expect #cancel-build | not disabled
-expect role:button "Building…" | disabled
 timeout 20000
 expect role:status | value ~ Build succeeded
 timeout 3000
@@ -31,10 +27,35 @@ click #step-light
 scroll -100000 role:log
 expect #log/scrollbar | value ^= 0 of
 
+# The game this run starts can be closed from here.
+click role:button "Run"
+click #close-game
+expect no #close-game
+
+# This map's linker stops half-way, so there is something to cancel.
+click role:treeitem "zm_held"
+click role:checkbox "Link"
 key ctrl-b
-expect role:status | value ^= Building
+expect role:status | value ~ Linking assets
+expect role:button "Building…" | disabled
 click #expand-output
 click role:button "Cancel"
 key escape
 expect role:status | value ~ Build cancelled
 expect role:button "Build"
+
+# Its error is counted, and a click filters the log to it. Enter on the line shows it in the whole log, and Escape
+# goes back to the matches.
+click role:treeitem "zm_faulty"
+click role:checkbox "Link"
+key ctrl-b
+expect role:status | value ~ Link failed
+click role:button "1 error"
+expect #log-matches | value ^= 1 of
+key ctrl-f
+key tab tab tab tab
+expect role:log | focused
+key down enter
+expect no #log-matches
+key escape
+expect #log-matches | value ^= 1 of

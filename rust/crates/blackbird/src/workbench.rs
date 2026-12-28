@@ -32,6 +32,19 @@ impl Default for Steps {
     }
 }
 
+/// The status bar's line when no build is under way.
+pub(crate) enum Status {
+    Said(SharedString),
+    /// A command that was asked for and couldn't run: its reason as it is now, and nothing once it could.
+    Blocked(crate::commands::Command),
+}
+
+impl<T: Into<SharedString>> From<T> for Status {
+    fn from(text: T) -> Self {
+        Status::Said(text.into())
+    }
+}
+
 pub struct Workbench {
     pub(crate) settings: Entity<SettingsModel>,
     /// The title bar's menus, owned here so Alt+F and F10 can open them.
@@ -47,7 +60,7 @@ pub struct Workbench {
     pub(crate) filter_input: Entity<TextInput>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) mode: BuildMode,
-    pub(crate) status: Option<SharedString>,
+    pub(crate) status: Option<Status>,
     pub(crate) tools: Entity<crate::tools::Tools>,
     pub(crate) updates: Entity<crate::updates::Updates>,
     /// The run target picked for a multi-selection (BB-GAME-08).
@@ -182,7 +195,7 @@ impl Workbench {
             cx.observe(&self.settings, |this, _, cx| this.follow_launch_env(cx)),
             cx.subscribe_in(&self.ops, window, |this, _, event: &OpsEvent, window, cx| match event {
                 OpsEvent::Status(text) => {
-                    this.status = Some(text.clone());
+                    this.status = Some(Status::Said(text.clone()));
                     cx.notify();
                 }
                 OpsEvent::Run(command) => this.run_command(*command, window, cx),
@@ -197,11 +210,7 @@ impl Workbench {
     fn follow_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A focused control that goes away (a closed menu, Cancel once the build ends) hands focus back, so shortcuts
         // keep working.
-        let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
-            if !titanium::overlay::is_dialog_open(window, cx) {
-                this.focus.focus(window, cx);
-            }
-        });
+        let focus_lost = titanium::actions::keep_focus(&self.focus, window, cx);
         // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
         // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
         let activation = cx.observe_window_activation(window, |this, window, cx| {
@@ -394,20 +403,8 @@ impl Render for Workbench {
             .on_action(move |_: &keys::Radiant, w, cx| radiant(w, cx))
             .on_action(move |_: &keys::Publish, w, cx| publish(w, cx))
             .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::SelectPrevious, _, cx| p.update(cx, |p, cx| p.step(-1, false, cx))
-            })
-            .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::SelectNext, _, cx| p.update(cx, |p, cx| p.step(1, false, cx))
-            })
-            .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::ExtendPrevious, _, cx| p.update(cx, |p, cx| p.step(-1, true, cx))
-            })
-            .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::ExtendNext, _, cx| p.update(cx, |p, cx| p.step(1, true, cx))
+                let this = cx.entity();
+                move |_: &keys::EnterProjects, w, cx| this.update(cx, |b, cx| b.enter_projects(w, cx))
             })
             .on_action({
                 let p = self.projects.clone();
@@ -418,32 +415,21 @@ impl Render for Workbench {
     }
 }
 
-/// Rows a page of the project tree holds (rows are 28–30 px), for Page Up and Page Down.
-fn page(scroll: &UniformListScrollHandle) -> isize {
-    isize::try_from(rows_per_page(scroll, 30.)).unwrap_or(1).saturating_sub(1).max(1)
-}
-
 impl Workbench {
-    /// Keys any Windows window has (BB-WIN-02, BB-WIN-06): list navigation by the end and the page, the menu bar's
-    /// access keys, and Alt+F4.
+    /// ↑ or ↓ in the filter box, or with nothing focused, moves the keyboard to the projects. Anywhere else the arrows
+    /// belong to what has focus.
+    fn enter_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) && !self.filter_input.focus_handle(cx).is_focused(window) {
+            cx.propagate();
+            return;
+        }
+        titanium::tree::focus_tree("projects", window, cx);
+        self.projects.update(cx, |p, cx| p.select_first(cx));
+    }
+
+    /// Keys any Windows window has (BB-WIN-02): the menu bar's access keys, and Alt+F4.
     fn window_keys(&self, scope: KeyScope) -> KeyScope {
         scope
-            .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::SelectFirst, _, cx| p.update(cx, |p, cx| p.step(isize::MIN, false, cx))
-            })
-            .on_action({
-                let p = self.projects.clone();
-                move |_: &keys::SelectLast, _, cx| p.update(cx, |p, cx| p.step(isize::MAX, false, cx))
-            })
-            .on_action({
-                let (p, scroll) = (self.projects.clone(), self.tree_scroll.clone());
-                move |_: &keys::PagePrevious, _, cx| p.update(cx, |p, cx| p.step(-page(&scroll), false, cx))
-            })
-            .on_action({
-                let (p, scroll) = (self.projects.clone(), self.tree_scroll.clone());
-                move |_: &keys::PageNext, _, cx| p.update(cx, |p, cx| p.step(page(&scroll), false, cx))
-            })
             .on_action(self.open_menu::<keys::OpenFileMenu>(0))
             .on_action(self.open_menu::<keys::OpenEditMenu>(1))
             .on_action(self.open_menu::<keys::OpenToolsMenu>(2))
@@ -556,10 +542,11 @@ impl Workbench {
                     .child(
                         MenuButton::new(
                             "filter",
-                            "Filter projects",
+                            "Project filters",
                             crate::project_ops::filter_entries(&self.projects, cx),
                         )
-                        .icon(Icon::Filter),
+                        .icon(Icon::Filter)
+                        .tab_stop(),
                     ),
             )
             .child(
@@ -599,7 +586,7 @@ impl Workbench {
             return crate::steps::batch_column(cx.entity(), batch, faces).into_any_element();
         }
         let Some((key, kind, steps)) = self.active_steps(cx) else {
-            return crate::steps::empty_column().into_any_element();
+            return crate::steps::empty_column(cx.entity()).into_any_element();
         };
         let menus = self.column_menus(cx);
         let run_map = self.mod_run_map(cx);
@@ -612,7 +599,7 @@ impl Workbench {
             name: p.name.clone(),
             link_scope: self.projects.read(cx).link_scope(p, cx),
         });
-        let Some(target) = target else { return crate::steps::empty_column().into_any_element() };
+        let Some(target) = target else { return crate::steps::empty_column(cx.entity()).into_any_element() };
         let ps = self.settings.read(cx).snapshot.project_or_default(&key);
         let controls = self
             .launch_env
@@ -626,6 +613,15 @@ impl Workbench {
             })
             .unwrap_or_default();
         crate::steps::column(cx.entity(), key, kind, target, steps, menus, faces, run_map, controls).into_any_element()
+    }
+
+    /// Gives the output the whole window, or the panes back. It keeps showing what it showed.
+    pub(crate) fn expand_output(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        if self.output_expanded != expanded {
+            self.log.update(cx, |log, _| log.keep_place());
+            self.output_expanded = expanded;
+            cx.notify();
+        }
     }
 
     /// The output. While it's filtered, a line's number shows that line among the others.
@@ -683,17 +679,21 @@ impl Workbench {
                     .child(divider_vertical())
                     .child(
                         FilterChip::new("errors", summary.errors, Intent::Danger)
+                            .icon(Icon::Error)
                             .active(severity == Severity::Errors)
                             .enabled(errors > 0 || severity == Severity::Errors)
                             .on_toggle(toggle(Severity::Errors, self.log.clone())),
                     )
                     .child(
                         FilterChip::new("warnings", summary.warnings, Intent::Caution)
+                            .icon(Icon::Warning)
                             .active(severity == Severity::Warnings)
                             .enabled(warnings > 0 || severity == Severity::Warnings)
                             .on_toggle(toggle(Severity::Warnings, self.log.clone())),
                     )
-                    .children(summary.matches.map(|m| text(Text::Caption, m).fg(Fg::Subtle)))
+                    .children(
+                        summary.matches.map(|m| text(Text::Caption, m).fg(Fg::Subtle).live("log-matches", "Matches")),
+                    )
                     .child(spacer())
                     .children((self.output_expanded && self.session.read(cx).is_running()).then(|| {
                         let session = self.session.clone();
@@ -719,14 +719,9 @@ impl Workbench {
                         } else {
                             (Icon::Maximize, "Expand output")
                         };
-                        IconButton::new("expand-output", icon, label).size(ControlSize::Compact).on_click(
-                            move |_, _, cx| {
-                                this.update(cx, |b, cx| {
-                                    b.output_expanded = !b.output_expanded;
-                                    cx.notify();
-                                })
-                            },
-                        )
+                        IconButton::new("expand-output", icon, label)
+                            .size(ControlSize::Compact)
+                            .on_click(move |_, _, cx| this.update(cx, |b, cx| b.expand_output(!b.output_expanded, cx)))
                     })
                     .child(self.log_menu(cx.entity(), cx)),
             )

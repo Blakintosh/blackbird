@@ -1,8 +1,7 @@
 # The compiler is chosen beside Compile: Crucible compiles in place of cod2map64 with its own name and progress, and
 # the choice is one click to undo.
 
-click role:treeitem "zm_fake"
-expect role:status | value = Ready
+click role:treeitem "zm_held"
 click #compiler
 click role:menuitem "Crucible"
 expect role:button "Compiler: Crucible"
@@ -10,11 +9,11 @@ expect role:button "Compiler: Crucible"
 click role:checkbox "Compile"
 expect role:checkbox "Compile" | checked
 key ctrl-b
-expect role:status | value ^= Building
-expect role:status | value ~ Processing brushes
 timeout 20000
-expect role:status | value ~ Build succeeded
+expect role:status | value ~ Processing brushes
 timeout 3000
+click role:button "Cancel"
+expect role:status | value ~ Build cancelled
 
 key ctrl-k
 type Components

@@ -12,7 +12,7 @@ use crate::guard::GuardedSpawn;
 use crate::log_actions::LogExport;
 use crate::project_ops::ProjectOps;
 use crate::projects::InstallState;
-use crate::workbench::Workbench;
+use crate::workbench::{Status, Workbench};
 
 impl Workbench {
     /// Why a command can't run right now, or `None` when it can. The one answer for the palette (which lists only what
@@ -120,12 +120,15 @@ impl Workbench {
 
     /// Esc resets find and filters (BB-LOG-05).
     pub(crate) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(query) = self.log.update(cx, |l, cx| l.back_to_matches(cx)) {
+            self.find_input.update(cx, |i, cx| i.set_value(query, window, cx));
+            return;
+        }
         if self.output_expanded
             && self.find_input.read(cx).value().is_empty()
             && self.log.read(cx).store.filter().severity == bb_core::log::Severity::All
         {
-            self.output_expanded = false;
-            cx.notify();
+            self.expand_output(false, cx);
             return;
         }
         self.find_input.update(cx, |i, cx| i.set_value("", window, cx));
@@ -139,7 +142,7 @@ impl Workbench {
     }
 
     fn focus_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.output_expanded = false;
+        self.expand_output(false, cx);
         self.filter_input.update(cx, |i, cx| i.focus(window, cx));
         cx.notify();
     }
@@ -147,8 +150,10 @@ impl Workbench {
     // One arm per command.
     #[allow(clippy::too_many_lines)]
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(reason) = self.blocked(command, cx) {
-            self.set_status(&reason, cx);
+        if self.blocked(command, cx).is_some() {
+            // A key press on something that can't run is answered until it can.
+            self.status = Some(Status::Blocked(command));
+            cx.notify();
             return;
         }
         let active = self.projects.read(cx).active().cloned();

@@ -9,17 +9,17 @@ key ctrl-b
 timeout 20000
 expect role:status | value ~ Build succeeded
 timeout 3000
-hover role:status
+hover #status-bar
 shot 01-main-map
 
 click role:treeitem "fake_mod"
 expect role:treeitem "fake_mod" | selected
-hover role:status
+hover #status-bar
 shot 02-main-mod
 
 key ctrl-a
-expect role:button "Build 1 of 2"
-hover role:status
+expect role:button "Build 1"
+hover #status-bar
 shot 03-batch
 
 click #run-target
@@ -67,7 +67,7 @@ shot 10-help-menu
 key escape
 expect no "About Blackbird"
 
-hover role:status
+hover #status-bar
 key ctrl-k
 expect role:dialog "Command palette"
 wait 400
@@ -98,7 +98,7 @@ key escape
 
 click role:button "Setup Doctor"
 expect role:dialog "Setup Doctor"
-hover role:status
+hover #status-bar
 wait 400
 shot 15-setup-doctor
 key escape
@@ -126,7 +126,7 @@ key escape
 click role:treeitem "fake_mod"
 click #run-map
 expect "Der Eisendrache"
-hover role:status
+hover #status-bar
 wait 400
 shot 19-run-map-picker
 key escape
@@ -134,7 +134,35 @@ key escape
 click role:button "Help"
 click "About Blackbird"
 expect role:dialog "Blackbird"
-hover role:status
+hover #status-bar
 wait 400
 shot 20-about
 key escape
+
+key ctrl-k
+type Modules
+key enter
+expect role:dialog "Modules"
+hover #status-bar
+wait 400
+shot 21-modules
+key escape
+
+key ctrl-k
+type Packages
+key enter
+expect role:dialog "Packages"
+hover #status-bar
+wait 400
+shot 22-packages
+key escape
+
+# A build that failed, with the log filtered to its error.
+click role:treeitem "zm_faulty"
+click role:checkbox "Link"
+key ctrl-b
+expect role:status | value ~ Link failed
+click role:button "1 error"
+expect #log-matches
+hover #status-bar
+shot 23-failed

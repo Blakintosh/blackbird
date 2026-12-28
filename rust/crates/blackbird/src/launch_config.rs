@@ -171,10 +171,11 @@ type MenuAction = Box<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbench
 /// The launch config button's menu.
 pub fn menu(bench: &Entity<Workbench>, ps: &ProjectSettings, game_language: &str) -> Vec<MenuEntry> {
     let config = config_of(ps);
-    let item = |label: String, checked: bool, f: MenuAction| {
+    let run = |label: String, f: MenuAction| {
         let bench = bench.clone();
-        MenuEntry::item(label, move |window, cx| bench.update(cx, |b, cx| f(b, window, cx))).checked(checked)
+        MenuEntry::item(label, move |window, cx| bench.update(cx, |b, cx| f(b, window, cx)))
     };
+    let item = |label: String, chosen: bool, f: MenuAction| run(label, f).radio(chosen);
     let current = language_of(ps, config);
     let languages = language_entries(game_language)
         .into_iter()
@@ -199,7 +200,7 @@ pub fn menu(bench: &Entity<Workbench>, ps: &ProjectSettings, game_language: &str
         MenuEntry::Separator,
         MenuEntry::submenu("Build language", languages),
         MenuEntry::Separator,
-        item("Edit launch config…".into(), false, Box::new(|b, window, cx| b.edit_launch_config(window, cx))),
+        run("Edit launch config…".into(), Box::new(|b, window, cx| b.edit_launch_config(window, cx))),
     ]
 }
 

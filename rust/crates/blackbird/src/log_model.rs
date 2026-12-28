@@ -8,6 +8,9 @@ use titanium::prelude::*;
 pub struct LogModel {
     pub store: LogStore,
     pub scroll: UniformListScrollHandle,
+    place: LogPlace,
+    /// The filter a line was opened from, and that line, for Esc to go back to.
+    matches: Option<(Filter, usize)>,
     /// True while a saved log is being read, so the view stays blank instead of showing the empty state.
     pub loading: bool,
     load: Option<Task<()>>,
@@ -20,6 +23,8 @@ impl LogModel {
         LogModel {
             store: LogStore::new(),
             scroll: UniformListScrollHandle::new(),
+            place: LogPlace::default(),
+            matches: None,
             loading: false,
             load: None,
             switch_ms: Vec::new(),
@@ -30,6 +35,7 @@ impl LogModel {
     /// load that's still running, so a stale log can't overwrite a newer selection.
     pub fn load_saved(&mut self, key: Option<String>, cx: &mut Context<Self>) {
         self.loading = key.is_some();
+        self.matches = None;
         let filter = self.store.filter().clone();
         self.store = LogStore::new();
         self.store.set_filter(filter);
@@ -70,12 +76,13 @@ impl LogModel {
         self.store.set_filter(filter);
         self.loading = false;
         self.load = None;
+        self.matches = None;
         cx.notify();
     }
 
     /// Appends streamed output; follows the tail only while the view is already at the bottom (BB-LOG-06).
     pub fn append(&mut self, chunk: &str, cx: &mut Context<Self>) {
-        let pinned = self.scroll.is_scrolled_to_end().unwrap_or(true);
+        let pinned = self.place.follows(&self.scroll);
         self.store.append(chunk);
         if pinned {
             self.scroll.scroll_to_bottom();
@@ -83,18 +90,36 @@ impl LogModel {
         cx.notify();
     }
 
+    /// The room for the log is about to change: it stays at its end, or at the line it shows first.
+    pub fn keep_place(&mut self) {
+        self.place.keep(&self.scroll);
+    }
+
     pub fn toggle_severity(&mut self, severity: Severity, cx: &mut Context<Self>) {
         let mut filter = self.store.filter().clone();
         filter.severity = if filter.severity == severity { Severity::All } else { severity };
+        self.matches = None;
         self.store.set_filter(filter);
         cx.notify();
     }
 
-    /// Shows every line again, with the 1-based `line` in the middle.
+    /// Shows every line again, with the 1-based `line` in the middle. [`Self::back_to_matches`] undoes it.
     pub fn show_line(&mut self, line: usize, cx: &mut Context<Self>) {
+        self.matches = Some((self.store.filter().clone(), line));
         self.store.set_filter(Filter::default());
         self.scroll.scroll_to_item_strict(line.saturating_sub(1), ScrollStrategy::Center);
         cx.notify();
+    }
+
+    /// Goes back to the matches a line was opened from, with that line in the middle. Answers with their search.
+    pub fn back_to_matches(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        let (filter, line) = self.matches.take()?;
+        let query = filter.query.clone();
+        self.store.set_filter(filter);
+        let row = self.store.visible().partition_point(|&l| (l as usize) + 1 < line);
+        self.scroll.scroll_to_item_strict(row, ScrollStrategy::Center);
+        cx.notify();
+        Some(query)
     }
 
     pub fn is_filtered(&self) -> bool {
@@ -102,6 +127,10 @@ impl LogModel {
     }
 
     pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {
+        if self.store.filter().query == query {
+            return;
+        }
+        self.matches = None;
         let filter = Filter { query, ..self.store.filter().clone() };
         self.store.set_filter(filter);
         cx.notify();

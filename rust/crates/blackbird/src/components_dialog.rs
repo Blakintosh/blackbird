@@ -67,7 +67,7 @@ fn show(updates: Entity<Updates>, window: &mut Window, cx: &mut App) {
         };
         let status = u.components_status();
         let status = if status.is_empty() {
-            "Stock Library and Dragon are picked up automatically when they are installed.".to_string()
+            format!("Linker in use: {}.", if report.use_dragon { "Dragon" } else { "Stock" })
         } else {
             status
         };

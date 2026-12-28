@@ -67,6 +67,8 @@ pub struct ComponentsReport {
     pub module_capabilities: Vec<String>,
     pub install_path: String,
     pub rows: Vec<ComponentRow>,
+    /// Dragon is the linker builds use.
+    pub use_dragon: bool,
     pub use_directly: bool,
     pub use_directly_reason: String,
 }
@@ -131,7 +133,7 @@ pub fn use_directly(dragon: &DragonFacts, stock: &StockFacts, use_dragon: bool) 
         return no("The Stock Library index isn't built yet.".into());
     }
     if !use_dragon {
-        return no("Dragon isn't chosen as the linker in Tools. Projects that use stock assets won't build.".into());
+        return no("Dragon isn't the linker in use. Choose it beside Link in the build steps. Until then, projects that use stock assets won't build.".into());
     }
     if dragon.dev_build {
         return (
@@ -180,7 +182,7 @@ impl ComponentIo {
     pub fn scan(&self, use_dragon: bool, crucible: Option<&CrucibleFacts>, app_version: &str) -> ComponentsReport {
         let tools = if self.tools_path.trim().is_empty() { self.game_path.clone() } else { self.tools_path.clone() };
         let bin = Path::new(&tools).join("bin");
-        let (dragon_row, dragon) = self.scan_dragon(&tools, use_dragon);
+        let (dragon_row, dragon) = self.scan_dragon(&tools);
         let (stock_row, stock) = self.scan_stock(&bin);
         let mut rows = vec![
             ComponentRow::new(
@@ -194,16 +196,19 @@ impl ComponentIo {
         ];
         rows.extend(crucible.map(crucible_row));
         rows.extend([dragon_row, stock_row, self.scan_ultrasound(), radiant_row(&bin, stock.installed)]);
-        // The Stock Library's verdict is the one Apex and Radiant show; when it answers, this view shows the same.
+        // The Stock Library's verdict is the one Apex and Radiant show; when it answers, this view shows the same,
+        // except a yes while the stock linker is chosen here, which it can't know.
         let (on, reason) = stock
             .exe
             .as_deref()
             .and_then(|exe| self.stock_verdict(exe, &tools))
+            .filter(|(on, _)| use_dragon || !on)
             .unwrap_or_else(|| use_directly(&dragon, &stock, use_dragon));
         ComponentsReport {
             module_capabilities: dragon.module_capabilities,
             install_path: self.game_path.clone(),
             rows,
+            use_dragon: use_dragon && dragon.found,
             use_directly: on,
             use_directly_reason: reason,
         }
@@ -239,7 +244,7 @@ impl ComponentIo {
         ComponentRow::new("apex", "Apex", RowState::Ready, text, DETAIL)
     }
 
-    fn scan_dragon(&self, tools: &str, use_dragon: bool) -> (ComponentRow, DragonFacts) {
+    fn scan_dragon(&self, tools: &str) -> (ComponentRow, DragonFacts) {
         let override_var = self.dragon_override.as_deref();
         let configured = dragon::configured_path(override_var, tools);
         if configured.is_empty() || !Path::new(&configured).is_file() {
@@ -287,17 +292,12 @@ impl ComponentIo {
             carry_contract,
         };
         if carries && contract == Some(CARRY_CONTRACT) {
-            let detail = if use_dragon {
-                "Blackbird links with Dragon, so stock assets can be used directly with no copies."
-            } else {
-                "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools."
-            };
             let row = ComponentRow::new(
                 "dragon",
                 "Dragon",
                 RowState::Ready,
                 format!("{prefix} · stock-carry"),
-                format!("{detail}{dev_note}"),
+                format!("Supports linking stock assets by name.{dev_note}"),
             );
             return (row, facts(true, contract));
         }

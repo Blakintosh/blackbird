@@ -30,7 +30,7 @@ pub fn install(install: &InstallState, bench: Entity<Workbench>) -> impl IntoEle
     }
 }
 
-/// In place of the log when there's nothing to build: no projects at all, or none selected.
+/// In place of the log when there are no projects at all.
 pub fn projects(projects: &Projects, bench: Entity<Workbench>) -> Option<impl IntoElement> {
     if projects.projects.is_empty() {
         return Some(
@@ -43,13 +43,5 @@ pub fn projects(projects: &Projects, bench: Entity<Workbench>) -> Option<impl In
                 ),
         );
     }
-    projects.selected.is_empty().then(|| {
-        EmptyState::new("choose-project", "Choose a project")
-            .message("Pick a map or mod to build, run and publish it.")
-            .action(
-                Button::new("choose-project", "Choose a project")
-                    .kind(ButtonKind::Primary)
-                    .on_click(run(bench, Command::ProjectPicker)),
-            )
-    })
+    None
 }

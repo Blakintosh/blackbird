@@ -47,6 +47,14 @@ impl RunTarget {
         }
     }
 
+    /// The mod the target loads, if any.
+    pub fn mod_name(&self) -> Option<&str> {
+        match self {
+            RunTarget::Map { .. } => None,
+            RunTarget::MapWithMod { mod_name, .. } | RunTarget::ModOnRunMap { mod_name, .. } => Some(mod_name),
+        }
+    }
+
     /// The target's own arguments.
     pub fn args(&self) -> Vec<String> {
         let (fs_game, map) = match self {

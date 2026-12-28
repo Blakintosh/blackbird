@@ -67,9 +67,12 @@ impl AnalysisWindow {
         window.on_window_should_close(cx, move |_, cx| {
             this.update(cx, |this, cx| this.request_close(cx)).unwrap_or(true)
         });
-        search.update(cx, |s, cx| s.focus(window, cx));
+        // The keyboard is on the window itself, which Esc closes: the search box is there only while there are findings.
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let lost = titanium::actions::keep_focus(&focus, window, cx);
         AnalysisWindow {
-            focus: cx.focus_handle(),
+            focus,
             handle: window.window_handle(),
             project: None,
             issues: Vec::new(),
@@ -87,7 +90,7 @@ impl AnalysisWindow {
             task: None,
             reveal: None,
             debounce: None,
-            _subscriptions: subscriptions,
+            _subscriptions: subscriptions.into_iter().chain([lost]).collect(),
         }
     }
 
@@ -328,7 +331,7 @@ impl Render for AnalysisWindow {
             .map(|f| {
                 let this = this.clone();
                 MenuEntry::item(f.label(), move |_, cx| this.update(cx, |v, cx| v.set_filter(f, cx)))
-                    .checked(f == self.filter)
+                    .radio(f == self.filter)
             })
             .collect();
         let toolbar = hstack()

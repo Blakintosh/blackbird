@@ -1,21 +1,37 @@
-# BB-WIN-06, BB-WIN-07: the project tree is one tab stop; the arrows, Home, End and the page keys move the
-# selection; Shift+F10 and the Menu key open the selected project's menu, as a right-click on it would.
+# BB-WIN-06, BB-WIN-07, BB-BATCH-01: the project tree is one tab stop with its own keys. The arrows, Home, End and
+# the page keys move in it, Space ticks what they reach, and Shift+F10 and the Menu key open the project's menu.
 
-click role:treeitem "zm_fake"
+# Down in the filter box goes to the first project.
+click role:textinput "Filter projects"
+key down
 expect role:tree "Projects" | focused
-
-key end
-expect role:treeitem "fake_mod" | selected
-key home
 expect role:treeitem "zm_fake" | selected
+
+# The last row is the mod's zone, which leaves the selection as it was; the mod is above it.
+key end
+expect role:treeitem "zm_fake" | selected
+key up
+expect role:treeitem "fake_mod" | selected
 key down
 expect role:treeitem "fake_mod" | selected
-key up
+expect role:checkbox "core_mod" | checked
+key space
+expect role:checkbox "core_mod" | not checked
+key space
+expect role:checkbox "core_mod" | checked
+
+# Home is the Maps heading, which folds; Shift with the arrows takes in every project on the way.
+key home
+key left
+expect no role:treeitem "zm_fake"
+key right
+key down
 expect role:treeitem "zm_fake" | selected
-key pagedown
+key shift-end shift-up
+expect role:treeitem "zm_fake" | selected
+expect role:treeitem "zm_held" | selected
 expect role:treeitem "fake_mod" | selected
-key pageup
-expect role:treeitem "zm_fake" | selected
+click role:treeitem "zm_fake"
 
 key shift-f10
 expect role:menuitem "Copy"
