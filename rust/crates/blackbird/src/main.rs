@@ -20,6 +20,7 @@ mod launch_config;
 mod log_actions;
 mod log_model;
 mod menus;
+mod packages_dialog;
 mod palette;
 mod palette_score;
 mod presets;

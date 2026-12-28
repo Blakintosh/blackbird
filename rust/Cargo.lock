@@ -750,6 +750,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bb-packages"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bb-fsops",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "zip",
+]
+
+[[package]]
 name = "bb-services"
 version = "0.1.0"
 dependencies = [
@@ -870,6 +884,7 @@ dependencies = [
  "bb-core",
  "bb-fsops",
  "bb-modules",
+ "bb-packages",
  "bb-services",
  "bb-settings",
  "bb-updates",
@@ -9514,6 +9529,7 @@ dependencies = [
  "indexmap",
  "memchr",
  "thiserror 2.0.21",
+ "time",
  "zopfli",
 ]
 

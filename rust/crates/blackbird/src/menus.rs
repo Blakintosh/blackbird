@@ -76,6 +76,7 @@ pub fn tools(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Vec<MenuE
         MenuEntry::Separator,
         command(bench, Command::SetupDoctor),
         command(bench, Command::Components),
+        command(bench, Command::Packages),
         MenuEntry::Separator,
         command(bench, Command::OpenGameRoot),
         command(bench, Command::OpenToolsRoot),

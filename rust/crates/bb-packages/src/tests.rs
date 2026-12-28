@@ -1,0 +1,528 @@
+use std::fs;
+use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+use time::OffsetDateTime;
+use zip::write::SimpleFileOptions;
+use zip::{DateTime, ZipWriter};
+
+use super::*;
+use crate::archive::{check_path, join};
+use crate::change::{Step, move_file};
+use crate::state::{State, store, stored};
+
+/// Later than any file the tests write.
+const NEW: u64 = 4_000_000_000;
+const OLD: u64 = 1_000_000_000;
+
+struct Fixture {
+    folder: TempDir,
+    tools: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let tools = folder.path().join("tools");
+        fs::create_dir_all(tools.join("source_data")).unwrap();
+        Self { folder, tools }
+    }
+
+    fn put(&self, path: &str, text: &str) {
+        let path = join(&self.tools, path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn get(&self, path: &str) -> Option<String> {
+        fs::read_to_string(join(&self.tools, path)).ok()
+    }
+
+    fn package(&self, name: &str, version: &str, files: &[(&str, &str)]) -> PathBuf {
+        let json = format!("{{\n // made by hand\n \"name\": \"{name}\", \"version\": \"{version}\",\n}}");
+        let mut all = vec![("package.json", json.as_str()), ("README.md", "# Read me")];
+        all.extend(files);
+        self.raw(&format!("{name}-{version}"), &all)
+    }
+
+    fn raw(&self, name: &str, files: &[(&str, &str)]) -> PathBuf {
+        self.dated(name, NEW, files)
+    }
+
+    fn dated(&self, name: &str, modified: u64, files: &[(&str, &str)]) -> PathBuf {
+        let date = OffsetDateTime::from_unix_timestamp(modified as i64).unwrap();
+        let options = SimpleFileOptions::default().last_modified_time(DateTime::try_from(date).unwrap());
+        let path = self.folder.path().join(format!("{name}.zip"));
+        let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
+        for (path, text) in files {
+            zip.start_file(*path, options).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    /// A package with this name and nothing else but its files.
+    fn pack(&self, name: &str, modified: u64, files: &[(&str, &str)]) -> PathBuf {
+        let json = format!("{{\"name\": \"{name}\"}}");
+        let mut all = vec![("package.json", json.as_str())];
+        all.extend(files);
+        self.dated(name, modified, &all)
+    }
+
+    fn install(&self, package: &Path) -> Package {
+        self.prefer(package, Prefer::Newest)
+    }
+
+    fn prefer(&self, package: &Path, prefer: Prefer) -> Package {
+        install(&self.tools, package, prefer, &Activity::default()).unwrap().package
+    }
+
+    fn inspect(&self, package: &Path) -> Inspection {
+        inspect(&self.tools, package, &Activity::default()).unwrap()
+    }
+
+    fn remove(&self, package: &Package) -> Removal {
+        remove(&self.tools, package.id).unwrap()
+    }
+
+    fn error(&self, package: &Path) -> String {
+        format!("{:#}", install(&self.tools, package, Prefer::Newest, &Activity::default()).unwrap_err())
+    }
+
+    /// Everything under the Mod Tools folder except Blackbird's own records.
+    fn files(&self) -> Vec<(String, String)> {
+        fn walk(root: &Path, folder: &Path, out: &mut Vec<(String, String)>) {
+            for entry in fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if entry.file_name() != ".blackbird" {
+                        walk(root, &path, out);
+                    }
+                } else {
+                    let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                    out.push((name, fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.tools, &self.tools, &mut out);
+        out.sort();
+        out
+    }
+
+    fn leftovers(&self) -> usize {
+        fs::read_dir(store(&self.tools)).map_or(0, |d| d.count())
+    }
+}
+
+#[test]
+fn inspecting_says_what_would_change_and_changes_nothing() {
+    let f = Fixture::new();
+    f.put("texture_assets/same.png", "same");
+    f.put("texture_assets/other.png", "mine");
+    let before = f.files();
+    let files = [("texture_assets/same.png", "same"), ("texture_assets/other.png", "theirs"), ("share/raw/new.gsc", "new")];
+    let found = inspect(&f.tools, &f.package("Lickers", "1.2", &files), &Activity::default()).unwrap();
+    assert_eq!((found.info.name.as_str(), found.info.version.as_deref()), ("Lickers", Some("1.2")));
+    assert_eq!(found.readme.as_deref(), Some("# Read me"));
+    assert_eq!(found.license, None);
+    assert_eq!(found.files.iter().map(|x| x.state).collect::<Vec<_>>(), [FileState::Same, FileState::Differs, FileState::New]);
+    assert_eq!(found.shared, [Shared { name: "texture_assets/other.png".into(), newer: true }]);
+    assert_eq!(found.installed, None);
+    assert_eq!(f.files(), before);
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn inspecting_lists_assets_another_gdt_defines() {
+    let f = Fixture::new();
+    f.put("source_data/mine.gdt", "{\n\t\"mtl_blood\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"other\" ( \"material.gdf\" )\n\t{\n\t}\n}");
+    f.put("source_data/pack.gdt", "{\n\t\"mtl_own\" ( \"material.gdf\" )\n\t{\n\t}\n}");
+    let gdt = "{\n\t\"MTL_blood\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"mtl_own\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"mtl_blood\" ( \"image.gdf\" )\n\t{\n\t}\n}";
+    let found = inspect(&f.tools, &f.package("Pack", "1", &[("source_data/pack.gdt", gdt)]), &Activity::default()).unwrap();
+    let expected = Duplicate { kind: "material".into(), name: "MTL_blood".into(), file: "source_data/mine.gdt".into(), left_out: true };
+    assert_eq!(found.duplicates, [expected]);
+}
+
+#[test]
+fn removing_puts_back_what_was_there() {
+    let f = Fixture::new();
+    f.put("texture_assets/same.png", "same");
+    f.put("texture_assets/other.png", "mine");
+    let before = f.files();
+    let files = [("texture_assets/same.png", "same"), ("texture_assets/other.png", "theirs"), ("share/raw/deep/new.gsc", "new")];
+    let package = f.install(&f.package("Lickers", "1", &files));
+    assert_eq!(f.get("texture_assets/other.png").as_deref(), Some("theirs"));
+    assert_eq!(f.get("share/raw/deep/new.gsc").as_deref(), Some("new"));
+    assert_eq!(f.get("README.md"), None);
+    assert_eq!(installed(&f.tools).unwrap(), std::slice::from_ref(&package));
+    assert_eq!(f.leftovers(), 1);
+    assert_eq!(f.remove(&package), Removal::default());
+    assert_eq!(f.files(), before);
+    assert!(!f.tools.join("share/raw").exists());
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn an_update_drops_old_files_and_still_remembers_the_original() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    let before = f.files();
+    f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "v1"), ("texture_assets/old.png", "v1")]));
+    let second = f.package("PACK", "2", &[("texture_assets/a.png", "v2"), ("texture_assets/new.png", "v2")]);
+    assert_eq!(inspect(&f.tools, &second, &Activity::default()).unwrap().installed.as_deref(), Some("1"));
+    let package = f.install(&second);
+    assert_eq!(f.get("texture_assets/a.png").as_deref(), Some("v2"));
+    assert_eq!(f.get("texture_assets/old.png"), None);
+    assert_eq!(installed(&f.tools).unwrap().len(), 1);
+    f.remove(&package);
+    assert_eq!(f.files(), before);
+}
+
+#[test]
+fn reinstalling_the_same_package_can_still_be_removed() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    let before = f.files();
+    let package = f.package("Pack", "1", &[("texture_assets/a.png", "v1"), ("texture_assets/b.png", "v1")]);
+    f.install(&package);
+    let package = f.install(&package);
+    assert_eq!(installed(&f.tools).unwrap().len(), 1);
+    f.remove(&package);
+    assert_eq!(f.files(), before);
+}
+
+#[test]
+fn packages_that_share_files_can_be_removed_in_any_order() {
+    for (second, first_out) in [("shared", 0), ("shared", 1), ("changed", 0), ("changed", 1)] {
+        let f = Fixture::new();
+        f.put("texture_assets/original.png", "mine");
+        let before = f.files();
+        let one = f.install(&f.package("One", "1", &[("texture_assets/original.png", "shared"), ("texture_assets/x.png", "shared")]));
+        let two = f.install(&f.package("Two", "1", &[("texture_assets/original.png", second), ("texture_assets/x.png", second)]));
+        let (out, stays) = if first_out == 0 { (&one, second) } else { (&two, "shared") };
+        f.remove(out);
+        assert_eq!(f.get("texture_assets/original.png").as_deref(), Some(stays));
+        assert_eq!(f.get("texture_assets/x.png").as_deref(), Some(stays));
+        let left = installed(&f.tools).unwrap().remove(0);
+        f.remove(&left);
+        assert_eq!(f.files(), before, "{second}, removing {first_out} first");
+        assert_eq!(f.leftovers(), 0);
+    }
+}
+
+#[test]
+fn files_changed_since_are_kept_with_their_originals() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    let package = f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "theirs"), ("texture_assets/b.png", "theirs")]));
+    f.put("texture_assets/a.png", "edited");
+    f.put("texture_assets/b.png", "edited");
+    let removal = f.remove(&package);
+    assert_eq!(removal.kept, ["texture_assets/a.png", "texture_assets/b.png"]);
+    assert_eq!(f.get("texture_assets/a.png").as_deref(), Some("edited"));
+    assert_eq!(fs::read_to_string(removal.backups.unwrap().join("texture_assets/a.png")).unwrap(), "mine");
+}
+
+#[test]
+fn a_file_in_use_puts_everything_back() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    f.put("texture_assets/z.png", "mine");
+    let before = f.files();
+    let files = [("share/raw/new.gsc", "new"), ("texture_assets/a.png", "theirs"), ("texture_assets/z.png", "theirs")];
+    let package = f.package("Pack", "1", &files);
+    // Readable by others but not movable, as a program that has it open leaves it.
+    let open = fs::OpenOptions::new().read(true).share_mode(1).open(join(&f.tools, "texture_assets/z.png")).unwrap();
+    assert!(f.error(&package).contains("Nothing was changed"));
+    drop(open);
+    assert_eq!(f.files(), before);
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn a_damaged_or_cancelled_package_changes_nothing() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    let before = f.files();
+    let package = f.package("Pack", "1", &[("texture_assets/a.png", "theirs")]);
+    let bytes = fs::read(&package).unwrap();
+
+    let damaged = f.folder.path().join("damaged.zip");
+    fs::write(&damaged, &bytes[..bytes.len() - 6]).unwrap();
+    assert!(f.error(&damaged).contains("damaged"));
+    let mut flipped = bytes.clone();
+    let name = b"texture_assets/a.png";
+    let data = bytes.windows(name.len()).position(|window| window == name).unwrap() + name.len();
+    flipped[data + 2] ^= 0xff;
+    fs::write(&damaged, flipped).unwrap();
+    assert!(f.error(&damaged).contains("damaged"));
+    fs::write(&damaged, "not a package").unwrap();
+    assert!(f.error(&damaged).contains("isn't a package"));
+
+    let activity = Activity::default();
+    activity.cancel();
+    assert!(install(&f.tools, &package, Prefer::Newest, &activity).is_err());
+    assert_eq!(f.files(), before);
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn packages_need_a_name_and_something_to_install() {
+    let f = Fixture::new();
+    assert!(f.error(&f.raw("a", &[("share/x.txt", "x")])).contains("no package.json"));
+    assert!(f.error(&f.raw("b", &[("package.json", "{\"version\": \"1\"}"), ("share/x.txt", "x")])).contains("no name"));
+    assert!(f.error(&f.raw("c", &[("package.json", "{\"name\": \"C\"}"), ("notes.txt", "x")])).contains("nothing to install"));
+    let twice = [("package.json", "{\"name\": \"D\"}"), ("share/x.txt", "x"), ("share/X.txt", "x")];
+    assert!(f.error(&f.raw("d", &twice)).contains("twice"));
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn only_paths_inside_the_asset_folders_are_allowed() {
+    for path in ["share/raw/a.gsc", "source_data/my pack/a.gdt", "texture_assets/é/a.b.png", "README.md"] {
+        assert!(check_path(path).is_ok(), "{path}");
+    }
+    let bad = [
+        "../a.txt", "share/../../a.txt", "/share/a.txt", "C:/a.txt", "share/a.txt:x", "share\\a.txt", "share//a.txt", "share/./a",
+        "share/a.", "share/a ", "share/nul", "share/COM1.txt", "bin/a.txt", "BIN/a.txt", "gdtdb/gdt.db", ".blackbird/a.txt",
+        "share/raw/a.dll", "share/raw/a.EXE", "",
+    ];
+    for path in bad {
+        assert!(check_path(path).is_err(), "{path}");
+    }
+}
+
+#[test]
+fn an_install_cut_off_part_way_is_undone_next_time() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    f.put("texture_assets/b.png", "mine");
+    let before = f.files();
+    let names = ["share/raw/new.gsc", "texture_assets/a.png", "texture_assets/b.png"];
+    let step = |(i, path): (usize, &&str)| Step {
+        path: (*path).into(),
+        from: (i > 0).then(|| "mine".into()),
+        to: Some("theirs".into()),
+        touch: false,
+    };
+    let mut state = State::default();
+    state.change = names.iter().enumerate().map(step).collect();
+    state.save(&f.tools).unwrap();
+    for path in names {
+        fs::write(stored(&f.tools, path, "theirs"), "theirs").unwrap();
+    }
+    // The first file is in place, the second is only put away, and the third wasn't reached.
+    move_file(&stored(&f.tools, names[0], "theirs"), &join(&f.tools, names[0])).unwrap();
+    move_file(&join(&f.tools, names[1]), &stored(&f.tools, names[1], "mine")).unwrap();
+
+    recover(&f.tools).unwrap();
+    assert_eq!(f.files(), before);
+    assert_eq!(f.leftovers(), 0);
+}
+
+#[test]
+fn the_newest_shared_file_wins_whatever_the_order() {
+    let path = "share/raw/scripts/shared.gsc";
+    for (first, second) in [(OLD, NEW), (NEW, OLD)] {
+        for first_out in [true, false] {
+            let f = Fixture::new();
+            let text = |date| if date == NEW { "new" } else { "old" };
+            let one = f.install(&f.pack("One", first, &[(path, text(first)), ("share/raw/one.gsc", "one")]));
+            let two = f.pack("Two", second, &[(path, text(second)), ("share/raw/two.gsc", "two")]);
+            assert_eq!(f.inspect(&two).shared, [Shared { name: path.into(), newer: second == NEW }]);
+            let two = f.install(&two);
+            assert_eq!(f.get(path).as_deref(), Some("new"));
+            let (out, stays) = if first_out { (&one, second) } else { (&two, first) };
+            assert_eq!(f.remove(out), Removal::default());
+            assert_eq!(f.get(path).as_deref(), Some(text(stays)));
+            f.remove(if first_out { &two } else { &one });
+            assert!(f.files().is_empty());
+            assert_eq!(f.leftovers(), 0);
+        }
+    }
+}
+
+#[test]
+fn the_choice_overrides_the_dates() {
+    let path = "share/raw/shared.gsc";
+    let f = Fixture::new();
+    f.install(&f.pack("One", NEW, &[(path, "new")]));
+    let two = f.pack("Two", OLD, &[(path, "old")]);
+    let old = f.prefer(&two, Prefer::Package);
+    assert_eq!(f.get(path).as_deref(), Some("old"));
+    f.remove(&old);
+    assert_eq!(f.get(path).as_deref(), Some("new"));
+    f.prefer(&f.pack("Three", NEW + 1, &[(path, "newer")]), Prefer::Installed);
+    assert_eq!(f.get(path).as_deref(), Some("new"));
+}
+
+#[test]
+fn an_update_keeps_its_place_and_isnt_a_conflict() {
+    let path = "share/raw/shared.gsc";
+    let f = Fixture::new();
+    f.install(&f.pack("One", OLD, &[(path, "one")]));
+    f.install(&f.pack("Two", OLD + 5, &[(path, "two")]));
+    let update = f.pack("Two", OLD + 1, &[(path, "two again")]);
+    assert_eq!(f.inspect(&update).shared, []);
+    let two = f.install(&update);
+    assert_eq!(f.get(path).as_deref(), Some("two again"));
+    f.remove(&two);
+    assert_eq!(f.get(path).as_deref(), Some("one"));
+}
+
+#[test]
+fn a_file_the_user_changed_last_stays() {
+    let path = "share/raw/shared.gsc";
+    let f = Fixture::new();
+    let one = f.install(&f.pack("One", OLD, &[(path, "one")]));
+    f.put(path, "edited");
+    let two = f.install(&f.pack("Two", OLD + 1, &[(path, "two")]));
+    assert_eq!(f.get(path).as_deref(), Some("edited"));
+    f.remove(&one);
+    f.remove(&two);
+    assert_eq!(f.get(path).as_deref(), Some("edited"));
+}
+
+/// A GDT of materials, each `name=value`, or `name<parent=value` when derived.
+fn gdt(assets: &[&str]) -> String {
+    let asset = |a: &&str| {
+        let (name, value) = a.split_once('=').unwrap();
+        let header = match name.split_once('<') {
+            Some((name, parent)) => format!("\"{name}\" [ \"{parent}\" ]"),
+            None => format!("\"{name}\" ( \"material.gdf\" )"),
+        };
+        format!("\t{header}\r\n\t{{\r\n\t\t\"v\" \"{value}\"\r\n\t}}\r\n")
+    };
+    format!("{{\r\n{}}}\r\n", assets.iter().map(asset).collect::<String>())
+}
+
+const A: &str = "source_data/a.gdt";
+const B: &str = "source_data/b.gdt";
+
+#[test]
+fn assets_two_packages_share_are_in_one_gdt() {
+    for (first, second) in [(OLD, NEW), (NEW, OLD)] {
+        let f = Fixture::new();
+        let a = f.install(&f.pack("A", first, &[(A, &gdt(&["shared=a", "same=1", "own_a=1"]))]));
+        let pack = f.pack("B", second, &[(B, &gdt(&["shared=b", "same=1", "own_b=1"]))]);
+        let found = f.inspect(&pack);
+        assert_eq!(found.shared, [Shared { name: "material shared".into(), newer: second == NEW }]);
+        assert_eq!(found.duplicates, []);
+        let b = f.install(&pack);
+        let expected = if second == NEW {
+            (gdt(&["own_a=1"]), gdt(&["shared=b", "same=1", "own_b=1"]))
+        } else {
+            (gdt(&["shared=a", "same=1", "own_a=1"]), gdt(&["own_b=1"]))
+        };
+        assert_eq!((f.get(A).unwrap(), f.get(B).unwrap()), expected);
+        f.remove(&a);
+        assert_eq!(f.get(A), None);
+        assert_eq!(f.get(B).unwrap(), gdt(&["shared=b", "same=1", "own_b=1"]));
+        f.remove(&b);
+        assert!(f.files().is_empty());
+        assert_eq!(f.leftovers(), 0);
+    }
+}
+
+#[test]
+fn gdts_with_the_same_path_are_merged() {
+    let f = Fixture::new();
+    f.put(A, &gdt(&["shared=mine", "mine=1"]));
+    let before = f.files();
+    let one = f.install(&f.pack("One", NEW, &[(A, &gdt(&["shared=one", "one=1"]))]));
+    let two = f.install(&f.pack("Two", OLD, &[(A, &gdt(&["shared=two", "two=1"]))]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["shared=one", "one=1", "two=1", "mine=1"]));
+    f.remove(&one);
+    assert_eq!(f.get(A).unwrap(), gdt(&["shared=mine", "mine=1", "two=1"]));
+    assert_eq!(f.remove(&two), Removal::default());
+    assert_eq!(f.files(), before);
+}
+
+#[test]
+fn derived_assets_follow_their_parent() {
+    let f = Fixture::new();
+    f.install(&f.pack("A", NEW, &[(A, &gdt(&["base=new", "x<base=1"]))]));
+    let b = gdt(&["other=1", "base=old", "x<base=1", "y<base=1", "z<y=1"]);
+    let pack = f.install(&f.pack("B", OLD, &[(B, &b)]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["base=new", "x<base=1", "y<base=1", "z<y=1"]));
+    assert_eq!(f.get(B).unwrap(), gdt(&["other=1"]));
+    f.remove(&installed(&f.tools).unwrap()[0]);
+    assert_eq!(f.get(B).unwrap(), b);
+    f.remove(&pack);
+    assert!(f.files().is_empty());
+}
+
+#[test]
+fn a_replaced_parent_stays_before_what_derives_from_it() {
+    let f = Fixture::new();
+    f.install(&f.pack("One", OLD, &[(A, &gdt(&["base=old", "x<base=1"]))]));
+    f.install(&f.pack("Two", NEW, &[(A, &gdt(&["two=1", "base=new", "w<base=1"]))]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["two=1", "base=new", "w<base=1", "x<base=1"]));
+}
+
+#[test]
+fn assets_in_the_users_gdts_are_left_out_with_their_whole_family() {
+    let f = Fixture::new();
+    f.put("source_data/mine.gdt", &gdt(&["shared=mine", "base=1", "x<base=1"]));
+    let pack = f.pack("A", NEW, &[(A, &gdt(&["shared=a", "base=1", "x<base=1", "y<base=1", "own=1"]))]);
+    let left_out: Vec<_> = f.inspect(&pack).duplicates.into_iter().map(|d| (d.name, d.left_out)).collect();
+    assert_eq!(left_out, [("base".into(), false), ("shared".into(), true), ("x".into(), false)]);
+    let a = f.install(&pack);
+    assert_eq!(f.get(A).unwrap(), gdt(&["base=1", "x<base=1", "y<base=1", "own=1"]));
+    f.install(&f.pack("B", NEW, &[(B, &gdt(&["b=1"]))]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["base=1", "x<base=1", "y<base=1", "own=1"]));
+    f.remove(&a);
+    assert_eq!(f.get("source_data/mine.gdt").unwrap(), gdt(&["shared=mine", "base=1", "x<base=1"]));
+}
+
+#[test]
+fn assets_the_user_changed_are_kept() {
+    let f = Fixture::new();
+    let a = f.install(&f.pack("A", OLD, &[(A, &gdt(&["shared=a", "plain=1", "gone=1"]))]));
+    f.put(A, &gdt(&["shared=edited", "plain=1", "added=1"]));
+    let pack = f.pack("B", NEW, &[(B, &gdt(&["shared=b", "plain=2", "own_b=1"]))]);
+    let b = f.prefer(&pack, Prefer::Package);
+    assert_eq!(f.get(A).unwrap(), gdt(&["shared=edited", "added=1"]));
+    assert_eq!(f.get(B).unwrap(), gdt(&["plain=2", "own_b=1"]));
+    assert_eq!(f.remove(&a).kept, [A]);
+    assert_eq!(f.get(A).unwrap(), gdt(&["shared=edited", "added=1"]));
+    assert_eq!(f.get(B).unwrap(), gdt(&["plain=2", "own_b=1"]));
+    assert_eq!(f.remove(&b), Removal::default());
+    assert_eq!(f.files(), [(A.to_string(), gdt(&["shared=edited", "added=1"]))]);
+}
+
+#[test]
+fn a_gdt_saved_again_without_changes_is_left_alone() {
+    let f = Fixture::new();
+    f.install(&f.pack("A", OLD, &[(A, &gdt(&["a=1", "b=1"]))]));
+    let saved = gdt(&["b=1", "a=1"]).replace('\t', "    ");
+    f.put(A, &saved);
+    let b = f.install(&f.pack("B", NEW, &[(B, &gdt(&["c=1"]))]));
+    f.remove(&b);
+    assert_eq!(f.get(A).unwrap(), saved);
+}
+
+#[test]
+fn a_gdt_the_user_emptied_stays_empty() {
+    let f = Fixture::new();
+    let a = f.install(&f.pack("A", OLD, &[(A, &gdt(&["a=1"]))]));
+    f.put(A, "{\r\n}\r\n");
+    f.install(&f.pack("B", NEW, &[(B, &gdt(&["b=1"]))]));
+    assert_eq!(f.get(A).as_deref(), Some("{\r\n}\r\n"));
+    f.remove(&a);
+    assert_eq!(f.get(A), None);
+}
+
+#[test]
+fn missing_records_stop_everything() {
+    let f = Fixture::new();
+    f.put("texture_assets/a.png", "mine");
+    f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "theirs")]));
+    fs::remove_file(f.tools.join(".blackbird/packages/packages.json")).unwrap();
+    assert!(recover(&f.tools).is_err());
+    assert_eq!(f.leftovers(), 1);
+}

@@ -85,7 +85,8 @@ fn json_name_line(text: &str, asset_name: &str) -> usize {
 }
 
 /// JSON with `//` and `/* */` comments and trailing commas removed (outside strings), for a strict parser.
-fn strip_json_extras(text: &str) -> String {
+#[must_use]
+pub fn strip_json_extras(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;

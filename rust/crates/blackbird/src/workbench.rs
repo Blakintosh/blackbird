@@ -340,9 +340,14 @@ impl Render for Workbench {
         let content = panel(Surface::Base)
             .fill()
             .child(crate::chrome::title_bar(self, file_menu, tools_menu, cx))
-            .child(crate::chrome::toolbar(self, cx))
-            .child(vstack().grow().pad_x(Space::S1_5).child(body))
-            .child(crate::chrome::status_bar(self, cx));
+            .child(crate::packages_dialog::drop_target(
+                vstack()
+                    .fill()
+                    .child(crate::chrome::toolbar(self, cx))
+                    .child(vstack().grow().pad_x(Space::S1_5).child(body))
+                    .child(crate::chrome::status_bar(self, cx)),
+                cx.entity(),
+            ));
         let this = cx.entity();
         let run = move |command: Command| {
             let this = this.clone();

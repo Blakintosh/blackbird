@@ -41,7 +41,7 @@ impl Workbench {
             CloseGame => self.session.read(cx).game.is_running(),
             OpenWorkshopPage | CopyWorkshopUrl => false,
             SetupDoctor | GscodeLibrary | AddTool | CheckUpdates => true,
-            NewMap | Components | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
+            NewMap | Components | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready,
             // Built in (bb-export2rust): there's nothing to find first.
             Export2Rust => true,
             _ => has_project,
@@ -135,14 +135,10 @@ impl Workbench {
                     cx.open_with_system(&p.path.join("zone_source"));
                 }
             }
-            OpenGameRoot => {
-                if let Some((game, _)) = install {
-                    cx.open_with_system(std::path::Path::new(&game));
-                }
-            }
-            OpenToolsRoot => {
-                if let Some((_, tools)) = install {
-                    cx.open_with_system(std::path::Path::new(&tools));
+            OpenGameRoot | OpenToolsRoot => {
+                if let Some((game, tools)) = install {
+                    let root = if command == OpenGameRoot { game } else { tools };
+                    cx.open_with_system(std::path::Path::new(&root));
                 }
             }
             RunInMap => self.open_run_map_picker(window, cx),
@@ -165,6 +161,7 @@ impl Workbench {
             AddTool => self.add_tool(cx),
             CheckUpdates => self.updates.update(cx, |u, cx| u.check_now(true, cx)),
             Components => self.open_components(window, cx),
+            Packages => self.open_packages(None, window, cx),
             OpenScripts | OpenLui => {
                 if let Some(p) = active {
                     let (folder, label) = if command == OpenScripts { ("scripts", "scripts") } else { ("ui", "ui") };
