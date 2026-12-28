@@ -15,7 +15,7 @@ use crate::tool_windows::{CloseTool, RemoveJob};
 /// The selected file's output, for the Output pane.
 pub struct OutputPane {
     store: LogStore,
-    pub scroll: UniformListScrollHandle,
+    place: LogPlace,
 }
 
 impl LogSource for OutputPane {
@@ -75,7 +75,7 @@ impl Export2RustWindow {
             focus,
             queue: Queue::new(),
             selected: None,
-            output: cx.new(|_| OutputPane { store: LogStore::new(), scroll: UniformListScrollHandle::new() }),
+            output: cx.new(|_| OutputPane { store: LogStore::new(), place: LogPlace::default() }),
             jobs: std::rc::Rc::new(Vec::new()),
             show_progress: false,
             list_scroll: UniformListScrollHandle::new(),
@@ -283,7 +283,7 @@ impl Render for Export2RustWindow {
         let output = Card::new()
             .width(Width::Aside)
             .child(hstack().pad_x(Space::S3).pad_y(Space::S2).child(text(Text::BodyStrong, "Output")))
-            .child(LogView::new("output", &self.output, &self.output.read(cx).scroll));
+            .child(LogView::new("output", &self.output, &self.output.read(cx).place));
         let middle = hstack().gap(Space::S3).grow().child(Card::new().grow().child(queue)).child(output);
 
         let mut remove = Button::new("remove", "Remove");

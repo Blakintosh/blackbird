@@ -1174,7 +1174,7 @@ dependencies = [
 [[package]]
 name = "chase"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d628e3e575bcc183179c1cebc0cc0725a987e5e7#d628e3e575bcc183179c1cebc0cc0725a987e5e7"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=e66e5fef35399f01438996e9a301de71a7a7d683#e66e5fef35399f01438996e9a301de71a7a7d683"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -7462,7 +7462,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "titanium"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d628e3e575bcc183179c1cebc0cc0725a987e5e7#d628e3e575bcc183179c1cebc0cc0725a987e5e7"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=e66e5fef35399f01438996e9a301de71a7a7d683#e66e5fef35399f01438996e9a301de71a7a7d683"
 dependencies = [
  "anyhow",
  "chase",
@@ -7476,7 +7476,7 @@ dependencies = [
 [[package]]
 name = "titanium-lint"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d628e3e575bcc183179c1cebc0cc0725a987e5e7#d628e3e575bcc183179c1cebc0cc0725a987e5e7"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=e66e5fef35399f01438996e9a301de71a7a7d683#e66e5fef35399f01438996e9a301de71a7a7d683"
 dependencies = [
  "anyhow",
  "proc-macro2",
@@ -9014,7 +9014,7 @@ dependencies = [
 [[package]]
 name = "winx"
 version = "0.1.0"
-source = "git+https://github.com/Blakintosh/titanium-kit?rev=d628e3e575bcc183179c1cebc0cc0725a987e5e7#d628e3e575bcc183179c1cebc0cc0725a987e5e7"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=e66e5fef35399f01438996e9a301de71a7a7d683#e66e5fef35399f01438996e9a301de71a7a7d683"
 dependencies = [
  "async-channel",
  "notify 8.2.0",

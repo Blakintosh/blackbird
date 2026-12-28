@@ -578,6 +578,7 @@ impl Workbench {
             after: self.run_after_face(cx),
             build: self.build_face(cx),
             run: self.run_button(cx),
+            launch_taken: self.launch_taken(cx),
         };
         let compiler = crate::menus::compiler(self, &cx.entity(), cx);
         let linker = crate::menus::linker(self, &cx.entity(), cx);
@@ -624,7 +625,7 @@ impl Workbench {
     /// Gives the output the whole window, or the panes back. It keeps showing what it showed.
     pub(crate) fn expand_output(&mut self, expanded: bool, cx: &mut Context<Self>) {
         if self.output_expanded != expanded {
-            self.log.update(cx, |log, _| log.keep_place());
+            self.log.read(cx).place.keep();
             self.output_expanded = expanded;
             cx.notify();
         }
@@ -633,7 +634,7 @@ impl Workbench {
     /// The output. While it's filtered, a line's number shows that line among the others.
     fn log_view(&self, cx: &App) -> LogView<LogModel> {
         let log = self.log.read(cx);
-        let view = LogView::new("log", &self.log, &log.scroll);
+        let view = LogView::new("log", &self.log, &log.place);
         if !log.is_filtered() {
             return view;
         }

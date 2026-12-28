@@ -22,6 +22,8 @@ pub struct Faces {
     pub after: RunAfter,
     pub build: BuildFace,
     pub run: RunFace,
+    /// Why the run target, run map and launch config can't change now.
+    pub launch_taken: Option<&'static str>,
 }
 
 /// Run after build: whether the game runs, and why that can't change now.
@@ -208,11 +210,13 @@ pub fn column(
             .map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))),
     );
     body = body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(
-        row().child(run_after(&bench, &faces.after)).child(
-            MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
-        ),
+        row().child(run_after(&bench, &faces.after)).child(taken(
+            MenuButton::new("launch-config", launch_label.clone(), launch_entries),
+            &launch_label,
+            &faces,
+        )),
     );
-    body = body.children(run_map.map(|state| run_map_row(&bench, &state)));
+    body = body.children(run_map.map(|state| run_map_row(&bench, &state, faces.launch_taken)));
     rail(body, &bench, faces)
 }
 
@@ -227,7 +231,7 @@ fn on_step<V: 'static>(
 }
 
 /// The map a mod runs in: a choice, so it looks like the menus above it.
-fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState) -> Stack {
+fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState, taken: Option<&'static str>) -> Stack {
     let bench = bench.clone();
     let mut picker = Button::new("run-map", short_option(&state.title()))
         .size(ControlSize::Compact)
@@ -237,6 +241,9 @@ fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState) 
         .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
     if state.is_missing() {
         picker = picker.icon(Icon::Warning);
+    }
+    if let Some(why) = taken {
+        picker = picker.disabled(format!("{}. {why}", state.title())).show_reason();
     }
     labelled("Run map", picker)
 }
@@ -263,6 +270,15 @@ pub fn empty_column(bench: Entity<Workbench>) -> Card {
             )
             .child(hstack().child(find)),
     )
+}
+
+/// A choice of what runs after the build, off while a build that has one runs. Hovering then shows it in full.
+fn taken(menu: MenuButton, choice: &str, faces: &Faces) -> MenuButton {
+    let menu = menu.outlined().size(ControlSize::Compact);
+    match faces.launch_taken {
+        Some(why) => menu.disabled(format!("{choice}. {why}")),
+        None => menu,
+    }
 }
 
 /// A choice of program for a step. It holds for every project, which the menu's header says.
@@ -368,6 +384,7 @@ fn target_menu(
     bench: &Entity<Workbench>,
     groups: Vec<(&'static str, Vec<RunTarget>)>,
     current: Option<RunTarget>,
+    faces: &Faces,
 ) -> MenuButton {
     let mut entries = Vec::new();
     for (i, (heading, targets)) in groups.into_iter().enumerate() {
@@ -386,10 +403,8 @@ fn target_menu(
         }
     }
     let label = current.map_or_else(|| "Choose run target".to_string(), |t| t.label());
-    MenuButton::new("run-target", short_option(&label), entries)
-        .accessible_name(format!("Run target: {label}"))
-        .outlined()
-        .size(ControlSize::Compact)
+    let menu = MenuButton::new("run-target", short_option(&label), entries);
+    taken(menu.accessible_name(format!("Run target: {label}")), &label, faces)
 }
 
 /// One selected project in the batch column.
@@ -424,7 +439,7 @@ pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> imp
         .children(batch.compiler.map(|c| labelled("Compiler", tool_menu("compiler", "Compiler", c))))
         .child(labelled("Linker", tool_menu("linker", "Linker", batch.linker)))
         .child(row().child(run_after(&bench, &faces.after)))
-        .child(labelled("Run target", target_menu(&bench, batch.targets, batch.current)))
+        .child(labelled("Run target", target_menu(&bench, batch.targets, batch.current, &faces)))
         .child(divider())
         .child(vstack().gap(Space::S1).children(batch.rows.into_iter().map(|r| {
             let what = match r.skipped {

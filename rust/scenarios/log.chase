@@ -35,5 +35,11 @@ expect #log/scrollbar | value ^= 300 of
 click #expand-output
 expect #log/scrollbar | not value ^= 300 of
 click #expand-output
-expect #log/scrollbar | value ^= 306 of
-shot log-place
+expect #log/scrollbar | value ^= 300 of
+# Again from another place.
+scroll -100 role:log
+expect #log/scrollbar | value ^= 200 of
+click #expand-output
+expect #log/scrollbar | not value ^= 200 of
+click #expand-output
+expect #log/scrollbar | value ^= 200 of

@@ -40,6 +40,18 @@ click role:checkbox "zm_fake"
 click #run-after
 expect role:button "Build 2 & run"
 key f5
+# What runs after it was taken when it started.
+expect #run-target | disabled
 timeout 30000
 expect role:status | value ~ 1 succeeded · 1 failed · zm_faulty · Link failed · Game not started
 expect no #close-game
+expect #run-target | not disabled
+timeout 3000
+
+# Only errors: the keyboard starts on one, not on the heading that says whose it is.
+click #errors
+click role:textinput "Find in log"
+key tab tab tab tab
+expect role:log | value ~ ERROR
+key home
+expect role:log | value ~ ERROR

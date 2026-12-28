@@ -7,8 +7,7 @@ use titanium::prelude::*;
 
 pub struct LogModel {
     pub store: LogStore,
-    pub scroll: UniformListScrollHandle,
-    place: LogPlace,
+    pub place: LogPlace,
     /// The filter a line was opened from, and that line, for Esc to go back to.
     matches: Option<(Filter, usize)>,
     /// True while a saved log is being read, so the view stays blank instead of showing the empty state.
@@ -22,7 +21,6 @@ impl LogModel {
     pub fn new() -> Self {
         LogModel {
             store: LogStore::new(),
-            scroll: UniformListScrollHandle::new(),
             place: LogPlace::default(),
             matches: None,
             loading: false,
@@ -57,11 +55,11 @@ impl LogModel {
                 // The filter as it is now: it may have changed while the log was read.
                 let filter = this.store.filter().clone();
                 this.store = store;
-                this.store.set_filter(filter);
+                this.set_filter(filter);
                 this.loading = false;
                 let took = bb_services::settings::SystemClock.now().duration_since(started).unwrap_or_default();
                 this.switch_ms.push(u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
-                this.scroll.scroll_to_bottom();
+                this.place.to_end();
                 cx.notify();
             })
             .ok();
@@ -74,6 +72,7 @@ impl LogModel {
         let filter = Filter { severity: Severity::All, ..self.store.filter().clone() };
         self.store = LogStore::new();
         self.set_filter(filter);
+        self.place.to_end();
         self.loading = false;
         self.load = None;
         self.matches = None;
@@ -82,20 +81,15 @@ impl LogModel {
 
     /// Appends streamed output; follows the tail only while the view is already at the bottom (BB-LOG-06).
     pub fn append(&mut self, chunk: &str, cx: &mut Context<Self>) {
-        self.place.grew(&self.scroll);
+        self.place.grew();
         self.store.append(chunk);
         cx.notify();
     }
 
-    /// Shows the lines `filter` lets through. A place held among the others says nothing about these.
+    /// Shows the lines `filter` lets through.
     fn set_filter(&mut self, filter: Filter) {
-        self.place = LogPlace::default();
+        self.place.refiltered();
         self.store.set_filter(filter);
-    }
-
-    /// The room for the log is about to change: it stays at its end, or at the line it shows first.
-    pub fn keep_place(&mut self) {
-        self.place.keep(&self.scroll);
     }
 
     pub fn toggle_severity(&mut self, severity: Severity, cx: &mut Context<Self>) {
@@ -110,7 +104,7 @@ impl LogModel {
     pub fn show_line(&mut self, line: usize, cx: &mut Context<Self>) {
         self.matches = Some((self.store.filter().clone(), line));
         self.set_filter(Filter::default());
-        self.scroll.scroll_to_item_strict(line.saturating_sub(1), ScrollStrategy::Center);
+        self.place.to_row(line.saturating_sub(1));
         cx.notify();
     }
 
@@ -120,7 +114,7 @@ impl LogModel {
         let query = filter.query.clone();
         self.set_filter(filter);
         let row = self.store.visible().partition_point(|&l| (l as usize) + 1 < line);
-        self.scroll.scroll_to_item_strict(row, ScrollStrategy::Center);
+        self.place.to_row(row);
         cx.notify();
         Some(query)
     }
@@ -183,5 +177,9 @@ impl LogSource for LogModel {
 
     fn search(&self) -> &str {
         &self.store.filter().query
+    }
+
+    fn is_match(&self, row: usize) -> bool {
+        self.store.visible().get(row).is_none_or(|&line| self.store.passes(line as usize))
     }
 }

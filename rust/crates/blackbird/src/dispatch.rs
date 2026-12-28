@@ -59,6 +59,7 @@ impl Workbench {
             })
         };
         let log = |lines: usize, why| need(lines > 0, why);
+        let launch_taken = || self.launch_taken(cx).map(str::to_owned);
         use Command::*;
         match command {
             SetupDoctor | GscodeLibrary | AddTool | CheckUpdates | Export2Rust | Palette | ProjectPicker
@@ -79,18 +80,13 @@ impl Workbench {
             ExportLog | ClearLog => one().or_else(|| log(self.log.read(cx).store.total(), "The output is empty.")),
             RenameProject | DuplicateProject | DeleteProject | CleanXpaks => modify(),
             OpenMapSource | OpenMapSourceFolder | OpenSzc => kind(ProjectKind::Map, "Only a map has this."),
-            RunInMap => kind(ProjectKind::Mod, "A map runs in itself."),
+            RunInMap => kind(ProjectKind::Mod, "A map runs in itself.").or_else(launch_taken),
             OpenWorkshopPage | CopyWorkshopUrl => published(),
             CopyBuildCommands | SetBuildModeBuild | SetBuildModeBuildRun | SetBuildModeIgnoreErrors => any(),
             Publish
             | AnalyzeProject
             | SelectAllBuildSteps
             | SaveBuildPreset
-            | SetLaunchDev
-            | SetLaunchShip
-            | SetLaunchOffline
-            | SetLaunchOnline
-            | LaunchSettings
             | ProjectDetails
             | CopyProjectName
             | CopyProjectFolder
@@ -101,6 +97,9 @@ impl Workbench {
             | OpenWorkshopContentFolder
             | OpenWorkshopJson
             | CopyRunLine => one(),
+            SetLaunchDev | SetLaunchShip | SetLaunchOffline | SetLaunchOnline | LaunchSettings => {
+                one().or_else(launch_taken)
+            }
         }
     }
 

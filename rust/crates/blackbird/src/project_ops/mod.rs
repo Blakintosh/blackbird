@@ -233,7 +233,7 @@ impl ProjectOps {
         let folder = target.folder.clone();
         let task = cx.guarded_spawn(async move {
             let _held = held;
-            bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin)
+            bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin, &|| true)
         });
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;

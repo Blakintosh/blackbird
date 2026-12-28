@@ -90,9 +90,17 @@ impl fmt::Display for CleanXpaksError {
 impl std::error::Error for CleanXpaksError {}
 
 /// Sends the project's XPaks to the Recycle Bin. `Some(count)` when they went (0 when there were none), `None` when
-/// the user declined permanent deletion, which stops a publish prep before it builds.
-pub fn clean_xpaks(folder: &Path, bin: &dyn Recycler) -> Result<Option<usize>, CleanXpaksError> {
+/// the user declined permanent deletion, which stops a publish prep before it builds, or when it was no longer
+/// `wanted` once they were found: that takes a while in a big project.
+pub fn clean_xpaks(
+    folder: &Path,
+    bin: &dyn Recycler,
+    wanted: &dyn Fn() -> bool,
+) -> Result<Option<usize>, CleanXpaksError> {
     let xpaks = xpak_files(folder).map_err(CleanXpaksError::List)?;
+    if !wanted() {
+        return Ok(None);
+    }
     match bin.recycle(&xpaks).map_err(CleanXpaksError::Recycle)? {
         RecycleOutcome::Recycled => Ok(Some(xpaks.len())),
         RecycleOutcome::Declined => Ok(None),
@@ -142,7 +150,9 @@ mod tests {
         fs::write(project.join("notes.xpak.txt"), "x").unwrap();
 
         let bin = FakeBin::default();
-        assert_eq!(clean_xpaks(&project, &bin).unwrap(), Some(2));
+        assert_eq!(clean_xpaks(&project, &bin, &|| false).unwrap(), None, "cancelled while it looked");
+        assert_eq!(xpak_files(&project).unwrap().len(), 2);
+        assert_eq!(clean_xpaks(&project, &bin, &|| true).unwrap(), Some(2));
         let mut sent: Vec<String> =
             bin.sent.lock().unwrap().iter().map(|p| p.strip_prefix(&project).unwrap().display().to_string()).collect();
         sent.sort();
@@ -151,8 +161,8 @@ mod tests {
 
         let declining = FakeBin { decline: true, ..FakeBin::default() };
         fs::write(project.join("zone").join("zm_test.xpak"), "x").unwrap();
-        assert_eq!(clean_xpaks(&project, &declining).unwrap(), None);
-        assert_eq!(clean_xpaks(&dir.path().join("missing"), &bin).unwrap(), Some(0));
+        assert_eq!(clean_xpaks(&project, &declining, &|| true).unwrap(), None);
+        assert_eq!(clean_xpaks(&dir.path().join("missing"), &bin, &|| true).unwrap(), Some(0));
     }
 
     #[test]

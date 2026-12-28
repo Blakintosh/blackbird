@@ -29,6 +29,7 @@ pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
 const PLANNING: &str = "Getting the build ready…";
+const LAUNCH_TAKEN: &str = "This build already has it. Change it after the build.";
 const NOT_RUN_AFTER: &str = "This build ends without running the game.";
 const MOVED: &str = "The projects changed while the build was getting ready. Check them, then build again.";
 
@@ -61,6 +62,24 @@ enum Planned {
     },
     /// Cancelled before anything changed.
     Cancelled,
+}
+
+impl Planned {
+    fn refused(why: impl Into<String>) -> Self {
+        Planned::Decision(BatchDecision::Refused(why.into()))
+    }
+
+    /// Prepare for publish's first step. Finding the XPaks can take a while, and until they go a cancel leaves the
+    /// project as it was.
+    fn publish(plans: Vec<bb_core::build::run::ProjectPlan>, folder: &std::path::Path, cancelled: &AtomicBool) -> Self {
+        let wanted = || !cancelled.load(Ordering::Acquire);
+        match bb_fsops::clean_xpaks(folder, &bb_fsops::ShellRecycleBin, &wanted) {
+            Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
+            Ok(None) if !wanted() => Planned::Cancelled,
+            Ok(None) => Self::refused("The XPaks weren't cleaned, so nothing was built."),
+            Err(e) => Self::refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
+        }
+    }
 }
 
 /// What each project's build was asked for, for comparing the next one with.
@@ -260,10 +279,18 @@ impl Workbench {
         let checked = self.mode.runs_after();
         let session = self.session.read(cx);
         match session.state.batch.as_ref() {
-            Some(batch) if batch.launch.is_none() => crate::steps::RunAfter { checked, locked: Some(NOT_RUN_AFTER) },
+            Some(batch) if batch.launch.is_none() => {
+                crate::steps::RunAfter { checked: false, locked: Some(NOT_RUN_AFTER) }
+            }
             Some(batch) => crate::steps::RunAfter { checked: batch.run_after, locked: None },
             None => crate::steps::RunAfter { checked, locked: self.planning.then_some(PLANNING) },
         }
+    }
+
+    /// Why what runs after the build can't be chosen now: the running build already has it.
+    pub(crate) fn launch_taken(&self, cx: &App) -> Option<&'static str> {
+        let batch = self.session.read(cx).state.batch.as_ref();
+        (self.planning || batch.is_some_and(|batch| batch.launch.is_some())).then_some(LAUNCH_TAKEN)
     }
 
     /// Each selected project's line in the batch column, in the order they build; what's left out comes first, so it
@@ -583,9 +610,8 @@ impl Workbench {
             cx.guarded_try(async move {
                 // Also held here: a cancel lets go of the window's half, and this may still be cleaning.
                 let _held = held;
-                let refused = |why: String| Planned::Decision(BatchDecision::Refused(why));
                 if bb_services::modules::is_setup_busy() {
-                    return refused("BO3 Mod Tools Setup is installing something. Wait for it to finish.".to_string());
+                    return Planned::refused("BO3 Mod Tools Setup is installing something. Wait for it to finish.");
                 }
                 if !request.publish {
                     let what = Selection {
@@ -599,15 +625,7 @@ impl Workbench {
                 }
                 let Some(project) = request.selected.first() else { return Planned::Cancelled };
                 match build_inputs::plan_publish(&request.install, &settings, project, &request.stock_anyway) {
-                    // The last moment a cancel leaves the project as it was.
-                    BatchDecision::Ready { .. } if cancelled.load(Ordering::Acquire) => Planned::Cancelled,
-                    BatchDecision::Ready { plans, .. } => {
-                        match bb_fsops::clean_xpaks(&project.path, &bb_fsops::ShellRecycleBin) {
-                            Ok(Some(moved_xpaks)) => Planned::Publish { plans, moved_xpaks },
-                            Ok(None) => refused("The XPaks weren't cleaned, so nothing was built.".to_string()),
-                            Err(e) => refused(format!("The XPaks weren't cleaned, so nothing was built. {e}")),
-                        }
-                    }
+                    BatchDecision::Ready { plans, .. } => Planned::publish(plans, &project.path, &cancelled),
                     other => Planned::Decision(other),
                 }
             })

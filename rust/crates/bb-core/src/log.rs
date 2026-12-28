@@ -255,7 +255,8 @@ impl LogStore {
         }
     }
 
-    fn passes(&self, index: usize) -> bool {
+    /// Whether the filter lets a line through. The line named by a shown row may be there only as a heading.
+    pub fn passes(&self, index: usize) -> bool {
         let line = &self.lines[index];
         let severity_ok = match self.filter.severity {
             Severity::All => true,
@@ -472,7 +473,9 @@ mod tests {
         let expected = ["1 of 3 · zm_a", "ERROR: same", "ERROR: same", "3 of 3 · zm_c", "ERROR: same", "ERROR: same"];
         assert_eq!(shown(&store), expected, "as it streams in");
         assert_eq!(store.summary().matches.as_deref(), Some("4 of 12 lines"), "a heading isn't a match");
-        store.set_filter(store.filter().clone());
+        store.set_filter(Filter::default());
+        assert_eq!(shown(&store).len(), 12);
+        store.set_filter(Filter { severity: Severity::Errors, query: String::new() });
         assert_eq!(shown(&store), expected, "and when the filter is set after");
     }
 
