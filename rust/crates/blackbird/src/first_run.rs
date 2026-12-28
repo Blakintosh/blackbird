@@ -203,11 +203,15 @@ impl crate::workbench::Workbench {
                 self.open_first_run(window, cx);
             }
             crate::projects::InstallState::Ready { game, .. } => {
-                self.detect_game_language(&game, cx);
-                self.refresh_launch_env(cx);
-                // A ZIP setup handed over waits for the install; deferred so the updater has it too.
-                let bench = cx.entity();
-                window.defer(cx, move |window, cx| bench.update(cx, |b, cx| b.show_handoff(window, cx)));
+                // Filtering and selecting come here too. Only another install is worth reading again.
+                let new = self.env_inputs.as_ref().is_none_or(|(install, _)| install.game != game);
+                self.follow_launch_env(cx);
+                if new {
+                    self.detect_game_language(&game, cx);
+                    // A ZIP setup handed over waits for the install; deferred so the updater has it too.
+                    let bench = cx.entity();
+                    window.defer(cx, move |window, cx| bench.update(cx, |b, cx| b.show_handoff(window, cx)));
+                }
             }
             _ => {}
         }

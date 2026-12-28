@@ -1,0 +1,270 @@
+{
+ "schema": "bo3mt.components/1",
+ "release": "modules",
+ "repo": "example/modules",
+ "components": [
+  {
+   "id": "livewire",
+   "name": "Livewire",
+   "summary": "",
+   "provides": [
+    "runtime.devruntime@1",
+    "runtime.livewire@1",
+    "build.hot-reload@1",
+    "debug.gsc@1",
+    "debug.lui-repl@1"
+   ],
+   "requires": [
+    {
+     "capability": "link.runtime-modules@1",
+     "why": ""
+    },
+    {
+     "capability": "link.hotpatch@1",
+     "why": ""
+    }
+   ],
+   "register": true,
+   "files": [
+    {
+     "path": "bin/livewire/livewire.dll"
+    }
+   ],
+   "runtime": {
+    "api": 1,
+    "scope": "dev-only",
+    "exes": [
+     "enhanced"
+    ],
+    "dll": {
+     "source": "bin/livewire/livewire.dll",
+     "deployName": "livewire.dll",
+     "legacyNames": [
+      "hotreload.dll"
+     ]
+    },
+    "loader": {
+     "mode": "adapter",
+     "adapter": "devruntime",
+     "rawfile": "ui/t7/utility/livewire_loader.lua",
+     "phase": "normal",
+     "order": 50
+    }
+   },
+   "contributes": {
+    "blackbird": {
+     "api": 1,
+     "projectKey": "livewire",
+     "settings": [
+      {
+       "id": "hotReload",
+       "type": "boolean",
+       "scope": "project",
+       "default": false,
+       "label": "Hot Reload",
+       "preset": true
+      },
+      {
+       "id": "gscDebug",
+       "type": "boolean",
+       "scope": "project",
+       "default": false,
+       "label": "GSC Debugger",
+       "preset": false
+      },
+      {
+       "id": "luaRepl",
+       "type": "boolean",
+       "scope": "project",
+       "default": false,
+       "label": "Lua REPL & LUI Debug",
+       "preset": false
+      }
+     ],
+     "buildBar": [
+      {
+       "id": "hot-reload-toggle",
+       "type": "checkbox",
+       "setting": "hotReload",
+       "placement": "afterLink",
+       "order": 100,
+       "when": {
+        "projectKind": [
+         "map",
+         "mod"
+        ],
+        "notEnv": [
+         "ship"
+        ],
+        "requiresCapability": "link.hotpatch@1"
+       }
+      }
+     ],
+     "build": [
+      {
+       "stage": "link",
+       "when": {
+        "anySettingTrue": [
+         "hotReload",
+         "gscDebug",
+         "luaRepl"
+        ]
+       },
+       "effect": {
+        "type": "runtimeModule",
+        "module": "livewire",
+        "optionsFromSettings": [
+         "hotReload",
+         "gscDebug",
+         "luaRepl"
+        ]
+       }
+      },
+      {
+       "stage": "link",
+       "when": {
+        "setting": "luaRepl",
+        "equals": true
+       },
+       "effect": {
+        "type": "linkerFeature",
+        "feature": "luadebug",
+        "enabled": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "weapon-tech",
+   "name": "Weapon Tech",
+   "summary": "",
+   "provides": [
+    "runtime.weapon-tech@1",
+    "apex.ext.weapon-tech@1"
+   ],
+   "register": true,
+   "files": [
+    {
+     "path": "bin/weapon-tech/weapon_tech.dll"
+    }
+   ],
+   "runtime": {
+    "api": 1,
+    "scope": "both",
+    "exes": [
+     "enhanced",
+     "retail"
+    ],
+    "dll": {
+     "source": "bin/weapon-tech/weapon_tech.dll",
+     "deployName": "weapon_tech.dll"
+    },
+    "loader": {
+     "mode": "standard",
+     "rawfile": "ui/t7/utility/weapon_tech_loader.lua",
+     "export": "init",
+     "args": [
+      true
+     ],
+     "expectReturn": "truthy",
+     "phase": "normal",
+     "order": 200
+    }
+   },
+   "contributes": {
+    "blackbird": {
+     "api": 1,
+     "projectKey": "weapontech",
+     "settings": [
+      {
+       "id": "enabled",
+       "type": "boolean",
+       "scope": "project",
+       "default": false,
+       "label": "Weapon Tech",
+       "preset": false
+      }
+     ],
+     "build": [
+      {
+       "stage": "link",
+       "when": {
+        "setting": "enabled",
+        "equals": true
+       },
+       "effect": {
+        "type": "runtimeModule",
+        "module": "weapon-tech"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "engine-fixes",
+   "name": "Engine Fixes",
+   "summary": "",
+   "provides": [
+    "runtime.engine-fixes@1"
+   ],
+   "register": true,
+   "files": [
+    {
+     "path": "bin/engine-fixes/engine_fixes.dll"
+    }
+   ],
+   "runtime": {
+    "api": 1,
+    "scope": "both",
+    "exes": [
+     "enhanced",
+     "retail"
+    ],
+    "dll": {
+     "source": "bin/engine-fixes/engine_fixes.dll",
+     "deployName": "engine_fixes.dll"
+    },
+    "loader": {
+     "mode": "standard",
+     "rawfile": "ui/t7/utility/engine_fixes_loader.lua",
+     "export": "init",
+     "args": [],
+     "phase": "early",
+     "order": 10
+    }
+   },
+   "contributes": {
+    "blackbird": {
+     "api": 1,
+     "projectKey": "engine-fixes",
+     "settings": [
+      {
+       "id": "enabled",
+       "type": "boolean",
+       "scope": "project",
+       "default": false,
+       "label": "Engine Fixes",
+       "preset": false
+      }
+     ],
+     "build": [
+      {
+       "stage": "link",
+       "when": {
+        "setting": "enabled",
+        "equals": true
+       },
+       "effect": {
+        "type": "runtimeModule",
+        "module": "engine-fixes"
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

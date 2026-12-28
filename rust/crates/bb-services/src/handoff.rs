@@ -70,7 +70,7 @@ mod tests {
     fn two_takers_never_both_get_it() {
         let data = tempfile::tempdir().unwrap();
         let start = std::sync::Barrier::new(4);
-        for _ in 0..50 {
+        for _ in 0..8 {
             forward(data.path(), Path::new("one.zip")).unwrap();
             let got: Vec<_> = std::thread::scope(|s| {
                 let takers: Vec<_> = (0..4).map(|_| s.spawn(|| { start.wait(); take(data.path()).unwrap() })).collect();

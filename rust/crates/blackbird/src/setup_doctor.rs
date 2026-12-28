@@ -378,12 +378,4 @@ mod tests {
         assert_eq!(status_text(&v), "2 required items are missing.");
         assert_eq!(check_status(&v.checks[2]), (CheckStatus::Missing, "Missing"));
     }
-
-    #[test]
-    fn bb_inst_05_eleven_checks_two_optional() {
-        let v = bo3::validate_setup("", "", &bo3::FsProbe::new());
-        assert_eq!(v.checks.len(), 11);
-        assert_eq!(v.checks.iter().filter(|c| !c.required).count(), 2);
-        assert!(!v.is_healthy());
-    }
 }

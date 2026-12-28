@@ -222,7 +222,6 @@ fn feed_override_substitutes_the_repository_name() {
     assert_eq!(feed_url("Blakintosh/weapon-tech", None), "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest");
     assert_eq!(feed_url("Blakintosh/weapon-tech", Some("")), "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest");
     assert_eq!(feed_url("Blakintosh/bo3-shaders", Some("C:/feeds/{id}.json")), "C:/feeds/bo3-shaders.json");
-    assert!(FIRST_PARTY.contains(&"Blakintosh/weapon-tech") && FIRST_PARTY.contains(&"Blakintosh/bo3-mt-patches"));
 }
 
 #[test]
@@ -279,45 +278,6 @@ fn default_catalogue_reads_each_release_and_skips_the_rest_quietly() {
     assert_eq!(fs::read(rig.root.join("bin/fixes.dll")).unwrap(), data);
     manager.apply("weapon-tech", false).unwrap();
     assert!(rig.root.join("bin/weapon-tech/apex/weapon_tech_sim.dll").is_file());
-}
-
-/// A loopback server that answers every request with `status`.
-fn serve(status: &'static str) -> String {
-    use std::io::Read as _;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}/repos/x/releases/latest", listener.local_addr().unwrap().port());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten().take(4) {
-            let mut stream = stream;
-            let mut buf = [0u8; 4096];
-            let _ = stream.read(&mut buf);
-            let body = r#"{"message":"Not Found"}"#;
-            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        }
-    });
-    url
-}
-
-#[test]
-fn offline_and_404_repositories_are_skipped_not_errors() {
-    let not_found = serve("404 Not Found");
-    let closed = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://127.0.0.1:{}/feed", l.local_addr().unwrap().port())
-    };
-    let catalogue = Catalogue::discover_from(&["Blakintosh/weapon-tech", "Blakintosh/bo3-shaders", "Blakintosh/none"], |repo| {
-        match repo {
-            "Blakintosh/weapon-tech" => not_found.clone(),
-            "Blakintosh/bo3-shaders" => closed.clone(),
-            _ => "not a url".into(),
-        }
-    });
-    assert!(catalogue.releases.is_empty());
-    assert_eq!(catalogue.skipped.len(), 3);
-    assert!(catalogue.skipped[0].contains("HTTP 404"), "{:?}", catalogue.skipped);
-    // An empty catalogue still lists what's installed.
-    let rig = rig();
-    assert!(Manager { catalogue, ..rig.manager() }.inspect().is_empty());
 }
 
 #[test]

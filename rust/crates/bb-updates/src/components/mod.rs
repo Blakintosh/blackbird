@@ -20,23 +20,3 @@ pub use contract::{CheckInfo, parse_check};
 pub use io::{BusyProbe, ChannelWait, ComponentIo, InUseProbe, ProcessInUse, Wait};
 pub use spec::{ComponentFile, ComponentSpec, specs};
 pub use watch::{ComponentEffect, ComponentEvent, ComponentPhase, ComponentUpdates, ItemState, PollIntervals, ProbePurpose, UpdateItem};
-
-/// The ecosystem rule for who updates what: a host that manages updates sets this in the environment of every
-/// process it starts (builds, links, gdtdb), and products with an updater of their own defer
-/// to it (BB-COMP-15).
-pub const UPDATES_MANAGED_BY: &str = "BO3MT_UPDATES_MANAGED_BY";
-/// The value Blackbird sets.
-pub const UPDATES_HOST: &str = "blackbird";
-
-/// The `(name, value)` pair to add to every build, link, gdtdb and convert process.
-pub fn managed_updates_env() -> (String, String) {
-    (UPDATES_MANAGED_BY.to_string(), UPDATES_HOST.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn bb_comp_15_managed_by_blackbird() {
-        assert_eq!(super::managed_updates_env(), ("BO3MT_UPDATES_MANAGED_BY".to_string(), "blackbird".to_string()));
-    }
-}

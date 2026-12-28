@@ -130,11 +130,6 @@ pub fn exists(game_path: &str, map: &str, files: &dyn MapFiles) -> bool {
     is_built_in(map) || files.is_dir(&join(&[game_path, "usermaps", map])) || files.is_file(&join(&[game_path, "zone", &format!("{map}.ff")]))
 }
 
-/// After renaming map `old` to `new`, a mod's saved run map that named `old` (ignoring case) names `new`.
-pub fn renamed_reference(stored: &str, old: &str, new: &str) -> Option<String> {
-    eq_ignore_case(stored, old).then(|| new.to_string())
-}
-
 /// A mod's run map (`ProjectSettings.QuickLaunchMap`; "" is the main menu; a map's is always "") and whether it
 /// was there when last checked: on switching to the mod, on picking a map, and on each rescan.
 #[derive(Clone, Debug, PartialEq, Eq)]

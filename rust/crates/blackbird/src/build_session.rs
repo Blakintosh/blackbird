@@ -286,7 +286,7 @@ impl BuildSession {
                 flag.add_to(&mut spec.args, listener.target());
                 Some(listener)
             });
-            let (tx, rx) = smol::channel::unbounded::<Output>();
+            let (tx, rx) = smol::channel::bounded::<Output>(256);
             let process = Arc::new(process::spawn(&spec, tx)?);
             Ok::<_, String>((process, listener, rx, progress_rx))
         });

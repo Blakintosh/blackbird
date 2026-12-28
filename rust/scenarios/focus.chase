@@ -37,8 +37,11 @@ expect role:checkbox "Link" | focused
 # Space ticks the focused checkbox; with a step chosen, Build is enabled and joins the order.
 key space
 expect role:checkbox "Link" | checked
+expect role:button "Run" | not disabled
 key tab
 expect role:button "Linker: Dragon" | focused
+key tab
+expect #modules | focused
 key tab
 expect role:checkbox "Run after build" | focused
 key tab

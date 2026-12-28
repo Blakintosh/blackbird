@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
 use winx::jobs::{JobObject, OnClose};
@@ -21,6 +21,13 @@ use winx::jobs::{JobObject, OnClose};
 pub const BATCH_WINDOW: Duration = Duration::from_millis(16);
 /// How long pipes may keep draining after the process exits.
 pub const DRAIN: Duration = Duration::from_millis(1500);
+
+/// How often a running process is asked whether it has exited.
+const EXIT_LOOK: Duration = Duration::from_millis(100);
+/// A batch this big doesn't wait for its window.
+const BATCH_BYTES: usize = 256 * 1024;
+/// Reads waiting to be batched. Past this the tool waits for Blackbird instead of filling its memory.
+const READS_AHEAD: usize = 64;
 
 /// What to run.
 #[derive(Clone, Debug, Default)]
@@ -92,7 +99,7 @@ pub fn spawn(spec: &Spec, sink: impl OutputSink) -> Result<Running, String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut child = job.spawn(&mut command, CREATE_NO_WINDOW).map_err(|e| format!("couldn't start {}: {e}", spec.program.display()))?;
     let pid = child.id();
-    let (raw_tx, raw_rx) = mpsc::channel::<Option<String>>();
+    let (raw_tx, raw_rx) = mpsc::sync_channel::<Option<String>>(READS_AHEAD);
     let mut readers = 0;
     if let Some(out) = child.stdout.take() {
         readers += 1;
@@ -198,7 +205,7 @@ pub fn launch_detached(launch: &Launch) -> Result<u32, LaunchError> {
     command.spawn().map(|child| child.id()).map_err(|e| LaunchError::Failed(e.to_string()))
 }
 
-fn spawn_reader(mut pipe: impl Read + Send + 'static, tx: Sender<Option<String>>) {
+fn spawn_reader(mut pipe: impl Read + Send + 'static, tx: SyncSender<Option<String>>) {
     std::thread::Builder::new()
         .name("process-reader".into())
         .spawn(move || {
@@ -246,7 +253,8 @@ fn decode(bytes: &[u8]) -> String {
 }
 
 /// Coalesces reader output into batches until every reader has closed, or until the process has exited and the
-/// drain window has passed. Returns the exit code if it was seen while draining.
+/// drain window has passed. Returns the exit code if it was seen while draining. A tool that never stops talking
+/// still gets its batches out on time and its exit noticed.
 fn batch_until_closed(
     raw: Receiver<Option<String>>,
     mut open_readers: usize,
@@ -254,34 +262,28 @@ fn batch_until_closed(
     mut exited: impl FnMut() -> Option<Option<i32>>,
 ) -> Option<Option<i32>> {
     let mut pending = String::new();
+    let mut delivered = Instant::now().checked_sub(BATCH_WINDOW);
     let mut exit_seen: Option<(Instant, Option<i32>)> = None;
+    let mut next_look = Instant::now() + EXIT_LOOK;
     while open_readers > 0 {
-        let timeout = if pending.is_empty() { Duration::from_millis(100) } else { BATCH_WINDOW };
-        match raw.recv_timeout(timeout) {
-            Ok(Some(text)) => {
-                let first = pending.is_empty();
-                pending.push_str(&text);
-                if first && pending.len() < 256 {
-                    // Low latency for the first chunk after a quiet spell.
-                    sink.deliver(Output::Text(std::mem::take(&mut pending)));
-                }
+        let now = Instant::now();
+        let due = delivered.is_none_or(|at| now.duration_since(at) >= BATCH_WINDOW);
+        if !pending.is_empty() && (due || pending.len() >= BATCH_BYTES) {
+            sink.deliver(Output::Text(std::mem::take(&mut pending)));
+            delivered = Some(now);
+        }
+        if now >= next_look {
+            next_look = now + EXIT_LOOK;
+            match exit_seen {
+                Some((at, _)) if at.elapsed() > DRAIN => break,
+                Some(_) => {}
+                None => exit_seen = exited().map(|code| (now, code)),
             }
+        }
+        match raw.recv_timeout(if pending.is_empty() { EXIT_LOOK } else { BATCH_WINDOW }) {
+            Ok(Some(text)) => pending.push_str(&text),
             Ok(None) => open_readers -= 1,
-            Err(RecvTimeoutError::Timeout) => {
-                if !pending.is_empty() {
-                    sink.deliver(Output::Text(std::mem::take(&mut pending)));
-                }
-                if exit_seen.is_none()
-                    && let Some(code) = exited()
-                {
-                    exit_seen = Some((Instant::now(), code));
-                }
-                if let Some((at, _)) = exit_seen
-                    && at.elapsed() > DRAIN
-                {
-                    break;
-                }
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
@@ -322,15 +324,13 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let spec = Spec { program: "cmd".into(), args: vec!["/c".into(), "ping -n 30 127.0.0.1".into()], ..Spec::default() };
         let run = spawn(&spec, tx).unwrap();
-        std::thread::Builder::new().spawn(move || {
-            // allow: test-only pause before cancelling, via a channel timeout rather than sleep.
-            let (_t, r) = mpsc::channel::<()>();
-            r.recv_timeout(Duration::from_millis(500)).ok();
-            run.kill();
-        }).unwrap();
+        // cmd's child is running once ping speaks.
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(20)), Ok(Output::Text(_))));
+        run.kill();
         let started = Instant::now();
-        let (_text, _code) = collect(rx);
-        assert!(started.elapsed() < Duration::from_secs(10), "killing the job should end the run quickly");
+        let (_text, code) = collect(rx);
+        assert!(started.elapsed() < Duration::from_secs(10), "ping outlived the job");
+        assert_ne!(code, Some(0));
     }
 
     #[test]
@@ -347,6 +347,20 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hello there");
         assert_eq!(launch_detached(&Launch::in_own_folder(dir.path().join("missing.exe"), "")), Err(LaunchError::Missing));
+    }
+
+    #[test]
+    fn a_tool_that_never_goes_quiet_is_batched_and_its_exit_noticed() {
+        let (raw_tx, raw_rx) = mpsc::sync_channel(1);
+        // A child that kept the pipe goes on talking after the process has exited.
+        let talker = std::thread::spawn(move || while raw_tx.send(Some("line\n".to_string())).is_ok() {});
+        let (tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        assert_eq!(batch_until_closed(raw_rx, 1, &tx, || Some(Some(7))), Some(Some(7)));
+        assert!(started.elapsed() < DRAIN * 5);
+        talker.join().unwrap();
+        let updates = rx.try_iter().count() as u128;
+        assert!((2..=started.elapsed().as_millis() / BATCH_WINDOW.as_millis() + 2).contains(&updates), "{updates} updates");
     }
 
     #[test]

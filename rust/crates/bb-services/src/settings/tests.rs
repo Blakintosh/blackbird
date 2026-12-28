@@ -110,20 +110,27 @@ fn bb_set_05_locked_file_blocks_writes_for_the_session() {
 }
 
 #[test]
-fn bb_set_04_debounce_coalesces_many_updates_into_one_write() {
+fn bb_set_04_many_updates_become_one_write() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let (events, heard) = mpsc::channel();
-    let writer = SettingsWriter::spawn(path.clone(), None, DEBOUNCE, Some(events)).unwrap();
-
-    let mut last = 0;
+    let spawn = |debounce| {
+        let (events, heard) = mpsc::channel();
+        (SettingsWriter::spawn(path.clone(), None, debounce, Some(Box::new(move |event| drop(events.send(event))))).unwrap(), heard)
+    };
+    let (writer, heard) = spawn(Duration::from_secs(3600));
     for change in 0..50 {
-        last = writer.submit(Arc::new(with_game_path(&format!("change {change}"))));
+        writer.submit(Arc::new(with_game_path(&format!("change {change}"))));
     }
-    assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(WriteEvent::Written { seq: last }));
-    assert!(heard.recv_timeout(DEBOUNCE * 2).is_err(), "one write for fifty changes");
+    writer.flush().unwrap();
+    assert_eq!(heard.try_iter().collect::<Vec<_>>(), [WriteEvent::Written { seq: 50 }]);
     assert_eq!(read_settings(&path).game_path, "change 49");
-    assert!(!dir.path().join("settings.json.bak").exists());
+    drop(writer);
+
+    // Left alone, the write comes by itself.
+    let (writer, heard) = spawn(Duration::from_millis(1));
+    writer.submit(Arc::new(with_game_path("quiet")));
+    assert_eq!(heard.recv_timeout(Duration::from_secs(20)), Ok(WriteEvent::Written { seq: 1 }));
+    assert_eq!(read_settings(&path).game_path, "quiet");
 }
 
 #[test]
@@ -131,7 +138,7 @@ fn bb_set_04_writes_happen_in_sequence_order() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     let (events, heard) = mpsc::channel();
-    let writer = Arc::new(SettingsWriter::spawn(path.clone(), None, Duration::ZERO, Some(events)).unwrap());
+    let writer = Arc::new(SettingsWriter::spawn(path.clone(), None, Duration::ZERO, Some(Box::new(move |event| drop(events.send(event))))).unwrap());
 
     #[allow(clippy::needless_collect, reason = "every thread starts before any is joined")]
     let submitters: Vec<_> = (0..4)
@@ -189,7 +196,7 @@ fn bb_set_03_failed_write_is_reported_and_retried_by_the_next_flush() {
     fs::create_dir(&path).unwrap();
     fs::write(path.join("inside"), b"x").unwrap();
     let (events, heard) = mpsc::channel();
-    let writer = SettingsWriter::spawn(path.clone(), None, Duration::from_secs(3600), Some(events)).unwrap();
+    let writer = SettingsWriter::spawn(path.clone(), None, Duration::from_secs(3600), Some(Box::new(move |event| drop(events.send(event))))).unwrap();
 
     let seq = writer.submit(Arc::new(with_game_path("pending")));
     assert!(matches!(writer.flush(), Err(SaveError::Io(_))));
@@ -238,11 +245,11 @@ fn bb_boot_05_typhoon_data_moves_without_overwriting() {
     assert!(blackbird.join("icons").is_dir());
     assert_eq!(files_in(&typhoon), ["settings.json"], "emptied folders are removed");
 
-    // With nothing left in the way, the next start finishes the move and removes the folder.
+    // It moves once: clearing Blackbird's settings later doesn't bring Typhoon's back.
     fs::remove_file(blackbird.join("settings.json")).unwrap();
     data.migrate_legacy().unwrap();
-    assert!(!typhoon.exists());
-    assert_eq!(fs::read(blackbird.join("settings.json")).unwrap(), b"typhoon's");
+    assert!(!blackbird.join("settings.json").exists());
+    assert!(typhoon.join("settings.json").exists());
 }
 
 #[test]

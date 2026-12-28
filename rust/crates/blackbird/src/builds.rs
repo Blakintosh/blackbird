@@ -23,6 +23,9 @@ use crate::commands::Command as UserCommand;
 use crate::projects::InstallState;
 use crate::workbench::Workbench;
 
+/// What the launch environment was read for: the install, and each mod with the map it runs in.
+pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
+
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
 const PLANNING: &str = "Getting the build ready…";
@@ -69,9 +72,15 @@ impl Workbench {
         }
     }
 
-    /// Re-reads what launching depends on, off the UI thread: after the install, the selection or settings change.
-    pub(crate) fn refresh_launch_env(&mut self, cx: &mut Context<Self>) {
-        let Some(install) = self.install(cx) else { return };
+    /// Re-reads what launching depends on when the projects or settings it's for changed. Most edits change neither.
+    pub(crate) fn follow_launch_env(&mut self, cx: &mut Context<Self>) {
+        if self.launch_env_inputs(cx) != self.env_inputs {
+            self.refresh_launch_env(cx);
+        }
+    }
+
+    fn launch_env_inputs(&self, cx: &App) -> Option<LaunchEnvInputs> {
+        let install = self.install(cx)?;
         let settings = self.settings.read(cx).snapshot.clone();
         let mods: Vec<(String, String)> = self
             .projects
@@ -85,6 +94,13 @@ impl Workbench {
                 (key, map)
             })
             .collect();
+        Some((install, mods))
+    }
+
+    /// Re-reads what launching depends on, off the UI thread.
+    pub(crate) fn refresh_launch_env(&mut self, cx: &mut Context<Self>) {
+        self.env_inputs = self.launch_env_inputs(cx);
+        let Some((install, mods)) = self.env_inputs.clone() else { return };
         let probe = cx.guarded_spawn(async move { LaunchEnv::probe(&install, &mods) });
         self.env_task = Some(cx.spawn(async move |this, cx| {
             let env = probe.await;

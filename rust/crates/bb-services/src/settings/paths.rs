@@ -15,6 +15,9 @@ pub struct DataDir {
     legacy: Option<PathBuf>,
 }
 
+/// In the data folder once Typhoon's files have moved.
+const LEGACY_MOVED: &str = "typhoon.moved";
+
 impl DataDir {
     /// Reads `BLACKBIRD_DATA_DIR` and `APPDATA`. The only place this module reads the environment. `None` when
     /// neither is set.
@@ -94,17 +97,19 @@ impl DataDir {
 
     /// `AppPaths.MigrateLegacyData`: moves each file in `%APPDATA%\Typhoon` that Blackbird doesn't already have,
     /// folder by folder, and removes each legacy folder once it's empty. Nothing is overwritten; a file that can't move
-    /// stays put and is retried on the next start. Does nothing for an overridden data folder or when there's no
+    /// stays put and is retried on the next start. Once everything has had its turn, a marker keeps what was left behind
+    /// from coming back after a reset. Does nothing for an overridden data folder or when there's no
     /// legacy folder. The error names the first file that couldn't move; the rest were still tried.
     pub fn migrate_legacy(&self) -> io::Result<()> {
         let Some(legacy) = &self.legacy else { return Ok(()) };
-        if !legacy.is_dir() {
+        let done = self.root.join(LEGACY_MOVED);
+        if done.exists() || !legacy.is_dir() {
             return Ok(());
         }
         let mut first_failure = None;
         merge_folder(legacy, &self.root, &mut first_failure)?;
         match first_failure {
-            None => Ok(()),
+            None => fs::write(done, ""),
             Some(error) => Err(io::Error::new(
                 error.kind(),
                 format!("Some files in {} couldn't be moved: {error}", legacy.display()),

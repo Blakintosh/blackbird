@@ -55,6 +55,7 @@ pub struct Workbench {
     /// What launching depends on, read off the UI thread (see `builds::refresh_launch_env`).
     pub(crate) launch_env: Option<bb_services::build_inputs::LaunchEnv>,
     pub(crate) env_task: Option<Task<()>>,
+    pub(crate) env_inputs: Option<crate::builds::LaunchEnvInputs>,
     pub(crate) plan_task: Option<Task<()>>,
     /// Set to stop a Prepare for publish before it changes anything.
     pub(crate) plan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
@@ -76,6 +77,7 @@ pub struct Workbench {
     find_delay: Option<Task<()>>,
     /// Export log…'s picker and write (BB-LOG-07).
     pub(crate) log_task: Option<Task<()>>,
+    save_failures: Option<Task<()>>,
 }
 
 impl Workbench {
@@ -95,14 +97,18 @@ impl Workbench {
             cx.observe_in(&projects, window, |this, projects, window, cx| this.install_changed(&projects, window, cx)),
             cx.subscribe(&session, |this, _, event: &SessionEvent, cx| match event {
                 SessionEvent::Status(text) => this.set_status(text, cx),
-                SessionEvent::Persisted => cx.notify(),
+                // A build may have made the map a mod runs in.
+                SessionEvent::Persisted => {
+                    this.refresh_launch_env(cx);
+                    cx.notify();
+                }
                 SessionEvent::LinkRecorded { project, outcome } => {
                     let (project, outcome) = (project.clone(), *outcome);
                     this.updates.update(cx, |u, cx| u.record_link(project, outcome, cx));
                 }
             }),
             cx.observe(&session, |this, _, cx| this.session_changed(cx)),
-            cx.observe(&settings, |this, _, cx| this.refresh_launch_env(cx)),
+            cx.observe(&settings, |this, _, cx| this.follow_launch_env(cx)),
             cx.subscribe_in(&ops, window, |this, _, event: &OpsEvent, window, cx| match event {
                 OpsEvent::Status(text) => {
                     this.status = Some(text.clone());
@@ -140,6 +146,7 @@ impl Workbench {
             run_target: None,
             launch_env: None,
             env_task: None,
+            env_inputs: None,
             plan_task: None,
             plan_cancel: None,
             build_lease: None,
@@ -154,6 +161,7 @@ impl Workbench {
             filter_delay: None,
             find_delay: None,
             log_task: None,
+            save_failures: None,
         };
         this.sync_install(cx);
         // An action's background work that fails unexpectedly says so here (BB-BOOT-04).
@@ -178,8 +186,18 @@ impl Workbench {
         // A damaged or locked settings file says so once, over the window (BB-SET-05).
         if let Some(message) = this.settings.read(cx).load_message.clone() {
             window.defer(cx, move |window, cx| {
-                titanium::overlay::message(window, cx, "Settings couldn't be loaded", message)
+                titanium::overlay::message(window, cx, "Blackbird's settings", message)
             });
+        }
+        if let Some(failures) = this.settings.update(cx, |s, _| s.failures.take()) {
+            this.save_failures = Some(cx.spawn(async move |this, cx| {
+                while let Ok(error) = failures.recv().await {
+                    let said = this.update(cx, |b, cx| b.set_status(&format!("Couldn't save your settings: {error}. The next change tries again."), cx));
+                    if said.is_err() {
+                        break;
+                    }
+                }
+            }));
         }
         this
     }

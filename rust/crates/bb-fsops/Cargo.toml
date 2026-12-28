@@ -9,7 +9,6 @@ license.workspace = true
 bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 winx.workspace = true
-anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid = { version = "1", features = ["v4"] }

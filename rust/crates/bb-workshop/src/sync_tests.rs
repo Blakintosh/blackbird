@@ -167,11 +167,3 @@ fn bb_ws_04_image_extension_and_safe_names() {
     assert_eq!(resolve_image_extension("not a url.png", "", None), ".jpg");
     assert_eq!(make_safe_file_name("a:b*c?.png"), "a_b_c_.png");
 }
-
-#[test]
-fn bb_ws_04_pull_confirmation_text() {
-    assert_eq!(
-        pull_confirm_message("Stable"),
-        "The title, description, tags, visibility, thumbnail, and gallery of \u{201C}Stable\u{201D} are replaced with what's on Steam now. The changelog stays, and image files already on disk aren't touched."
-    );
-}

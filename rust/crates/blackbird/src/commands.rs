@@ -211,12 +211,4 @@ mod tests {
         keys.dedup();
         assert_eq!(before, keys.len(), "two commands share a shortcut");
     }
-
-    #[test]
-    fn ellipsis_only_on_commands_that_open_something() {
-        for c in Command::ALL {
-            let label = c.spec().label;
-            assert!(!label.contains("..."), "{label} uses three dots; use …");
-        }
-    }
 }

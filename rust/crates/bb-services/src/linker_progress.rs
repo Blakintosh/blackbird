@@ -113,11 +113,10 @@ mod tests {
         let target = listener.target().to_string();
         drop(listener);
         // The name is free again once the reader's handle closes.
-        let mut tries = 0;
-        while InboundPipe::create(&target).is_err() && tries < 1000 {
-            std::thread::yield_now();
-            tries += 1;
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while InboundPipe::create(&target).is_err() {
+            assert!(std::time::Instant::now() < deadline, "the reader still holds the pipe");
+            std::thread::park_timeout(Duration::from_millis(1));
         }
-        assert!(tries < 1000);
     }
 }

@@ -1,7 +1,7 @@
 //! Settings files as C# wrote them, read and written back.
 
 use bb_settings::{
-    BuildMode, BuildStatus, CompileMode, LaunchConfig, LightQuality, ParseError, ProjectType, ProjectTypeTag, Settings,
+    BuildMode, BuildStatus, CompileMode, LaunchConfig, LightQuality, ProjectType, ProjectTypeTag, Settings,
     Theme, migrate_name_only_keys, parse, to_json,
 };
 use serde_json::Value;
@@ -98,11 +98,6 @@ fn bb_set_02_real_project_settings_read_as_enums() {
     let mod_project = settings.project("mod:zm_worldatwar").unwrap();
     assert_eq!(mod_project.checked_zones.as_deref(), Some(&["core_mod".to_owned(), "zm_mod".to_owned()][..]));
     assert_eq!(settings.cached_projects[0].project_type, ProjectTypeTag::Map);
-}
-
-#[test]
-fn bb_set_05_empty_file_is_damaged() {
-    assert_eq!(parse(include_str!("fixtures/settings.empty.json")), Err(ParseError::Empty));
 }
 
 #[test]

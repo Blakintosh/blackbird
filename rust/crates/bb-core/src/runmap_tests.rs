@@ -131,10 +131,3 @@ fn bb_runmap_01_06_run_map_state() {
     assert_eq!(user_map_fastfile("C:\\BO3", "zm_x"), "C:\\BO3\\usermaps\\zm_x\\zone\\zm_x.ff");
 }
 
-#[test]
-fn bb_runmap_05_rename_rewrites_references() {
-    assert_eq!(renamed_reference("ZM_Old", "zm_old", "zm_new").as_deref(), Some("zm_new"));
-    assert_eq!(renamed_reference("zm_other", "zm_old", "zm_new"), None);
-    assert_eq!(renamed_reference("", "zm_old", "zm_new"), None);
-}
-

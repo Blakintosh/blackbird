@@ -25,6 +25,9 @@ pub enum WriteEvent {
     Failed { seq: u64, error: String },
 }
 
+/// Hears about each write, on the writer's thread.
+pub type Listener = Box<dyn Fn(WriteEvent) + Send>;
+
 /// Why a flush didn't leave the latest settings on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveError {
@@ -68,7 +71,7 @@ impl SettingsWriter {
         path: PathBuf,
         blocked: Option<WritesBlocked>,
         debounce: Duration,
-        events: Option<Sender<WriteEvent>>,
+        events: Option<Listener>,
     ) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel();
         let actor = Actor { path, blocked: blocked.clone(), debounce, events, pending: None, written: 0 };
@@ -121,7 +124,7 @@ struct Actor {
     path: PathBuf,
     blocked: Option<WritesBlocked>,
     debounce: Duration,
-    events: Option<Sender<WriteEvent>>,
+    events: Option<Listener>,
     /// The newest snapshot not yet on disk.
     pending: Option<(u64, Arc<Settings>)>,
     /// The newest sequence number on disk.
@@ -190,7 +193,7 @@ impl Actor {
 
     fn emit(&self, event: WriteEvent) {
         if let Some(events) = &self.events {
-            let _ = events.send(event);
+            events(event);
         }
     }
 }

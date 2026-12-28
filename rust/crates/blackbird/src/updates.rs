@@ -59,6 +59,8 @@ pub struct Updates {
     /// Tools > Components… is reading the install; its dialog shows a loader until `components_report` lands.
     pub(crate) components_scan: Option<Task<()>>,
     pub(crate) components_report: Option<std::rc::Rc<bb_updates::components::scan::ComponentsReport>>,
+    /// A component check asked for before the install was known.
+    check_when_ready: bool,
 }
 
 impl Updates {
@@ -89,6 +91,7 @@ impl Updates {
             registry: None,
             components_scan: None,
             components_report: None,
+            check_when_ready: false,
         }
     }
 
@@ -97,6 +100,11 @@ impl Updates {
         if self.install.as_ref() == Some(&(game.clone(), tools.clone())) {
             return;
         }
+        // What was found or waited for belongs to the other install. A download that's already running finishes by
+        // itself and is heard by no one.
+        let check = self.check_when_ready || self.comps.phase() != ComponentPhase::Idle;
+        (self.comp_task, self.comp_watch, self.components_scan, self.components_report) = (None, None, None, None);
+        self.comps = ComponentUpdates::new(PollIntervals::default());
         self.comp_io = Some(Arc::new(ComponentIo {
             game_path: game.clone(),
             tools_path: tools.clone(),
@@ -113,6 +121,9 @@ impl Updates {
         }));
         self.install = Some((game, tools));
         self.write_registry(cx);
+        if std::mem::take(&mut self.check_when_ready) || check {
+            self.comp_event(ComponentEvent::Check { user_asked: false, enabled: true }, cx);
+        }
     }
 
     pub fn component_io(&self) -> Option<Arc<ComponentIo>> {
@@ -260,6 +271,11 @@ impl Updates {
     // ── Components ──────────────────────────────────────────────────────────
 
     pub fn comp_event(&mut self, event: ComponentEvent, cx: &mut Context<Self>) {
+        // There's nothing to check until the install is known.
+        if self.comp_io.is_none() {
+            self.check_when_ready |= matches!(event, ComponentEvent::Check { .. });
+            return;
+        }
         // An automatic check honours Help > Updates' setting; one the user asked for always runs.
         let event = match event {
             ComponentEvent::Check { user_asked: false, .. } => {

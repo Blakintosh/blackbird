@@ -1,20 +1,17 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
-fn real() -> ContributionCatalogue {
+/// Three modules as their repositories declare them: one for development only, one for Dev and Ship, one off.
+fn three_modules() -> ContributionCatalogue {
     let mut cat = ContributionCatalogue::default();
-    for repo in ["bo3-devruntime", "weapon-tech", "bo3-engine-fixes", "bo3-render-improvements"] {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..").join(repo).join("components.json");
-        let m = parse(&fs::read(file).unwrap()).unwrap();
-        assert_eq!(m.schema, SCHEMA);
-        for c in m.components {
-            assert!(cat.insert(c))
-        }
+    for c in parse(include_bytes!("fixtures/modules.json")).unwrap().components {
+        assert!(cat.insert(c));
     }
     cat
 }
+
 #[test]
 fn livewire_controls() {
-    let mut cat = real();
+    let mut cat = three_modules();
     let settings = ModuleSettings::new();
     for kind in [ProjectKind::Map, ProjectKind::Mod] {
         let ctx = Context { kind, ship: false, settings: &settings };
@@ -34,7 +31,7 @@ fn livewire_controls() {
 }
 #[test]
 fn a_projects_modules_become_dragons_request() {
-    let cat = real();
+    let cat = three_modules();
     let settings: ModuleSettings = serde_json::from_value(json!({
         "livewire": {"hotReload":true,"gscDebug":true,"luaRepl":true},
         "weapon-tech": {"enabled":true},
@@ -66,7 +63,7 @@ fn a_projects_modules_become_dragons_request() {
 
 #[test]
 fn a_module_that_is_on_and_cant_link_says_why() {
-    let mut cat = real();
+    let mut cat = three_modules();
     let settings: ModuleSettings =
         serde_json::from_value(json!({"weapon-tech": {"enabled":true}, "livewire": {"hotReload":true}})).unwrap();
     let ctx = Context { kind: ProjectKind::Map, ship: false, settings: &settings };
@@ -87,7 +84,7 @@ fn a_module_that_is_on_and_cant_link_says_why() {
 fn registry_and_receipts_are_scoped_and_validated() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("tools");
-    let cat = real();
+    let cat = three_modules();
     let c = &cat.installed["livewire"];
     let path = gsi_engine::record_path(temp.path(), &root, "livewire");
     fs::create_dir_all(path.parent().unwrap()).unwrap();

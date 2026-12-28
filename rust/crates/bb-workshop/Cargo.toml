@@ -11,7 +11,6 @@ bo3 = { path = "../bo3" }
 bb-core = { path = "../bb-core" }
 bb-fsops = { path = "../bb-fsops" }
 winx.workspace = true
-anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"

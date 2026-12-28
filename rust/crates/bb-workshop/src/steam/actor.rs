@@ -209,7 +209,8 @@ impl<B: SteamBackend> Worker<B> {
     }
 
     fn busy(&self) -> bool {
-        !self.creates.is_empty() || !self.updates.is_empty() || !self.queries.is_empty()
+        // A create that finished after everyone gave up only waits for its retry.
+        self.creates.values().any(|c| c.result.is_none()) || !self.updates.is_empty() || !self.queries.is_empty()
     }
 
     fn run(mut self, commands: &mpsc::Receiver<Command>) {
