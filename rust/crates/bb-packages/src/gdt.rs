@@ -1,5 +1,5 @@
 //! Merging GDTs from several packages, so each asset is in one file only. A derived asset needs its parent earlier in
-//! the same file, so an asset and everything derived from it stay together.
+//! the same file (gdtdb refuses the GDT otherwise), so an asset and everything derived from it stay together.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
@@ -21,8 +21,6 @@ pub(crate) struct Block {
     pub kind: String,
     pub name: String,
     parent: Option<Key>,
-    /// The asset it derives from in the end, or itself.
-    pub root: Key,
     lines: Range<usize>,
     /// Its lines without indentation or endings, for telling copies apart.
     pub content: String,
@@ -98,7 +96,6 @@ impl Gdt {
                                 parent.map_or_else(|| other.trim_end_matches(".gdf").to_owned(), |p| p.kind.clone());
                             let key = (kind.to_lowercase(), name.to_lowercase());
                             let block = Block {
-                                root: parent.map_or_else(|| key.clone(), |p| p.root.clone()),
                                 parent: parent.map(|p| p.key.clone()),
                                 content: lines[start..=i].iter().map(|l| l.trim()).collect::<Vec<_>>().join("\n"),
                                 lines: start..i + 1,
@@ -205,13 +202,23 @@ impl<'a> Merge<'a> {
                 }
             }
         }
+        let mut merge = Self { sources, best, left_out: HashSet::new() };
         let mut families: HashMap<&Key, Vec<&Key>> = HashMap::new();
-        for (key, &(s, b)) in &best {
-            families.entry(&sources[s].gdt.blocks[b].root).or_default().push(key);
+        for key in merge.best.keys() {
+            families.entry(merge.root(key)).or_default().push(key);
         }
-        let is_there = |key: &Key| elsewhere.contains(key) && sources[best[key].0].layer.is_package();
-        let left_out = families.into_values().filter(|f| f.iter().all(|k| is_there(k))).flatten().cloned().collect();
-        Self { sources, best, left_out }
+        let is_there = |key: &Key| elsewhere.contains(key) && sources[merge.best[key].0].layer.is_package();
+        merge.left_out = families.into_values().filter(|f| f.iter().all(|k| is_there(k))).flatten().cloned().collect();
+        merge
+    }
+
+    /// The asset `key` derives from in the end, or itself, going by the versions that are used. This ends: a source
+    /// has the parents of its assets, earlier in its text, so each step stays in a source or goes to a later one.
+    fn root(&self, mut key: &'a Key) -> &'a Key {
+        while let Some(parent) = self.provider(key).and_then(|(_, block)| block.parent.as_ref()) {
+            key = parent;
+        }
+        key
     }
 
     /// The source and block an asset's text comes from.
@@ -225,9 +232,9 @@ impl<'a> Merge<'a> {
         self.provider(key).filter(|_| !self.left_out.contains(key))
     }
 
-    fn home(&self, key: &Key) -> Option<String> {
-        let (_, block) = self.used(key)?;
-        Some(self.provider(&block.root)?.0.layer.key())
+    fn home(&self, key: &'a Key) -> Option<String> {
+        self.used(key)?;
+        Some(self.provider(self.root(key))?.0.layer.key())
     }
 
     /// Every file's text, by lower-case path. A file nothing was moved in or out of keeps its exact text.

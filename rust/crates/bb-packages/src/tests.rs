@@ -183,7 +183,7 @@ fn inspecting_lists_assets_another_gdt_defines() {
         kind: "material".into(),
         name: "MTL_blood".into(),
         file: "source_data/mine.gdt".into(),
-        left_out: true,
+        left_out_for: Prefer::ALL.into(),
     };
     assert_eq!(found.duplicates, [expected]);
 }
@@ -684,6 +684,14 @@ fn derived_assets_follow_their_parent() {
     assert_eq!(f.get(B).unwrap(), b);
     f.remove(&pack);
     assert!(f.files().is_empty());
+
+    // Also when another package's version of one in the middle of the chain doesn't derive from anything.
+    let chain = gdt(&["base=1", "x<base=1", "y<x=1", "z<y=1"]);
+    f.install(&f.pack("A", OLD, &[(A, &chain)]));
+    let b = f.prefer(&f.pack("B", NEW, &[(B, &gdt(&["x=2"]))]), Prefer::Package);
+    assert_eq!((f.get(A).unwrap(), f.get(B).unwrap()), (gdt(&["base=1"]), gdt(&["x=2", "y<x=1", "z<y=1"])));
+    f.remove(&b);
+    assert_eq!(f.files(), [(A.to_string(), chain)]);
 }
 
 #[test]
@@ -699,7 +707,8 @@ fn assets_in_the_users_gdts_are_left_out_with_their_whole_family() {
     let f = Fixture::new();
     f.put("source_data/mine.gdt", &gdt(&["shared=mine", "base=1", "x<base=1"]));
     let pack = f.pack("A", NEW, &[(A, &gdt(&["shared=a", "base=1", "x<base=1", "y<base=1", "own=1"]))]);
-    let left_out: Vec<_> = f.inspect(&pack).duplicates.into_iter().map(|d| (d.name, d.left_out)).collect();
+    let left_out: Vec<_> =
+        f.inspect(&pack).duplicates.into_iter().map(|d| (d.name, !d.left_out_for.is_empty())).collect();
     assert_eq!(left_out, [("base".into(), false), ("shared".into(), true), ("x".into(), false)]);
     let reviewed = f.inspect(&pack);
     // One that can't be read stops both, rather than count as one without these assets.
@@ -716,6 +725,22 @@ fn assets_in_the_users_gdts_are_left_out_with_their_whole_family() {
     assert_eq!(f.get(A).unwrap(), gdt(&["base=1", "x<base=1", "y<base=1", "own=1"]));
     f.remove(&a);
     assert_eq!(f.get("source_data/mine.gdt").unwrap(), gdt(&["shared=mine", "base=1", "x<base=1"]));
+}
+
+#[test]
+fn the_review_says_which_choices_leave_an_asset_out() {
+    for prefer in Prefer::ALL {
+        let f = Fixture::new();
+        f.put("source_data/mine.gdt", &gdt(&["x=mine"]));
+        let chain = gdt(&["base=1", "x<base=1"]);
+        f.install(&f.pack("One", OLD, &[(A, &chain)]));
+        let reviewed = f.inspect(&f.pack("Two", NEW, &[(B, &gdt(&["x=2"]))]));
+        f.confirm(&reviewed, prefer);
+        let is_left_out = reviewed.duplicates[0].left_out_for.contains(&prefer);
+        assert_eq!(is_left_out, prefer != Prefer::Installed);
+        assert_eq!(f.get(A).unwrap(), if is_left_out { gdt(&["base=1"]) } else { chain });
+        assert_eq!(f.get(B).unwrap(), gdt(&[]));
+    }
 }
 
 #[test]

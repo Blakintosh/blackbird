@@ -112,7 +112,8 @@ pub(super) fn summary(ready: &Ready, state: &Packages, packages: &Entity<Package
     if !package.shared.is_empty() {
         body = body.child(shared(package, state, packages));
     }
-    let (left_out, duplicates): (Vec<_>, Vec<_>) = package.duplicates.iter().partition(|d| d.left_out);
+    let (left_out, duplicates): (Vec<_>, Vec<_>) =
+        package.duplicates.iter().partition(|d| d.left_out_for.contains(&state.prefer));
     if !left_out.is_empty() {
         let title = if left_out.len() == 1 {
             "Your GDTs have 1 of its assets".into()

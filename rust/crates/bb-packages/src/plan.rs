@@ -46,8 +46,9 @@ pub struct Duplicate {
     pub name: String,
     /// The GDT that has it, relative to the Mod Tools folder.
     pub file: String,
-    /// Whether the package's copy isn't installed. It has to be when assets derived from it are only in the package.
-    pub left_out: bool,
+    /// The choices that leave the package's copy out. It has to be installed when assets derived from it are only in
+    /// packages.
+    pub left_out_for: Vec<Prefer>,
 }
 
 /// What removing a package left behind.
@@ -340,14 +341,13 @@ impl<'a> Plan<'a> {
             .filter(|(key, _)| assets.contains_key(key))
             .collect();
         let is_edited: HashSet<Key> = edited.iter().map(|(key, _)| key.clone()).collect();
-        // With the default choice, which can only matter when the packages derive an asset differently.
-        let left_out = &merges[0].1.left_out;
         self.duplicates = found
             .into_iter()
             .chain(edited)
             .map(|(key, file)| {
-                let left_out = left_out.contains(&key) || is_edited.contains(&key);
-                Duplicate { kind: assets[&key].kind.clone(), name: assets[&key].name.clone(), file, left_out }
+                let is_out = |merge: &Merge| merge.left_out.contains(&key) || is_edited.contains(&key);
+                let left_out_for = merges.iter().filter(|(_, merge)| is_out(merge)).map(|(p, _)| *p).collect();
+                Duplicate { kind: assets[&key].kind.clone(), name: assets[&key].name.clone(), file, left_out_for }
             })
             .collect();
         self.sources = with(prefer);
