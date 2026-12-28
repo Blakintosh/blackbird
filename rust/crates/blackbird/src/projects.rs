@@ -650,6 +650,9 @@ fn last_build_cell(ps: Option<&bb_settings::ProjectSettings>) -> Cell {
         BuildStatus::Failed | BuildStatus::PublishPrepFailed => Cell::Status { text: "Failed".into(), intent: Some(Intent::Danger) },
         BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled => Cell::Status { text: "Cancelled".into(), intent: None },
         _ if errors > 0 => Cell::Status { text: plural(errors, "error").into(), intent: Some(Intent::Danger) },
+        BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors => {
+            Cell::Status { text: "With errors".into(), intent: Some(Intent::Danger) }
+        }
         _ if warnings > 0 => Cell::Status { text: plural(warnings, "warning").into(), intent: Some(Intent::Caution) },
         _ => Cell::Status { text: "Succeeded".into(), intent: Some(Intent::Positive) },
     }

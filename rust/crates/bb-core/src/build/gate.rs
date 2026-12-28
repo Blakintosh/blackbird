@@ -66,7 +66,7 @@ pub fn inputs_fingerprint(file_count: usize, sha256: &[u8]) -> String {
 /// empty log just by opening the database.
 pub fn database_fingerprint(db: Option<FileStamp>, wal: Option<FileStamp>) -> String {
     let Some(db) = db else {
-        return "-".to_string();
+        return NO_DATABASE.to_string();
     };
     let pending = match wal {
         Some(w) if w.length > 0 => format!("{}:{}", w.length, w.ticks),
@@ -98,11 +98,14 @@ impl GateState {
     }
 }
 
+/// The fingerprint of a database that isn't there.
+pub const NO_DATABASE: &str = "-";
+
 /// Whether gdtdb can be skipped: the last clean update saw exactly these inputs and this database. No
-/// fingerprint (no dir list) never skips.
+/// fingerprint (no dir list, a folder that couldn't be read) and no database never skip.
 pub fn is_up_to_date(saved: Option<&GateState>, inputs: Option<&str>, database: &str) -> bool {
     match (saved, inputs) {
-        (Some(saved), Some(inputs)) => saved.inputs == inputs && saved.database == database,
+        (Some(saved), Some(inputs)) => database != NO_DATABASE && saved.inputs == inputs && saved.database == database,
         _ => false,
     }
 }

@@ -159,6 +159,8 @@ string_enum! {
         Failed = "failed",
         Cancelled = "cancelled",
         PublishPrepSucceeded = "publish prep succeeded",
+        /// New in the Rust port; C# shows it as "Ready".
+        PublishPrepWithErrors = "publish prep completed with errors",
         PublishPrepFailed = "publish prep failed",
         PublishPrepCancelled = "publish prep cancelled",
     }

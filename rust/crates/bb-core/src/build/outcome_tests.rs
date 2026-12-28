@@ -21,11 +21,12 @@ fn bb_build_13_done_line_turns_a_nonzero_exit_into_errors() {
 
 #[test]
 fn bb_build_13_exit_zero_with_error_lines_completes_with_errors() {
-    assert_eq!(build_status(true, 0, false), (BuildStatus::Succeeded, "\nBuild completed successfully.\n"));
-    assert_eq!(build_status(true, 2, false), (BuildStatus::CompletedWithErrors, "\nBuild completed, but errors were reported in the log.\n"));
-    assert_eq!(build_status(false, 0, true), (BuildStatus::CompletedWithErrors, "\nBuild finished, but at least one step failed.\n"));
-    assert_eq!(build_status(false, 0, false), (BuildStatus::Failed, "\nBuild failed.\n"));
-    assert_eq!(publish_prep_status(true).log_line(), "\nPrepare for publish completed successfully.\n");
+    assert_eq!(build_status(true, false, false), (BuildStatus::Succeeded, "\nBuild completed successfully.\n"));
+    assert_eq!(build_status(true, true, false), (BuildStatus::CompletedWithErrors, "\nBuild completed, but errors were reported in the log.\n"));
+    assert_eq!(build_status(false, false, true), (BuildStatus::CompletedWithErrors, "\nBuild finished, but at least one step failed.\n"));
+    assert_eq!(build_status(false, false, false), (BuildStatus::Failed, "\nBuild failed.\n"));
+    assert_eq!(publish_prep_status(true, true), BuildStatus::PublishPrepWithErrors);
+    assert_eq!(publish_prep_status(false, false), BuildStatus::PublishPrepFailed);
     assert_eq!(failed_to_run_line(false, "Access is denied."), "\nBuild failed to run: Access is denied.\n");
     assert_eq!(failed_to_run_line(true, "x"), "\nPrepare for publish failed to run: x\n");
 }

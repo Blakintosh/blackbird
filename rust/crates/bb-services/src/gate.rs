@@ -51,7 +51,8 @@ impl Gate {
         if let Some(parent) = self.state_file.parent() {
             fs::create_dir_all(parent).ok();
         }
-        fs::write(&self.state_file, state.format()).ok();
+        // Best effort: without it the next build runs gdtdb again.
+        bb_fsops::atomic::write(&self.state_file, state.format()).ok();
     }
 
     /// A failed or cancelled update leaves the database unknown: the next build runs it.
@@ -79,18 +80,18 @@ impl Gate {
         };
         add(self.tools_path.join("gdtdb").join("gdtdb.exe"));
         add(self.tools_path.join("bin").join("AssetScript64r.dll"));
-        for file in list(&self.game_path.join("deffiles")).files {
+        for file in list(&self.game_path.join("deffiles"))?.files {
             add(file);
         }
 
         // As gdtdb walks: each listed root's own GDTs, then every subfolder in full, in parallel.
         let mut subfolders = Vec::new();
         for dir in gate::gdt_roots(&dir_list) {
-            let listing = list(&self.game_path.join(dir));
+            let listing = list(&self.game_path.join(dir))?;
             files.extend(listing.files.iter().filter(|p| is_gdt(p)).filter_map(|p| stamp(p).map(|s| input(p, s))));
             subfolders.extend(listing.dirs);
         }
-        files.extend(walk_parallel(subfolders));
+        files.extend(walk_parallel(subfolders)?);
 
         let count = files.len();
         let stream = inputs_hash_stream(&header, &mut files);
@@ -103,27 +104,33 @@ struct Listing {
     dirs: Vec<PathBuf>,
 }
 
-/// One folder's entries, hidden and system included; symlinked folders aren't followed. Unreadable is empty.
-fn list(dir: &Path) -> Listing {
+/// One folder's entries, hidden and system included; symlinked folders aren't followed. A folder that isn't there is
+/// empty; one that can't be read is None, since what's in it could have changed.
+fn list(dir: &Path) -> Option<Listing> {
     let mut listing = Listing { files: Vec::new(), dirs: Vec::new() };
-    let Ok(entries) = fs::read_dir(dir) else { return listing };
-    for entry in entries.flatten() {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(listing),
+        Err(_) => return None,
+    };
+    for entry in entries {
+        let entry = entry.ok()?;
         match entry.file_type() {
             Ok(t) if t.is_dir() => listing.dirs.push(entry.path()),
             Ok(t) if t.is_file() => listing.files.push(entry.path()),
             _ => {}
         }
     }
-    listing
+    Some(listing)
 }
 
 fn is_gdt(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdt"))
 }
 
-fn walk_parallel(roots: Vec<PathBuf>) -> Vec<InputFile> {
+fn walk_parallel(roots: Vec<PathBuf>) -> Option<Vec<InputFile>> {
     if roots.is_empty() {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(roots.len()).max(1);
     let queue = std::sync::Mutex::new(roots);
@@ -133,26 +140,28 @@ fn walk_parallel(roots: Vec<PathBuf>) -> Vec<InputFile> {
                 scope.spawn(|| {
                     let mut found = Vec::new();
                     while let Some(root) = queue.lock().ok().and_then(|mut q| q.pop()) {
-                        walk(&root, &mut found);
+                        walk(&root, &mut found)?;
                     }
-                    found
+                    Some(found)
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        let found: Option<Vec<_>> = handles.into_iter().map(|h| h.join().ok().flatten()).collect();
+        found.map(|parts| parts.into_iter().flatten().collect())
     })
 }
 
-fn walk(dir: &Path, found: &mut Vec<InputFile>) {
-    let listing = list(dir);
+fn walk(dir: &Path, found: &mut Vec<InputFile>) -> Option<()> {
+    let listing = list(dir)?;
     for file in listing.files.iter().filter(|p| is_gdt(p)) {
         if let Some(s) = stamp(file) {
             found.push(input(file, s));
         }
     }
     for sub in listing.dirs {
-        walk(&sub, found);
+        walk(&sub, found)?;
     }
+    Some(())
 }
 
 fn input(path: &Path, s: FileStamp) -> InputFile {
@@ -186,6 +195,8 @@ mod tests {
         fs::write(game.join("bin/converter_gdt_dirs_0.txt"), "usermaps\r\n").unwrap();
         fs::write(game.join("usermaps/zm_a/gdts/deep/a.gdt"), "{}").unwrap();
         fs::write(game.join("usermaps/zm_a/gdts/readme.txt"), "x").unwrap();
+        fs::create_dir_all(game.join("gdtdb")).unwrap();
+        fs::write(game.join("gdtdb/gdt.db"), "db").unwrap();
         let data = dir.path().join("data");
         (dir, game, data)
     }
@@ -204,6 +215,12 @@ mod tests {
         assert!(gate.check(), "non-GDT files aren't inputs");
         gate.forget();
         assert!(!gate.check());
+
+        gate.record_clean();
+        fs::remove_file(game.join("gdtdb/gdt.db")).unwrap();
+        assert!(!gate.check(), "the database was deleted");
+        gate.record_clean();
+        assert!(!gate.check(), "there's no database to trust");
     }
 
     #[test]

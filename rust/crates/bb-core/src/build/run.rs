@@ -132,6 +132,10 @@ pub struct Current {
     step: usize,
     phase: Phase,
     all_succeeded: bool,
+    /// A step ran to the end but exited non-zero: it reported errors, whether or not it printed any.
+    exited_with_errors: bool,
+    /// The errors counted before the running step.
+    errors_before: usize,
     pub diagnostics: DiagnosticCounter,
     links: Vec<LinkOutcome>,
     tail: Option<String>,
@@ -139,6 +143,12 @@ pub struct Current {
     started_ms: u64,
     /// The time of the last step's exit.
     last_ms: u64,
+}
+
+impl Current {
+    fn reported_errors(&self) -> bool {
+        self.exited_with_errors || self.diagnostics.errors > 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -298,6 +308,8 @@ fn start(
         step: 0,
         phase: Phase::Running,
         all_succeeded: true,
+        exited_with_errors: false,
+        errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
         tail: None,
@@ -321,6 +333,8 @@ fn start_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize
         step: 0,
         phase: Phase::Preflight(0),
         all_succeeded: true,
+        exited_with_errors: false,
+        errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
         tail: None,
@@ -369,7 +383,7 @@ fn refuse(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize, reaso
     if let Some(outcome) = outcome {
         record_link(state, fx, outcome);
     }
-    end_project(state, fx, End::Steps(false), at_ms);
+    end_project(state, fx, End::Refused, at_ms);
 }
 
 fn record_link(state: &mut BuildState, fx: &mut Vec<BuildEffect>, outcome: LinkOutcome) {
@@ -444,6 +458,7 @@ fn spawn(state: &mut BuildState, fx: &mut Vec<BuildEffect>, progress: Option<Pro
     if let Some(batch) = state.batch.as_mut() {
         batch.current.phase = Phase::Running;
         batch.current.tail = None;
+        batch.current.errors_before = batch.current.diagnostics.errors;
     }
     fx.push(BuildEffect::Spawn {
         key,
@@ -493,8 +508,9 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
         _ => Next::Accept,
     };
     if step.kind == StepKind::GdtDb {
-        // gdtdb exits 1 when it reported errors (duplicate assets, say); those builds keep running it.
-        fx.push(BuildEffect::RecordGate { clean: exit_code == 0 });
+        // gdtdb reports errors (duplicate assets, say) in its exit code or its output; those builds keep running it.
+        let printed = state.batch.as_ref().is_some_and(|b| b.current.diagnostics.errors > b.current.errors_before);
+        fx.push(BuildEffect::RecordGate { clean: exit_code == 0 && !printed });
     }
     if let (Next::UseStockLinker, Some(fallback)) = (next, link.and_then(|l| l.fallback.clone())) {
         let text = format!("\n[launcher] Dragon can't link this yet (exit {}), so the stock linker is linking it.\n", dragon::hex_exit(exit_code));
@@ -520,10 +536,11 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     if failed && let Some(note) = step.compiler().and_then(|c| c.failure_note(exit_code)) {
         log(state, fx, format!("\n{note}\n"));
     }
+    if let Some(batch) = state.batch.as_mut() {
+        batch.current.all_succeeded &= !failed;
+        batch.current.exited_with_errors |= exit_code != 0;
+    }
     if failed {
-        if let Some(batch) = state.batch.as_mut() {
-            batch.current.all_succeeded = false;
-        }
         if !ignore {
             end_project(state, fx, End::Steps(false), at_ms);
             return;
@@ -533,7 +550,10 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
 }
 
 enum End {
+    /// Whether every step ran to the end.
     Steps(bool),
+    /// Refused before any step ran.
+    Refused,
     Cancelled,
     FailedToRun(String),
 }

@@ -2,11 +2,12 @@
 //! `LaunchAndTrackGame`, `TrackSteamLaunchAsync`, `WaitForGameProcess` and `StopGameAsync`.
 //!
 //! - Offline: `BlackOps3.exe` starts in a job that closing Blackbird leaves running; Close game kills its tree.
-//! - Steam: `steam.exe -applaunch` hands off; the game is the first `BlackOps3` that starts after the request,
-//!   looked for every second for 90 s, then put in its own job the same way.
+//! - Steam: `steam.exe -applaunch` hands off; the game is the first of this install's `BlackOps3.exe` that starts
+//!   after the request, looked for every second for 90 s, then put in its own job the same way.
 //!
 //! Everything here blocks: call it from background tasks.
 
+use std::path::Path;
 use std::process::Command as Process;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -53,12 +54,22 @@ pub fn hand_to_steam(command: &Command) -> Result<(), String> {
     process(command).spawn().map(drop).map_err(|e| e.to_string())
 }
 
-/// The first `BlackOps3` started at or after `requested`, looked for every second until `timeout` (90 s for a
-/// Steam launch). `cancelled` is checked between looks.
-pub fn wait_for_steam_game(requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+/// `folder`'s `BlackOps3.exe` when it starts at or after `requested`, looked for every second until `timeout` (90 s
+/// for a Steam launch). A game run from anywhere else isn't this launch's. `cancelled` is checked between looks.
+pub fn wait_for_steam_game(folder: &Path, requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+    wait_for(GAME_PROCESS, folder, requested, timeout, cancelled)
+}
+
+fn wait_for(name: &str, folder: &Path, requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+    let folder = folder.canonicalize().ok()?;
+    let runs_here = |pid: u32| {
+        let exe = winx::processes::exe_path(pid).ok().and_then(|p| p.canonicalize().ok());
+        exe.is_some_and(|exe| exe.parent() == Some(&folder))
+    };
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline && !cancelled() {
-        if let Some(found) = winx::processes::started_after(GAME_PROCESS, requested).ok().and_then(|m| m.into_iter().next())
+        let started = winx::processes::started_after(name, requested).unwrap_or_default();
+        if let Some(found) = started.into_iter().find(|m| runs_here(m.pid))
             && let Ok(job) = JobObject::new(OnClose::Leave)
             && job.assign_pid(found.pid).is_ok()
         {
@@ -105,8 +116,15 @@ mod tests {
     }
 
     #[test]
-    fn bb_game_02_a_steam_wait_with_no_game_gives_up() {
-        let found = wait_for_steam_game(SystemTime::now() + Duration::from_secs(3600), Duration::from_millis(50), || false);
-        assert!(found.is_none());
+    fn bb_game_02_a_steam_wait_takes_only_this_installs_game() {
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let requested = SystemTime::now();
+        let game = launch_tracked(&Command::bare("ping", vec!["-n".into(), "30".into(), "127.0.0.1".into()])).unwrap();
+        let elsewhere = std::env::temp_dir();
+        assert!(wait_for("ping", &elsewhere, requested, Duration::from_millis(50), || false).is_none());
+        let found = wait_for("ping", &system, requested, Duration::from_secs(20), || false);
+        assert!(wait_for("ping", &system, requested, Duration::from_secs(20), || true).is_none(), "cancelled");
+        game.close().unwrap();
+        assert!(found.is_some());
     }
 }

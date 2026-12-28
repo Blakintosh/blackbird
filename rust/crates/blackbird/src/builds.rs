@@ -544,7 +544,7 @@ impl Workbench {
             let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
             build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps))
         };
-        self.session.update(cx, |s, cx| s.launch(command, None, cx));
+        self.session.update(cx, |s, cx| s.launch(&install.game, command, None, cx));
     }
 
     /// Copies the launch command Run uses for the selected project.

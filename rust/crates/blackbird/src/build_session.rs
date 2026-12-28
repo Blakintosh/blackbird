@@ -2,8 +2,7 @@
 //! performs each effect (processes, the gdtdb gate, Dragon's probe and progress pipe, logs, settings, the game)
 //! and feeds results back as events. Every blocking call runs on the background executor; this entity only
 //! routes.
-//!
-//! Also tracks the game (BB-GAME-01..03): launched after a build or by Run, closed from the status bar.
+//! The game it starts is tracked in `game_run.rs`.
 
 use crate::guard::GuardedSpawn as _;
 use std::collections::HashMap;
@@ -14,8 +13,6 @@ use bb_core::build::command::{Command, ProgressFlag};
 use bb_core::build::progress::{self, BatchPosition, LinkerEvent};
 use bb_core::build::run::{BuildEffect, BuildEvent, BuildKind, BuildState, ProjectPlan, ProjectResult, RunId, StepKey};
 use bb_core::build::{BuildStatus, reduce};
-use bb_core::launch::{self, LaunchResult};
-use bb_services::game::{self, Game};
 use bb_services::gate::Gate;
 use bb_services::linker_progress::Listener;
 use bb_services::process::{self, Output, Running, Spec};
@@ -24,25 +21,9 @@ use bb_services::writes;
 use titanium::prelude::*;
 
 use bb_services::build_inputs::Install;
+use crate::game_run::GameRun;
 use crate::log_model::LogModel;
 use crate::settings_model::SettingsModel;
-
-/// The game, as the status bar shows it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum GameState {
-    #[default]
-    Idle,
-    /// Handed to Steam; waiting for `BlackOps3` to appear.
-    Starting,
-    Running { pid: u32 },
-    Stopping,
-}
-
-impl GameState {
-    pub fn is_running(&self) -> bool {
-        *self != GameState::Idle
-    }
-}
 
 pub enum SessionEvent {
     /// A status line for the status bar.
@@ -65,7 +46,7 @@ pub struct BuildSession {
     settings: Entity<SettingsModel>,
     log: Entity<LogModel>,
     next_run: u64,
-    clock: SystemClock,
+    pub(crate) clock: SystemClock,
     epoch: SystemTime,
     started: Option<SystemTime>,
     install: Option<Install>,
@@ -80,10 +61,7 @@ pub struct BuildSession {
     step: Option<StepRun>,
     tasks: Vec<Task<()>>,
     ticker: Option<Task<()>>,
-    pub game: GameState,
-    game_handle: Option<Arc<Game>>,
-    game_task: Option<Task<()>>,
-    steam_wait: u64,
+    pub game: GameRun,
 }
 
 impl EventEmitter<SessionEvent> for BuildSession {}
@@ -106,10 +84,7 @@ impl BuildSession {
             step: None,
             tasks: Vec::new(),
             ticker: None,
-            game: GameState::Idle,
-            game_handle: None,
-            game_task: None,
-            steam_wait: 0,
+            game: GameRun::default(),
         }
     }
 
@@ -184,7 +159,7 @@ impl BuildSession {
         self.dispatch(BuildEvent::Cancel, cx);
     }
 
-    fn dispatch(&mut self, event: BuildEvent, cx: &mut Context<Self>) {
+    pub(crate) fn dispatch(&mut self, event: BuildEvent, cx: &mut Context<Self>) {
         let (next, effects) = reduce(&self.state, event);
         self.state = next;
         for effect in effects {
@@ -256,7 +231,10 @@ impl BuildSession {
             },
             BuildEffect::RecordLink { project, outcome } => cx.emit(SessionEvent::LinkRecorded { project, outcome }),
             BuildEffect::PersistResult { project, result } => self.persist(&project, &result, cx),
-            BuildEffect::Launch { command, log_to } => self.launch(command, log_to, cx),
+            BuildEffect::Launch { command, log_to } => {
+                let game = self.install.as_ref().map(|i| i.game.clone()).unwrap_or_default();
+                self.launch(&game, command, log_to, cx);
+            }
         }
     }
 
@@ -267,7 +245,7 @@ impl BuildSession {
         }));
     }
 
-    fn append(&mut self, project: &str, text: &str, cx: &mut Context<Self>) {
+    pub(crate) fn append(&mut self, project: &str, text: &str, cx: &mut Context<Self>) {
         self.texts.entry(project.to_string()).or_default().push_str(text);
         self.log.update(cx, |log, cx| log.append(text, cx));
     }
@@ -366,7 +344,7 @@ impl BuildSession {
         let ticks = now.timestamp() * 10_000_000 + i64::from(now.timestamp_subsec_nanos() / 100);
         let stamp = bb_settings::Timestamp::from_unix_ticks(ticks, Some(offset));
         let status = bb_settings::BuildStatus::from_text(result.status.stored());
-        let prep = result.status == BuildStatus::PublishPrepSucceeded;
+        let prep = matches!(result.status, BuildStatus::PublishPrepSucceeded | BuildStatus::PublishPrepWithErrors);
         let (errors, warnings) = (i32::try_from(result.errors).unwrap_or(i32::MAX), i32::try_from(result.warnings).unwrap_or(i32::MAX));
         let requested = self.requested_steps.remove(project);
         let duration = i64::try_from(result.duration_ms).unwrap_or(i64::MAX);
@@ -392,150 +370,10 @@ impl BuildSession {
     }
 
     /// Queues a project's log for its saved copy. Best effort: the result itself is in settings.
-    fn save_log(&self, project: &str) {
+    pub(crate) fn save_log(&self, project: &str) {
         let text = self.texts.get(project).cloned().unwrap_or_default();
         let key = project.to_string();
         writes::queue(move || bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok());
-    }
-
-    /// Run: starts the game with `command` (BB-GAME-01/02). `log_to` writes the launch lines to that project's log.
-    pub fn launch(&mut self, command: Command, log_to: Option<String>, cx: &mut Context<Self>) {
-        if self.game.is_running() {
-            cx.emit(SessionEvent::Status(launch::ALREADY_RUNNING.to_string()));
-            return;
-        }
-        if self.state.is_running() {
-            cx.emit(SessionEvent::Status(launch::WAIT_FOR_BUILD.to_string()));
-            return;
-        }
-        let online = command.args.first().is_some_and(|a| a == "-applaunch");
-        if let Some(project) = &log_to {
-            let text = launch::launch_log_lines(online, &command);
-            self.append(project, &text, cx);
-        }
-        let requested = self.clock.now();
-        self.game = GameState::Starting;
-        let start = cx.guarded_spawn({
-            let command = command.clone();
-            async move {
-                // Err((missing, message)): a missing exe only sets the status, as `LaunchGameCommand` does.
-                if online {
-                    game::hand_to_steam(&command).map(|()| None).map_err(|e| (false, e))
-                } else if !game::exists(&command.exe) {
-                    Err((true, launch::executable_missing(&command.exe)))
-                } else {
-                    game::launch_tracked(&command).map(Some).map_err(|e| (false, e))
-                }
-            }
-        });
-        self.steam_wait += 1;
-        let wait_id = self.steam_wait;
-        self.game_task = Some(cx.spawn(async move |this, cx| {
-            let started = start.await;
-            let result = match &started {
-                Ok(Some(_)) => LaunchResult::Tracked,
-                Ok(None) => LaunchResult::HandedToSteam,
-                Err((_, message)) => LaunchResult::Failed { why: message.clone(), message: message.clone() },
-            };
-            let tracked = this.update(cx, |this, cx| {
-                let (status, line) = match &started {
-                    Err((true, missing)) => (Some(missing.clone()), String::new()),
-                    _ => launch::launch_result_texts(online, &result),
-                };
-                if let Some(project) = log_to.as_ref().filter(|_| !line.is_empty()) {
-                    this.append(project, &line, cx);
-                    this.save_log(project);
-                }
-                if let Some(status) = status {
-                    cx.emit(SessionEvent::Status(status));
-                }
-                match started {
-                    Ok(Some(game)) => Some(this.track(game, cx)),
-                    Ok(None) => None,
-                    Err(_) => {
-                        this.game = GameState::Idle;
-                        cx.notify();
-                        None
-                    }
-                }
-            });
-            if !online || tracked.is_err() {
-                if let Ok(Some(wait)) = tracked {
-                    wait.await;
-                }
-                return;
-            }
-            let found = cx
-                .guarded_spawn(async move { game::wait_for_steam_game(requested, game::steam_wait(), || false) })
-                .await;
-            let wait = this.update(cx, |this, cx| {
-                if this.steam_wait != wait_id || this.game != GameState::Starting {
-                    // Closed while Steam was starting it: close it now it's here.
-                    if let Some(game) = found {
-                        cx.guarded_spawn(async move { game.close().ok() }).detach();
-                    }
-                    return None;
-                }
-                match found {
-                    Some(game) => Some(this.track(game, cx)),
-                    None => {
-                        this.game = GameState::Idle;
-                        cx.emit(SessionEvent::Status(launch::STEAM_DIDNT_START.to_string()));
-                        cx.notify();
-                        None
-                    }
-                }
-            });
-            if let Ok(Some(wait)) = wait {
-                wait.await;
-            }
-        }));
-        cx.notify();
-    }
-
-    /// Tracks a started game until it exits; the returned task ends when it does.
-    fn track(&mut self, game: Game, cx: &mut Context<Self>) -> Task<()> {
-        let game = Arc::new(game);
-        self.game = GameState::Running { pid: game.pid() };
-        self.game_handle = Some(game.clone());
-        self.dispatch(BuildEvent::GameRunning(true), cx);
-        let exited = cx.guarded_spawn(async move { game.wait() });
-        cx.spawn(async move |this, cx| {
-            exited.await;
-            this.update(cx, |this, cx| {
-                this.game = GameState::Idle;
-                this.game_handle = None;
-                this.dispatch(BuildEvent::GameRunning(false), cx);
-            })
-            .ok();
-        })
-    }
-
-    /// Close game (BB-GAME-03): kills its tree; while Steam is still starting it, closes it when it appears.
-    pub fn close_game(&mut self, cx: &mut Context<Self>) {
-        match (&self.game, self.game_handle.clone()) {
-            (GameState::Starting, _) => {
-                self.game = GameState::Idle;
-                cx.notify();
-            }
-            (GameState::Running { .. }, Some(game)) => {
-                self.game = GameState::Stopping;
-                let close = cx.guarded_spawn(async move { game.close() });
-                cx.spawn(async move |this, cx| {
-                    if close.await.is_err() {
-                        this.update(cx, |this, cx| {
-                            this.game = GameState::Running { pid: this.game_handle.as_ref().map_or(0, |g| g.pid()) };
-                            cx.emit(SessionEvent::Status("Couldn't close the game.".to_string()));
-                            cx.notify();
-                        })
-                        .ok();
-                    }
-                })
-                .detach();
-                cx.notify();
-            }
-            _ => {}
-        }
     }
 }
 

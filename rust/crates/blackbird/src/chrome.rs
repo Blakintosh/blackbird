@@ -2,7 +2,7 @@
 
 use titanium::prelude::*;
 
-use crate::build_session::GameState;
+use crate::game_run::GameState;
 use crate::commands::Command;
 use crate::workbench::Workbench;
 
@@ -187,16 +187,16 @@ pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
     };
     let progress = activity.is_some().then(|| build.percent().map(|p| p / 100.));
     let mut bar = StatusBar::new().progress(progress);
-    let pill = match &build.game {
+    let pill = match build.game.state {
         GameState::Idle => None,
         GameState::Starting => Some(("Starting Black Ops III…".to_string(), "Close")),
-        GameState::Running { .. } => Some(("Game running".to_string(), "Close")),
+        GameState::Running => Some(("Game running".to_string(), "Close")),
         GameState::Stopping => Some(("Game running".to_string(), "Closing…")),
     };
     if let Some((label, action)) = pill {
         let session = session.clone();
         let mut close = Button::new("close-game", action).kind(ButtonKind::Ghost).size(ControlSize::Compact);
-        if build.game == GameState::Stopping {
+        if build.game.state == GameState::Stopping {
             close = close.busy(true);
         } else {
             close = close.on_click(move |_, _, cx| session.update(cx, |s, cx| s.close_game(cx)));

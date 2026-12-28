@@ -4,6 +4,7 @@ mod analysis;
 mod boot;
 mod appearance;
 mod build_session;
+mod game_run;
 mod builds;
 mod chrome;
 mod commands;

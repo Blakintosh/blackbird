@@ -51,6 +51,7 @@ pub enum BuildStatus {
     Failed,
     Cancelled,
     PublishPrepSucceeded,
+    PublishPrepWithErrors,
     PublishPrepFailed,
     PublishPrepCancelled,
 }
@@ -74,6 +75,7 @@ impl BuildStatus {
             BuildStatus::Failed => "failed",
             BuildStatus::Cancelled => "cancelled",
             BuildStatus::PublishPrepSucceeded => "publish prep succeeded",
+            BuildStatus::PublishPrepWithErrors => "publish prep completed with errors",
             BuildStatus::PublishPrepFailed => "publish prep failed",
             BuildStatus::PublishPrepCancelled => "publish prep cancelled",
         }
@@ -86,6 +88,7 @@ impl BuildStatus {
             BuildStatus::Failed,
             BuildStatus::Cancelled,
             BuildStatus::PublishPrepSucceeded,
+            BuildStatus::PublishPrepWithErrors,
             BuildStatus::PublishPrepFailed,
             BuildStatus::PublishPrepCancelled,
         ]
@@ -96,7 +99,7 @@ impl BuildStatus {
     pub fn outcome(self) -> Outcome {
         match self {
             BuildStatus::Succeeded | BuildStatus::PublishPrepSucceeded => Outcome::Succeeded,
-            BuildStatus::CompletedWithErrors => Outcome::CompletedWithErrors,
+            BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors => Outcome::CompletedWithErrors,
             BuildStatus::Failed | BuildStatus::PublishPrepFailed => Outcome::Failed,
             BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled => Outcome::Cancelled,
         }
@@ -110,6 +113,7 @@ impl BuildStatus {
             BuildStatus::Failed => "Build failed",
             BuildStatus::Cancelled => "Build cancelled",
             BuildStatus::PublishPrepSucceeded => "Prepare for publish complete",
+            BuildStatus::PublishPrepWithErrors => "Prepare for publish completed with errors",
             BuildStatus::PublishPrepFailed => "Prepare for publish failed",
             BuildStatus::PublishPrepCancelled => "Prepare for publish cancelled",
         }
@@ -123,6 +127,7 @@ impl BuildStatus {
             BuildStatus::Failed => "\nBuild failed.\n",
             BuildStatus::Cancelled => "\nBuild cancelled.\n",
             BuildStatus::PublishPrepSucceeded => "\nPrepare for publish completed successfully.\n",
+            BuildStatus::PublishPrepWithErrors => "\nPrepare for publish completed, but errors were reported in the log.\n",
             BuildStatus::PublishPrepFailed => "\nPrepare for publish failed.\n",
             BuildStatus::PublishPrepCancelled => "\nPrepare for publish cancelled.\n",
         }
@@ -132,10 +137,11 @@ impl BuildStatus {
 /// The log line when a step failed but errors were ignored.
 pub const FINISHED_WITH_FAILED_STEP: &str = "\nBuild finished, but at least one step failed.\n";
 
-/// A normal build's status from how its steps went (`success`) and the `^1` lines its log counted. The tools
-/// sometimes exit 0 despite printing errors, so a clean exit alone isn't "succeeded".
-pub fn build_status(success: bool, error_count: usize, ignore_errors: bool) -> (BuildStatus, &'static str) {
-    if success && error_count == 0 {
+/// A normal build's status from how its steps went (`success`: they all ran to the end) and whether any reported
+/// errors: a `^1` line, or a non-zero exit after `done:`. The tools sometimes exit 0 despite printing errors, so a
+/// clean exit alone isn't "succeeded".
+pub fn build_status(success: bool, errors: bool, ignore_errors: bool) -> (BuildStatus, &'static str) {
+    if success && !errors {
         (BuildStatus::Succeeded, BuildStatus::Succeeded.log_line())
     } else if success {
         (BuildStatus::CompletedWithErrors, BuildStatus::CompletedWithErrors.log_line())
@@ -146,9 +152,14 @@ pub fn build_status(success: bool, error_count: usize, ignore_errors: bool) -> (
     }
 }
 
-/// Prepare for publish's status: it never ignores errors, and the error count doesn't matter.
-pub fn publish_prep_status(success: bool) -> BuildStatus {
-    if success { BuildStatus::PublishPrepSucceeded } else { BuildStatus::PublishPrepFailed }
+/// Prepare for publish's status: a failed step always fails it. Reported errors don't (most maps have some), but
+/// they aren't passed off as clean either.
+pub fn publish_prep_status(success: bool, errors: bool) -> BuildStatus {
+    match (success, errors) {
+        (true, false) => BuildStatus::PublishPrepSucceeded,
+        (true, true) => BuildStatus::PublishPrepWithErrors,
+        (false, _) => BuildStatus::PublishPrepFailed,
+    }
 }
 
 /// A tool that failed to start: "\nBuild failed to run: <message>\n".

@@ -120,6 +120,11 @@ fn bb_build_06_gate_skips_or_runs_gdtdb() {
     let fx = sim.exit(0, 0, 1, &["^1duplicate asset"]);
     assert!(fx.contains(&BuildEffect::RecordGate { clean: false }));
 
+    // Errors it printed count even when it exits 0.
+    let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], None);
+    sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: false });
+    assert!(sim.exit(0, 0, 0, &["^1duplicate asset"]).contains(&BuildEffect::RecordGate { clean: false }));
+
     // Cancelled mid-update: forgotten too.
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], None);
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: false });
@@ -199,11 +204,11 @@ fn bb_drag_03_preflight_refuses_a_dragon_without_stock_carry() {
     assert!(sim.spawns().is_empty());
     assert_eq!(sim.results()[0].1, BuildStatus::Failed);
     assert!(sim.effects.iter().any(|e| matches!(e, BuildEffect::RecordLink { outcome, .. } if !outcome.ran && outcome.exit_code == EXIT_STOCK_CARRY)));
-    // Ignoring errors turns the refusal into "completed with errors".
-    let mut sim = Sim::start(build(true), vec![map_plan("zm_a", true, true, true)], None);
+    // Ignoring errors doesn't make a refusal a build: the game would run what's left of the last one.
+    let mut sim = Sim::start(build(true), vec![map_plan("zm_a", true, true, true)], Some(game()));
     sim.send(BuildEvent::DragonProbed { key: key(0, 2), probe: DragonProbe::default() });
-    assert_eq!(sim.results()[0].1, BuildStatus::CompletedWithErrors);
-    assert!(sim.log("map:zm_a").ends_with("\nBuild finished, but at least one step failed.\n"));
+    assert_eq!(sim.results()[0].1, BuildStatus::Failed);
+    assert!(!sim.launched());
 }
 
 #[test]
@@ -222,6 +227,12 @@ fn bb_build_13_outcomes_from_exit_codes_and_error_lines() {
     sim.exit(0, 1, 0, &["^1ERROR: bad asset"]);
     assert_eq!(sim.results()[0].1, BuildStatus::CompletedWithErrors);
     assert!(sim.effects.contains(&BuildEffect::Launch { command: game(), log_to: Some("map:zm_a".into()) }));
+    // Non-zero after "done:" with nothing printed in red still reported errors.
+    let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], Some(game()));
+    sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
+    sim.exit(0, 1, 1, &["done: 0m1s"]);
+    assert_eq!(sim.results()[0].1, BuildStatus::CompletedWithErrors);
+    assert!(!sim.launched());
     // Non-zero without "done:": failed, and nothing runs.
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, true)], Some(game()));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
@@ -343,10 +354,10 @@ fn bb_drag_04_prepare_for_publish_run() {
     assert!(!sim.effects.iter().any(|e| matches!(e, BuildEffect::Status(_))));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.exit(0, 1, 0, &["^1ERROR"]);
-    assert_eq!(sim.results()[0].1, BuildStatus::PublishPrepSucceeded);
-    assert!(sim.log("map:zm_a").ends_with("\nPrepare for publish completed successfully.\n"));
+    assert_eq!(sim.results()[0].1, BuildStatus::PublishPrepWithErrors);
+    assert!(sim.log("map:zm_a").ends_with("\nPrepare for publish completed, but errors were reported in the log.\n"));
     assert!(!sim.launched());
-    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Prepare for publish complete · linked with the stock linker");
+    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Prepare for publish completed with errors · linked with the stock linker");
 }
 
 #[test]

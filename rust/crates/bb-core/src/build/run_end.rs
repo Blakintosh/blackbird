@@ -23,12 +23,17 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
             let status = if publish { BuildStatus::PublishPrepFailed } else { BuildStatus::Failed };
             (status, outcome::failed_to_run_line(publish, &message))
         }
+        // Nothing was linked, so there's nothing to ignore errors about: what's on disk is the last build's.
+        End::Refused => {
+            let status = if publish { BuildStatus::PublishPrepFailed } else { BuildStatus::Failed };
+            (status, status.log_line().to_string())
+        }
         End::Steps(success) if publish => {
-            let status = outcome::publish_prep_status(success);
+            let status = outcome::publish_prep_status(success, batch.current.reported_errors());
             (status, status.log_line().to_string())
         }
         End::Steps(success) => {
-            let (status, line) = outcome::build_status(success, batch.current.diagnostics.errors, ignore);
+            let (status, line) = outcome::build_status(success, batch.current.reported_errors(), ignore);
             (status, line.to_string())
         }
     };
@@ -84,7 +89,7 @@ impl BatchReport {
             self.results.iter().filter(|(_, r)| pred(r.as_ref().map(|r| r.status))).count()
         };
         let succeeded = count(&|s| matches!(s, Some(BuildStatus::Succeeded | BuildStatus::PublishPrepSucceeded)));
-        let with_errors = count(&|s| s == Some(BuildStatus::CompletedWithErrors));
+        let with_errors = count(&|s| matches!(s, Some(BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors)));
         let failed = count(&|s| matches!(s, Some(BuildStatus::Failed | BuildStatus::PublishPrepFailed)));
         let cancelled = count(&|s| matches!(s, Some(BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled)));
         let not_built = count(&|s| s.is_none());
