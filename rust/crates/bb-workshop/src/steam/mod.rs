@@ -287,9 +287,17 @@ impl UpdateResult {
 /// Why an upload stopped before Steam answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum UpdateError {
-    /// The caller cancelled. Steam may still finish the upload.
-    #[error("Upload stopped. Steam may still finish it.")]
+    /// The caller cancelled before Steam had the upload.
+    #[error("Stopped before anything was uploaded.")]
     Cancelled,
+    /// The caller cancelled after Steam had the upload: it can't be called back, and Steam still reads the files.
+    #[error(
+        "Blackbird stopped waiting, but Steam can't cancel an upload it has started and is still finishing it. Building and publishing unlock when it's done."
+    )]
+    StillFinishing,
+    /// The Steam thread went away.
+    #[error(transparent)]
+    Gone(#[from] SteamGone),
     /// Steam didn't say which gallery previews the item has; uploading anyway could duplicate or overwrite them.
     #[error("Steam didn't say which gallery images the Workshop item already has, so nothing was uploaded. Try again.")]
     PreviewQuery,
@@ -315,7 +323,8 @@ pub struct UploadProgress {
     pub percent: Option<u8>,
 }
 
-/// Where progress goes.
+/// Where progress goes. It stays open until Steam is finished with the item's files, which can be long after a cancelled
+/// or timed-out upload was answered: once it closes, they may change again.
 pub type ProgressSink = async_channel::Sender<UploadProgress>;
 
 /// The Workshop's Steam surface. [`SteamActor`] implements it over any [`SteamBackend`].
@@ -333,7 +342,7 @@ pub trait SteamApi: Send + Sync {
     fn create_item(&self, pending_key: &str, cancel: Cancel) -> Reply<Result<CreateResult, CreateError>>;
 
     /// Sets every field, replaces the item's image previews (keeping videos), submits, and waits up to 30 minutes,
-    /// reporting progress by stage.
+    /// reporting progress by stage. While Steam still has an earlier upload of the item the answer is `BUSY`.
     fn update_item(
         &self,
         request: UpdateRequest,

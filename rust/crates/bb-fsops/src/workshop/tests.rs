@@ -37,6 +37,32 @@ fn bb_ws_05_profiles_round_trip_beside_zone() {
     assert_eq!(read_workshop_json(&zone).unwrap().title, "Canary build");
 }
 
+#[cfg(windows)]
+#[test]
+fn bb_ws_05_locked_versions_are_an_error_and_never_replaced_by_one_version() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (_dir, zone) = project();
+    let mut profiles = Profiles::from_workshop_json(Some(&item("42", "Stable build")));
+    profiles.profiles.push(Profile {
+        id: "canary".into(),
+        name: "Canary".into(),
+        workshop_json: Some(item("43", "Canary build")),
+    });
+    let mut active = profiles.profiles[0].item();
+    save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+
+    for name in [profiles_path(&zone), zone.join(WORKSHOP_JSON_NAME)] {
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&name).unwrap();
+        let refused = |r: Option<WorkshopFileError>| {
+            assert!(matches!(r, Some(WorkshopFileError::Unreadable { path, .. }) if path == name));
+        };
+        refused(load_profiles(&zone).err());
+        refused(save_workshop_files(&zone, &mut Profiles::default(), &mut active).err());
+        drop(held);
+    }
+    assert_eq!(load_profiles(&zone).unwrap(), profiles);
+}
+
 #[test]
 fn bb_ws_05_missing_profiles_read_as_one_stable_version_of_workshop_json() {
     let (_dir, zone) = project();
@@ -130,11 +156,19 @@ fn bb_ws_06_corrupt_json_blocks_every_write() {
 
 #[test]
 fn bb_ws_06_null_and_type_mismatch() {
-    assert!(!is_corrupt_item_text("null"));
-    assert!(is_corrupt_item_text("[]"));
-    assert!(is_corrupt_item_text(r#"{"Tags": ["a"]}"#));
-    assert!(!is_corrupt_profiles_text(r#"{"profiles": null}"#));
-    assert!(is_corrupt_profiles_text(r#"{"profiles": {}}"#));
+    let (_dir, zone) = project();
+    let corrupt = |path: PathBuf, text: &str| {
+        fs::write(&path, text).unwrap();
+        let found = find_corrupt_file(&zone).is_some();
+        fs::remove_file(path).unwrap();
+        found
+    };
+    let item = || zone.join(WORKSHOP_JSON_NAME);
+    assert!(!corrupt(item(), "null"));
+    assert!(corrupt(item(), "[]"));
+    assert!(corrupt(item(), r#"{"Tags": ["a"]}"#));
+    assert!(!corrupt(profiles_path(&zone), r#"{"profiles": null}"#));
+    assert!(corrupt(profiles_path(&zone), r#"{"profiles": {}}"#));
 }
 
 #[test]

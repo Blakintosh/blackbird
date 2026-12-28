@@ -3,8 +3,8 @@
 //!
 //! `workshop.json` is Treyarch's and stays in `zone`, which Steam uploads whole. Blackbird's versions file and media
 //! sit beside `zone` in the project folder so they never ship to subscribers. Older builds kept them in `zone`: that
-//! copy is read as a fallback and moved out on the next save. A Workshop file that isn't valid JSON blocks every
-//! write, because it may hold the only copy of the Workshop ID.
+//! copy is read as a fallback and moved out on the next save. A Workshop file that can't be read, or isn't valid JSON,
+//! blocks every write, because it may hold the only copy of the Workshop ID.
 //!
 //! Publishing, Rename and Duplicate all go through here, so there is one reader and one writer of these files.
 
@@ -36,6 +36,15 @@ pub enum WorkshopFileError {
         /// The corrupt file.
         path: PathBuf,
     },
+    /// The file is there but can't be read, so what it holds isn't known.
+    #[error("{} can't be read, so Blackbird won't overwrite it. {}", file_name(.path), crate::text::describe_io(.source))]
+    Unreadable {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: io::Error,
+    },
     /// One of Blackbird's own files couldn't be moved out of `zone` before an upload.
     #[error(
         "{name} is still in the zone folder, so nothing was uploaded (it would ship to subscribers). Close anything using it, then try again."
@@ -53,6 +62,17 @@ pub enum WorkshopFileError {
         #[source]
         source: io::Error,
     },
+}
+
+impl WorkshopFileError {
+    /// The raw error, for a tooltip.
+    #[must_use]
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Io { source, .. } | Self::Unreadable { source, .. } => source.to_string(),
+            other => other.to_string(),
+        }
+    }
 }
 
 fn io_err(path: &Path) -> impl FnOnce(io::Error) -> WorkshopFileError + '_ {
@@ -127,43 +147,58 @@ fn parse_object<T: serde::de::DeserializeOwned>(text: &str) -> Result<Option<T>,
     }
 }
 
-/// Whether file contents are invalid `workshop.json`. Top-level `null` reads as "no data", not corrupt.
-#[must_use]
-pub fn is_corrupt_item_text(text: &str) -> bool {
-    parse_object::<WorkshopItem>(text).is_err()
-}
-
-/// Whether file contents are an invalid versions file.
-#[must_use]
-pub fn is_corrupt_profiles_text(text: &str) -> bool {
-    parse_object::<Profiles>(text).is_err()
-}
-
-/// Reads text; missing, locked or unreadable is `None` (never corrupt).
-fn read_text(path: &Path) -> Option<String> {
-    let bytes = fs::read(path).ok()?;
+/// Reads text; `None` when there's no such file.
+fn read_text(path: &Path) -> Result<Option<String>, WorkshopFileError> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(WorkshopFileError::Unreadable { path: path.to_owned(), source }),
+    };
     // System.Text.Json skips a UTF-8 BOM.
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
     // Invalid UTF-8 is replaced when .NET reads text, then fails to parse only if it lands in syntax.
-    Some(String::from_utf8_lossy(bytes).into_owned())
+    Ok(Some(String::from_utf8_lossy(bytes).into_owned()))
+}
+
+/// Both files as they are on disk: `workshop.json`, then the project folder's versions, else `zone`'s legacy ones. A
+/// missing file, or a top-level `null`, is `None`; one that can't be read or parsed is an error.
+fn read_files(zone: &Path) -> Result<(Option<WorkshopItem>, Option<Profiles>), WorkshopFileError> {
+    fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<Option<T>, WorkshopFileError> {
+        parse_object(text).map_err(|_| WorkshopFileError::Corrupt { path: path.to_owned() })
+    }
+    let path = zone.join(WORKSHOP_JSON_NAME);
+    let current = match read_text(&path)? {
+        Some(text) => parse(&path, &text)?,
+        None => None,
+    };
+    for path in [profiles_path(zone), legacy_profiles_path(zone)] {
+        if let Some(text) = read_text(&path)? {
+            return Ok((current, parse(&path, &text)?));
+        }
+    }
+    Ok((current, None))
+}
+
+/// The versions to edit. Unlike [`read_profiles`], a file that can't be read or parsed is an error: saving what was
+/// made up in its place would lose what it holds.
+pub fn load_profiles(zone: &Path) -> Result<Profiles, WorkshopFileError> {
+    let (current, profiles) = read_files(zone)?;
+    let mut profiles = profiles.unwrap_or_else(|| Profiles::from_workshop_json(current.as_ref()));
+    profiles.normalize(current.as_ref());
+    Ok(profiles)
 }
 
 /// `workshop.json` or the versions file when it exists but isn't valid JSON.
 #[must_use]
 pub fn find_corrupt_file(zone: &Path) -> Option<PathBuf> {
-    let workshop_json = zone.join(WORKSHOP_JSON_NAME);
-    if read_text(&workshop_json).is_some_and(|t| is_corrupt_item_text(&t)) {
-        return Some(workshop_json);
+    match read_files(zone) {
+        Err(WorkshopFileError::Corrupt { path }) => Some(path),
+        _ => None,
     }
-    let profiles = existing_profiles_path(zone)?;
-    read_text(&profiles).is_some_and(|t| is_corrupt_profiles_text(&t)).then_some(profiles)
 }
 
-fn ensure_not_corrupt(zone: &Path) -> Result<(), WorkshopFileError> {
-    match find_corrupt_file(zone) {
-        Some(path) => Err(WorkshopFileError::Corrupt { path }),
-        None => Ok(()),
-    }
+fn ensure_readable(zone: &Path) -> Result<(), WorkshopFileError> {
+    read_files(zone).map(|_| ())
 }
 
 /// Whether the project has any Workshop metadata (Project info shows "Not published to the Workshop." without any).
@@ -212,19 +247,20 @@ pub fn parse_profiles(text: Option<&str>, fallback: Option<&WorkshopItem>) -> Pr
 /// Reads `zone\workshop.json`. Reading never writes: a file that won't parse stays as it is and reads as `None`.
 #[must_use]
 pub fn read_workshop_json(zone: &Path) -> Option<WorkshopItem> {
-    parse_workshop_json(&read_text(&zone.join(WORKSHOP_JSON_NAME))?)
+    parse_workshop_json(&read_text(&zone.join(WORKSHOP_JSON_NAME)).ok()??)
 }
 
-/// Reads the versions (the project folder's file, else `zone`'s legacy one), else one version from `fallback`.
+/// Reads the versions (the project folder's file, else `zone`'s legacy one), else one version from `fallback`. For
+/// showing them; to edit and save them, use [`load_profiles`].
 #[must_use]
 pub fn read_profiles(zone: &Path, fallback: Option<&WorkshopItem>) -> Profiles {
-    let text = existing_profiles_path(zone).and_then(|p| read_text(&p));
+    let text = existing_profiles_path(zone).and_then(|p| read_text(&p).ok().flatten());
     parse_profiles(text.as_deref(), fallback)
 }
 
-/// Writes `zone\workshop.json`. Either Workshop file corrupt leaves both alone.
+/// Writes `zone\workshop.json`. Either Workshop file corrupt or unreadable leaves both alone.
 pub fn write_workshop_json(zone: &Path, data: &mut WorkshopItem) -> Result<(), WorkshopFileError> {
-    ensure_not_corrupt(zone)?;
+    ensure_readable(zone)?;
     fs::create_dir_all(zone).map_err(io_err(zone))?;
     remap_media_paths(data, zone, &MovedMedia::default());
     let path = zone.join(WORKSHOP_JSON_NAME);
@@ -234,7 +270,7 @@ pub fn write_workshop_json(zone: &Path, data: &mut WorkshopItem) -> Result<(), W
 /// Writes the versions file to the project folder. An older build's copy in `zone`, and its `zone\workshop_media`,
 /// move out here, with every path in `data` following.
 pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, WorkshopFileError> {
-    ensure_not_corrupt(zone)?;
+    ensure_readable(zone)?;
     data.normalize(None);
     let moved = migrate_legacy_media(zone);
     for profile in &mut data.profiles {
@@ -277,8 +313,8 @@ pub fn save_workshop_files(
     profiles: &mut Profiles,
     active: &mut WorkshopItem,
 ) -> Result<SaveOutcome, WorkshopFileError> {
-    // Nothing moves while a Workshop file is corrupt; the writes below would refuse anyway.
-    ensure_not_corrupt(zone)?;
+    // Nothing moves while a Workshop file is corrupt or unreadable; the writes below would refuse anyway.
+    ensure_readable(zone)?;
     let moved = migrate_legacy_media(zone);
     for profile in &mut profiles.profiles {
         remap_media_paths(profile.item_mut(), zone, &moved);

@@ -23,6 +23,7 @@ pub(crate) fn create(
 ) -> (Entity<Tools>, Entity<Updates>, Vec<Subscription>) {
     let tools = cx.new(|cx| Tools::new(settings.clone(), cx));
     let updates = cx.new(|_| Updates::new(settings.clone(), lease));
+    let main_window = window.window_handle();
     let subscriptions = vec![
         cx.observe(&tools, |_, _, cx| cx.notify()),
         cx.observe(&updates, |_, _, cx| cx.notify()),
@@ -32,13 +33,15 @@ pub(crate) fn create(
                 cx.notify();
             }
         }),
-        cx.subscribe(&updates, |this, _, event: &UpdatesEvent, cx| match event {
+        cx.subscribe(&updates, move |this, _, event: &UpdatesEvent, cx| match event {
             UpdatesEvent::Status(text) => {
                 this.status = Some(Status::Said(text.clone()));
                 cx.notify();
             }
             // Install now swapped the files: close, and the new version starts from the exit.
-            UpdatesEvent::Restart => cx.quit(),
+            UpdatesEvent::Restart => cx.defer(move |cx| {
+                main_window.update(cx, |_, window, cx| crate::publish::quit(window, cx, |_, cx| cx.quit())).ok();
+            }),
             // Dragon may have arrived or changed: look again.
             UpdatesEvent::ComponentsInstalled => {
                 this.tools.update(cx, |t, cx| t.recheck(cx));

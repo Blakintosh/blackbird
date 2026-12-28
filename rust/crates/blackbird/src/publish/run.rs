@@ -2,12 +2,15 @@
 //! preflight rows' fix actions. Decisions are `bb_workshop::flow`'s; this runs what it asks for and feeds the
 //! answers back.
 
+use std::rc::Rc;
+
 use crate::guard::GuardedSpawn as _;
 use bb_services::lease::Work;
 use bb_workshop::files;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
 use bb_workshop::preflight::{ActionKind, Section};
+use bb_workshop::prepare::prepare_upload;
 use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateRequest, UploadProgress};
 use bb_workshop::sync::{self, PullMessage};
 use titanium::prelude::*;
@@ -46,7 +49,7 @@ impl PublishModel {
     fn start(&mut self, cx: &mut Context<Self>) {
         // Taken before the first step and kept until the last: what's looked at is what goes up.
         match self.lease.take(Work::Upload) {
-            Ok(held) => self.held = Some(held),
+            Ok(held) => self.held = Some(Rc::new(held)),
             Err(work) => {
                 self.show_error(work.wait(), None);
                 return cx.notify();
@@ -63,7 +66,7 @@ impl PublishModel {
         self.run_effects(effects, cx);
     }
 
-    /// Cancel during the upload: Steam stops being waited on.
+    /// Cancel during the upload: Steam stops being waited on, but keeps the files until it's finished with them.
     pub(super) fn stop_upload(&mut self, cx: &mut Context<Self>) {
         let effects = self.flow.update(Event::Cancel);
         self.run_effects(effects, cx);
@@ -161,13 +164,8 @@ impl PublishModel {
         self.store_form(cx);
         self.profiles.profiles[self.active].item_mut().publisher_id = file_id.to_string();
         let zone = self.zone.clone();
-        let mut profiles = self.profiles.clone();
-        let mut active = self.profiles.profiles[self.active].item();
-        let prepared = bb_services::writes::queue(move || {
-            let saved = files::save_workshop_files(&zone, &mut profiles, &mut active)?;
-            let moved = files::prepare_zone_for_upload(&zone)?;
-            Ok::<_, files::WorkshopFileError>((saved, moved))
-        });
+        let (profiles, item) = (self.profiles.clone(), self.active_profile().item());
+        let prepared = bb_services::writes::queue(move || prepare_upload(&zone, profiles, item));
         self.flow_task = Some(cx.spawn(async move |this, cx| {
             let prepared = prepared.done().await;
             this.update(cx, |m, cx| {
@@ -177,14 +175,16 @@ impl PublishModel {
                         detail: String::new(),
                         retryable: true,
                     }),
-                    Some(Ok((saved, moved))) => {
-                        m.media_moved(&saved.moved, cx);
-                        m.media_moved(&moved, cx);
-                        m.media_folder = saved.media_folder;
+                    Some(Ok(prepared)) => {
+                        m.media_moved(&prepared.moved, cx);
+                        m.media_folder = prepared.media_folder;
+                        m.prepared = Some(prepared.item);
                         Ok(())
                     }
-                    Some(Err(error)) => Err(PrepareFailure::from(&error)),
+                    Some(Err(failure)) => Err(failure),
                 };
+                // The new item's ID may not be on disk yet: closing or quitting saves it.
+                m.unsaved |= result.is_err();
                 m.handle(Event::Prepared(result), cx);
             })
             .ok();
@@ -197,7 +197,7 @@ impl PublishModel {
         steam: Option<std::sync::Arc<dyn bb_workshop::steam::SteamApi>>,
         cx: &mut Context<Self>,
     ) {
-        let item = self.form_item_from(cx);
+        let Some(item) = self.prepared.take() else { return };
         let existing_image_indices =
             (self.opened_file_id == Some(file_id)).then(|| self.remote.as_ref().map(image_indices)).flatten();
         let request = UpdateRequest {
@@ -213,11 +213,17 @@ impl PublishModel {
             existing_image_indices,
         };
         let (sink, progress) = async_channel::unbounded::<UploadProgress>();
-        self.progress_task = Some(cx.spawn(async move |this, cx| {
+        let (held, bench) = (self.held.clone(), self.bench.clone());
+        // detach: Steam can go on after the wait is stopped and the dialog closed. Builds stay out of the files until
+        // it's finished with them, which is when the channel closes.
+        cx.spawn(async move |this, cx| {
             while let Ok(p) = progress.recv().await {
                 this.update(cx, |m, cx| m.handle(Event::Progress(p), cx)).ok();
             }
-        }));
+            drop(held);
+            bench.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
         let cancel = self.cancel.clone();
         let visibility = item.visibility();
         self.flow_task = Some(cx.spawn(async move |this, cx| {
@@ -225,7 +231,7 @@ impl PublishModel {
                 Some(steam) => steam.update_item(request, Some(sink), cancel).recv().await,
                 None => Err(bb_workshop::steam::SteamGone),
             };
-            let uploaded = uploaded.unwrap_or(Err(bb_workshop::steam::UpdateError::Cancelled));
+            let uploaded = uploaded.unwrap_or_else(|gone| Err(gone.into()));
             this.update(cx, |m, cx| {
                 if uploaded.as_ref().is_ok_and(|u| u.succeeded()) {
                     m.known_remote.insert(file_id, visibility);

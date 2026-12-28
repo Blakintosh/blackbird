@@ -2,10 +2,11 @@
 //! project's files, which is not. Publish makes it on opening, when other work with the files ends, and once more
 //! under the lease before anything is sent.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bb_settings::{BuildStatus, ProjectSettings};
-use bb_workshop::files;
+use bb_workshop::files::{self, WorkshopFileError};
+use bb_workshop::model::Profiles;
 use bb_workshop::preflight::{self, Check, GatherInput, LastPrep};
 use bo3::project::Project;
 use titanium::prelude::*;
@@ -54,10 +55,9 @@ impl ProjectLook {
     }
 
     /// The Workshop versions, and where the kept media is.
-    pub fn versions(&self) -> (bb_workshop::model::Profiles, Option<std::path::PathBuf>) {
+    pub fn versions(&self) -> Result<(Profiles, Option<PathBuf>), WorkshopFileError> {
         let zone = self.project.path.join("zone");
-        let current = files::read_workshop_json(&zone);
-        (files::read_profiles(&zone, current.as_ref()), files::existing_media_folder(&zone))
+        Ok((files::load_profiles(&zone)?, files::existing_media_folder(&zone)))
     }
 }
 

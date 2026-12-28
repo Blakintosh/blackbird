@@ -4,12 +4,16 @@
 
 mod checks;
 mod model;
+mod quit;
 mod run;
 mod versions;
 mod view;
 
+pub(crate) use quit::quit;
+
 use crate::guard::GuardedSpawn as _;
 use bb_services::writes;
+use bb_workshop::files::WorkshopFileError;
 use titanium::actions::{KeyBinding, actions, gpui};
 use titanium::prelude::*;
 
@@ -27,6 +31,8 @@ struct PublishSlot {
     opening: Option<Task<()>>,
     reveal: Option<Task<()>>,
     model: Option<WeakEntity<PublishModel>>,
+    /// Quitting is waiting for the draft, or asking what to do about it.
+    quitting: Option<Task<()>>,
 }
 
 impl gpui::Global for PublishSlot {}
@@ -83,9 +89,9 @@ impl Workbench {
             };
             let opened = cx
                 .guarded_spawn(writes::after_saves(move || {
+                    let (profiles, media_folder) = look.versions()?;
                     let checks = look.checks((initialized, detail));
-                    let (profiles, media_folder) = look.versions();
-                    Opened { project: look.project, name, profiles, checks, media_folder }
+                    Ok(Opened { project: look.project, name, profiles, checks, media_folder })
                 }))
                 .await;
             this.update_in(cx, |b, window, cx| {
@@ -97,10 +103,17 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
+                let opened = match opened {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        cx.notify();
+                        return cant_open(error, window, cx);
+                    }
+                };
                 let model = cx.new(|cx| PublishModel::new(opened, steam, (bench, lease), window, cx));
                 model.update(cx, |m, cx| m.start_sync_check(cx));
                 slot(cx).model = Some(model.downgrade());
-                guard_main_window(model.downgrade(), window, cx);
+                quit::guard_main_window(window, cx);
                 let m = model.clone();
                 titanium::overlay::open_dialog(window, cx, move |_, cx| m.read(cx).spec(&m, cx));
                 // Focus goes to Title once the dialog has taken it on its first frame.
@@ -114,12 +127,20 @@ impl Workbench {
     }
 }
 
-/// Closing the main window during an upload asks first (BB-WS-09): Blackbird can stop waiting, but Steam may still
-/// finish.
-fn guard_main_window(model: WeakEntity<PublishModel>, window: &mut Window, cx: &mut App) {
-    window.on_window_should_close(cx, move |window, cx| {
-        let Some(model) = model.upgrade().filter(|m| m.read(cx).flow.is_uploading()) else { return true };
-        window.defer(cx, move |window, cx| model::confirm_stop(model, true, window, cx));
-        false
+/// The saved versions can't be read, so there's nothing safe to edit: a draft made up in their place would be saved
+/// over them (BB-WS-06).
+fn cant_open(error: WorkshopFileError, window: &mut Window, cx: &mut App) {
+    const TITLE: &str = "Couldn't open the Workshop draft";
+    let message: SharedString = error.to_string().into();
+    let WorkshopFileError::Corrupt { path } = error else {
+        return titanium::overlay::message(window, cx, TITLE, message);
+    };
+    titanium::overlay::open_dialog(window, cx, move |_, _| {
+        let path = path.clone();
+        DialogSpec::new(TITLE, text(Text::Body, message.clone()), Verb::new("Open file"), move |window, cx| {
+            titanium::overlay::close_dialog(window, cx);
+            cx.open_with_system(&path);
+        })
+        .cancel("Close")
     });
 }

@@ -11,17 +11,23 @@ fn quick() -> ActorConfig {
     ActorConfig { tick: Duration::from_millis(2), ..ActorConfig::default() }
 }
 
-/// Once Steam has been asked for `call`, lets longer than any deadline pass.
-fn time_out(control: &FakeControl, call: &str) {
-    asked(control, call);
+/// Once Steam has been asked for `call` for the `nth` time, lets longer than any deadline pass.
+fn time_out(control: &FakeControl, call: &str, nth: usize) {
+    asked(control, call, nth);
     control.skip(Duration::from_secs(60 * 60));
 }
 
-/// Waits for Steam to be asked for `call` for the last time.
-fn asked(control: &FakeControl, call: &str) {
-    while !control.log().last().is_some_and(|l| l.starts_with(call)) {
+/// Waits for Steam to be asked for `call` for the `nth` time. The actor sets a call's deadline before it asks.
+fn asked(control: &FakeControl, call: &str, nth: usize) {
+    let limit = Instant::now() + Duration::from_secs(20);
+    while calls(control, call) < nth {
+        assert!(Instant::now() < limit, "Steam was never asked for {call}: {:?}", control.log());
         std::thread::yield_now();
     }
+}
+
+fn calls(control: &FakeControl, call: &str) -> usize {
+    control.log().iter().filter(|l| l.starts_with(call)).count()
 }
 
 fn started() -> (SteamActor, FakeControl) {
@@ -80,7 +86,7 @@ fn bb_ws_02_create_survives_a_timeout_and_a_retry_reuses_the_item() {
     control.set_create_outcome(FakeOutcome::Hold);
     let key = "mod:demo|stable";
     let reply = steam.create_item(key, Cancel::new());
-    time_out(&control, "CreateItem");
+    time_out(&control, "CreateItem", 1);
     assert_eq!(reply.recv_blocking().unwrap(), Err(CreateError::TimedOut));
 
     // Steam creates it after all, while nobody waits.
@@ -102,7 +108,7 @@ fn bb_ws_02_cancelled_create_is_reused_and_other_keys_never_see_it() {
     control.set_create_outcome(FakeOutcome::Hold);
     let cancel = Cancel::new();
     let reply = steam.create_item("map:zm_x|stable", cancel.clone());
-    asked(&control, "CreateItem");
+    asked(&control, "CreateItem", 1);
     cancel.cancel();
     assert_eq!(reply.recv_blocking().unwrap(), Err(CreateError::Cancelled));
 
@@ -216,23 +222,47 @@ fn bb_ws_03_failures() {
     assert!(!control.log().iter().any(|l| l.starts_with("SubmitItemUpdate")));
     control.reject_field(None);
 
-    // Steam never answers: the upload times out, reported as such.
-    control.set_submit_outcome(FakeOutcome::Hold);
-    let reply = steam.update_item(request(42), None, Cancel::new());
-    time_out(&control, "SubmitItemUpdate");
-    let timed_out = reply.recv_blocking().unwrap().unwrap();
-    assert!(timed_out.timed_out && timed_out.result == EResult::TIMEOUT);
-
-    // Cancelling stops waiting.
-    let cancel = Cancel::new();
-    let reply = steam.update_item(request(42), None, cancel.clone());
-    cancel.cancel();
-    assert_eq!(reply.recv_blocking().unwrap(), Err(UpdateError::Cancelled));
-
     // A Steam error comes back as the result.
     control.set_submit_outcome(FakeOutcome::Answer(EResult::ACCESS_DENIED));
     let denied = steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap();
     assert_eq!(denied.result, EResult::ACCESS_DENIED);
+}
+
+#[test]
+fn bb_ws_03_an_upload_nobody_waits_for_keeps_its_files_until_steam_answers() {
+    let (steam, control) = started();
+    for (cancelled, nth) in [(true, 1), (false, 3)] {
+        control.set_submit_outcome(FakeOutcome::Hold);
+        let cancel = Cancel::new();
+        let (tx, files) = async_channel::unbounded();
+        let reply = steam.update_item(request(42), Some(tx), cancel.clone());
+        if cancelled {
+            asked(&control, "SubmitItemUpdate", nth);
+            cancel.cancel();
+            assert_eq!(reply.recv_blocking().unwrap(), Err(UpdateError::StillFinishing));
+        } else {
+            time_out(&control, "SubmitItemUpdate", nth);
+            let timed_out = reply.recv_blocking().unwrap().unwrap();
+            assert!(timed_out.timed_out && timed_out.result == EResult::TIMEOUT);
+        }
+
+        // Steam still has it: the files stay taken, and the item can't be sent again.
+        let again = steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap();
+        assert_eq!(again.result, EResult::BUSY);
+        assert!(!files.is_closed());
+
+        control.release_held();
+        assert!(files.recv_blocking().is_err(), "the files are free once Steam answers");
+        control.set_submit_outcome(FakeOutcome::Answer(EResult::OK));
+        assert!(steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap().succeeded());
+        assert_eq!(calls(&control, "SubmitItemUpdate"), nth + 1, "the refused one never reached Steam");
+    }
+
+    // Cancelled before Steam has it: nothing was sent, so nothing is left running.
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let reply = steam.update_item(request(42), None, cancel);
+    assert_eq!(reply.recv_blocking().unwrap(), Err(UpdateError::Cancelled));
 }
 
 #[test]
@@ -249,7 +279,7 @@ fn bb_ws_04_current_item_for_pull_and_sync() {
     assert!(control.log().contains(&"Query 42 long=true".to_owned()));
     control.hold_queries(true);
     let reply = steam.current_item(42, Cancel::new());
-    time_out(&control, "Query");
+    time_out(&control, "Query", 3);
     assert_eq!(reply.recv_blocking().unwrap(), None, "a query that times out is None");
     assert_eq!(steam.page_url(42), "https://steamcommunity.com/sharedfiles/filedetails/?id=42");
 }

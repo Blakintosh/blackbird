@@ -378,8 +378,7 @@ fn update_renamed_workshop_identity(
     if !zone.is_dir() {
         return Ok(());
     }
-    let current = workshop::read_workshop_json(&zone);
-    let mut profiles = workshop::read_profiles(&zone, current.as_ref());
+    let mut profiles = workshop::load_profiles(&zone).map_err(StepError::Workshop)?;
     for item in profiles.profiles.iter_mut().filter_map(|p| p.workshop_json.as_mut()) {
         item.ensure_identity(kind, name);
         if !display_name.trim().is_empty() {

@@ -26,7 +26,7 @@ pub struct ActorConfig {
     pub create_timeout: Duration,
     /// A details query (2 minutes).
     pub query_timeout: Duration,
-    /// An upload (30 minutes).
+    /// How long an upload is waited for (30 minutes). Steam keeps the item's files until it answers.
     pub update_timeout: Duration,
 }
 
@@ -168,11 +168,15 @@ enum UpdatePhase {
     Uploading { handle: UpdateHandle, call: CallId, deadline: Instant, last: Option<UploadProgress> },
 }
 
+type UpdateReply = Sender<Result<UpdateResult, UpdateError>>;
+
 struct UpdateOp {
     request: UpdateRequest,
     progress: Option<ProgressSink>,
     cancel: Cancel,
-    reply: Sender<Result<UpdateResult, UpdateError>>,
+    /// `None` once the caller stopped waiting for an upload Steam already has. Steam can't be told to stop, so the
+    /// upload stays here, its progress channel open, until Steam answers.
+    reply: Option<UpdateReply>,
     phase: UpdatePhase,
 }
 
@@ -252,8 +256,8 @@ impl<B: SteamBackend> Worker<B> {
                     let _ = reply.try_send(None);
                     return;
                 }
-                let (query, call) = self.backend.send_details_query(file_id, true);
                 let deadline = self.backend.now() + self.config.query_timeout;
+                let (query, call) = self.backend.send_details_query(file_id, true);
                 self.queries.push(QueryOp { file_id, query, call, deadline, cancel, reply });
             }
             Command::Shutdown => {}
@@ -308,6 +312,11 @@ impl<B: SteamBackend> Worker<B> {
             let _ = reply.try_send(Ok(UpdateResult::of(EResult::NOT_LOGGED_ON)));
             return;
         }
+        // An upload nobody waits for any more is still Steam's: a second one of the same item would run into it.
+        if self.updates.iter().any(|u| u.request.file_id == request.file_id) {
+            let _ = reply.try_send(Ok(UpdateResult::of(EResult::BUSY)));
+            return;
+        }
         let known = match (&request.existing_image_indices, request.file_id) {
             (Some(indices), _) => Some(indices.clone()),
             (None, 0) => Some(Vec::new()),
@@ -317,13 +326,13 @@ impl<B: SteamBackend> Worker<B> {
             self.start_upload(request, progress, cancel, reply, &indices);
             return;
         }
-        let (query, call) = self.backend.send_details_query(request.file_id, false);
         let deadline = self.backend.now() + self.config.query_timeout;
+        let (query, call) = self.backend.send_details_query(request.file_id, false);
         self.updates.push(UpdateOp {
             request,
             progress,
             cancel,
-            reply,
+            reply: Some(reply),
             phase: UpdatePhase::Querying { query, call, deadline },
         });
     }
@@ -367,13 +376,13 @@ impl<B: SteamBackend> Worker<B> {
                 .try_send(Ok(UpdateResult { rejected_field: Some(field), ..UpdateResult::of(EResult::INVALID_PARAM) }));
             return;
         }
+        let deadline = b.now() + self.config.update_timeout;
         let call = b.submit_item_update(handle, &r.change_note);
-        let deadline = self.backend.now() + self.config.update_timeout;
         self.updates.push(UpdateOp {
             request,
             progress,
             cancel,
-            reply,
+            reply: Some(reply),
             phase: UpdatePhase::Uploading { handle, call, deadline, last: None },
         });
     }
@@ -425,8 +434,8 @@ impl<B: SteamBackend> Worker<B> {
         }) else {
             return;
         };
-        let op = self.updates.swap_remove(i);
-        match op.phase {
+        let UpdateOp { request, progress, cancel, reply, phase } = self.updates.swap_remove(i);
+        match phase {
             UpdatePhase::Querying { query, .. } => {
                 let indices = match c.payload {
                     Payload::Queried { result, returned } if !c.io_failure && result == EResult::OK && returned > 0 => {
@@ -442,10 +451,11 @@ impl<B: SteamBackend> Worker<B> {
                     _ => None,
                 };
                 self.backend.release_query(query);
+                let Some(reply) = reply else { return };
                 match indices {
-                    Some(indices) => self.start_upload(op.request, op.progress, op.cancel, op.reply, &indices),
+                    Some(indices) => self.start_upload(request, progress, cancel, reply, &indices),
                     None => {
-                        let _ = op.reply.try_send(Err(UpdateError::PreviewQuery));
+                        let _ = reply.try_send(Err(UpdateError::PreviewQuery));
                     }
                 }
             }
@@ -456,7 +466,11 @@ impl<B: SteamBackend> Worker<B> {
                     }
                     _ => UpdateResult::of(EResult::IO_FAILURE),
                 };
-                let _ = op.reply.try_send(Ok(result));
+                // Closed before the answer, so the files are free by the time it's read.
+                drop(progress);
+                if let Some(reply) = reply {
+                    let _ = reply.try_send(Ok(result));
+                }
             }
         }
     }
@@ -489,44 +503,44 @@ impl<B: SteamBackend> Worker<B> {
             }
         }
 
-        let mut i = 0;
-        while i < self.updates.len() {
-            let backend = &mut self.backend;
-            let UpdateOp { phase, progress, cancel, .. } = &mut self.updates[i];
-            let cancelled = cancel.is_cancelled();
-            let finished = match phase {
-                UpdatePhase::Querying { query, deadline, .. } => {
-                    if cancelled || now >= *deadline {
-                        backend.release_query(*query);
-                        Some(Err(if cancelled { UpdateError::Cancelled } else { UpdateError::PreviewQuery }))
-                    } else {
-                        None
-                    }
-                }
-                UpdatePhase::Uploading { handle, deadline, last, .. } => {
-                    if cancelled {
-                        Some(Err(UpdateError::Cancelled))
-                    } else if now >= *deadline {
-                        Some(Ok(UpdateResult { timed_out: true, ..UpdateResult::of(EResult::TIMEOUT) }))
-                    } else {
-                        let current = read_progress(backend.update_progress(*handle));
-                        if let (Some(current), Some(sink)) = (current, progress.as_ref())
-                            && *last != Some(current)
-                        {
-                            *last = Some(current);
-                            let _ = sink.try_send(current);
-                        }
-                        None
-                    }
-                }
-            };
-            match finished {
-                Some(result) => {
-                    let op = self.updates.swap_remove(i);
-                    let _ = op.reply.try_send(result);
-                }
-                None => i += 1,
+        self.updates.retain_mut(|op| tick_update(&mut self.backend, op, now));
+    }
+}
+
+/// Cancellation, deadline and progress of one update; false when it's over.
+fn tick_update<B: SteamBackend>(backend: &mut B, op: &mut UpdateOp, now: Instant) -> bool {
+    let cancelled = op.cancel.is_cancelled();
+    match &mut op.phase {
+        UpdatePhase::Querying { query, deadline, .. } => {
+            if !cancelled && now < *deadline {
+                return true;
             }
+            backend.release_query(*query);
+            if let Some(reply) = op.reply.take() {
+                let error = if cancelled { UpdateError::Cancelled } else { UpdateError::PreviewQuery };
+                let _ = reply.try_send(Err(error));
+            }
+            false
+        }
+        UpdatePhase::Uploading { handle, deadline, last, .. } => {
+            if (cancelled || now >= *deadline)
+                && let Some(reply) = op.reply.take()
+            {
+                let answer = if cancelled {
+                    Err(UpdateError::StillFinishing)
+                } else {
+                    Ok(UpdateResult { timed_out: true, ..UpdateResult::of(EResult::TIMEOUT) })
+                };
+                let _ = reply.try_send(answer);
+            }
+            let current = read_progress(backend.update_progress(*handle));
+            if let (Some(current), Some(sink), Some(_)) = (current, op.progress.as_ref(), op.reply.as_ref())
+                && *last != Some(current)
+            {
+                *last = Some(current);
+                let _ = sink.try_send(current);
+            }
+            true
         }
     }
 }

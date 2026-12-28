@@ -196,7 +196,7 @@ fn bb_ws_flow_every_failure_text() {
     flow.update(Event::Uploaded(Ok(UpdateResult { timed_out: true, ..UpdateResult::of(EResult::TIMEOUT) })));
     assert_eq!(
         error_of(&flow).0,
-        "Steam hasn't confirmed the upload after 30 minutes. It may still finish: check the Workshop page before publishing again."
+        "Steam hasn't confirmed the upload after 30 minutes, and may still finish it. Building and publishing unlock when it does. If it never does, check the Workshop page and restart Blackbird."
     );
 
     let mut flow = run_to_upload();
@@ -265,9 +265,9 @@ fn bb_ws_09_cancel_stops_each_step() {
     flow.update(started());
     flow.update(Event::Prepared(Ok(())));
     assert_eq!(flow.update(Event::Cancel), [Effect::CancelSteam]);
-    flow.update(Event::Uploaded(Err(UpdateError::Cancelled)));
+    flow.update(Event::Uploaded(Err(UpdateError::StillFinishing)));
     assert!(
-        matches!(flow.state(), PublishState::Failed { step: Step::Upload, stopped: true, error, .. } if error == "Upload stopped. Steam may still finish it.")
+        matches!(flow.state(), PublishState::Failed { step: Step::Upload, stopped: true, error, .. } if error.contains("Steam can't cancel an upload it has started"))
     );
 
     // While connecting or preparing: no Steam call to cancel; the next answer stops the run.
@@ -275,7 +275,8 @@ fn bb_ws_09_cancel_stops_each_step() {
     begin(&mut flow, Some(3));
     assert!(flow.update(Event::Cancel).is_empty());
     flow.update(started());
-    assert!(matches!(flow.state(), PublishState::Failed { step: Step::Connect, stopped: true, .. }));
+    assert!(matches!(flow.state(), PublishState::Failed { step: Step::Connect, stopped: true, error, .. }
+        if error == "Stopped before anything was uploaded."));
 
     // Not uploading: Cancel does nothing.
     let mut flow = ready();

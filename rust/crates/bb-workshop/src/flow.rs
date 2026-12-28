@@ -135,11 +135,11 @@ pub struct PrepareFailure {
 
 impl From<&WorkshopFileError> for PrepareFailure {
     fn from(error: &WorkshopFileError) -> Self {
-        let detail = match error {
-            WorkshopFileError::Io { source, .. } => source.to_string(),
-            other => other.to_string(),
-        };
-        Self { message: error.to_string(), detail, retryable: !matches!(error, WorkshopFileError::Corrupt { .. }) }
+        Self {
+            message: error.to_string(),
+            detail: error.detail(),
+            retryable: !matches!(error, WorkshopFileError::Corrupt { .. }),
+        }
     }
 }
 
@@ -198,7 +198,7 @@ impl Default for PublishFlow {
 const NOT_RUNNING: &str = "Steam isn't running, so nothing was uploaded. Start Steam and sign in, then try again.";
 const CHANGED: &str =
     "The project changed while Publish was open, so nothing was uploaded. Fix the marked issues, then try again.";
-const UPLOAD_TIMED_OUT: &str = "Steam hasn't confirmed the upload after 30 minutes. It may still finish: check the Workshop page before publishing again.";
+const UPLOAD_TIMED_OUT: &str = "Steam hasn't confirmed the upload after 30 minutes, and may still finish it. Building and publishing unlock when it does. If it never does, check the Workshop page and restart Blackbird.";
 
 impl PublishFlow {
     /// A flow whose checks haven't loaded: locked until [`Event::ChecksChanged`].
@@ -396,8 +396,10 @@ impl PublishFlow {
 
     fn uploaded(&mut self, file_id: u64, result: Result<UpdateResult, UpdateError>) -> Vec<Effect> {
         match result {
-            Err(UpdateError::Cancelled) => self.stopped(Step::Upload),
-            Err(error) => self.fail(Step::Upload, error.to_string(), None, true, false),
+            Err(error) => {
+                let stopped = matches!(error, UpdateError::Cancelled | UpdateError::StillFinishing);
+                self.fail(Step::Upload, error.to_string(), None, true, stopped)
+            }
             Ok(update) if update.succeeded() => {
                 let needs_legal_agreement = self.needs_legal_agreement || update.needs_legal_agreement;
                 self.state = PublishState::Published { file_id, needs_legal_agreement };
@@ -460,7 +462,7 @@ pub const WORKSHOP_AGREEMENT_URL: &str = "https://steamcommunity.com/sharedfiles
 /// Closing or cancelling during an upload asks this once (BB-WS-09).
 pub const STOP_UPLOAD_TITLE: &str = "Stop the upload?";
 /// The question's text.
-pub const STOP_UPLOAD_MESSAGE: &str = "Blackbird stops waiting for Steam. Steam can't cancel an upload it has started, so it may still finish, or leave the Workshop item half-updated.";
+pub const STOP_UPLOAD_MESSAGE: &str = "Blackbird stops waiting for Steam. Steam can't cancel an upload it has started, so it may still finish, or leave the Workshop item half-updated. Building and publishing stay locked until Steam is done.";
 /// The question's button.
 pub const STOP_UPLOAD_BUTTON: &str = "Stop upload";
 

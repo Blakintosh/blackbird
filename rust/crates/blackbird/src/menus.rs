@@ -29,14 +29,8 @@ impl Workbench {
 /// File: New map or mod…, Command palette…, Theme ▸, Exit.
 pub fn file(this: &Workbench, bench: &Entity<Workbench>, theme: &bb_settings::Theme, cx: &App) -> Vec<MenuEntry> {
     let command = |c| this.menu_item(bench, c, cx);
-    let exit = {
-        let bench = bench.clone();
-        MenuEntry::item("Exit", move |_, cx| {
-            bench.read(cx).settings.read(cx).flush();
-            cx.quit();
-        })
-        .keys(Some(Box::new(crate::keys::Quit)))
-    };
+    let exit = MenuEntry::item("Exit", |window, cx| crate::publish::quit(window, cx, |_, cx| cx.quit()))
+        .keys(Some(Box::new(crate::keys::Quit)));
     vec![
         command(Command::NewMap),
         command(Command::Palette),
