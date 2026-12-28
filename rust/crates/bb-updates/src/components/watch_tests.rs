@@ -11,6 +11,7 @@ fn item(spec: &'static ComponentSpec, latest: &str) -> UpdateItem {
         bundle_url: "https://x/b.zip".into(),
         bundle_size: 10,
         digest: "ab".repeat(32),
+        replaces: String::new(),
         bundle_path: None,
         state: ItemState::Available,
         progress: 0.0,
@@ -219,6 +220,57 @@ fn bb_comp_13_one_from_its_row_leaves_the_other_ready() {
     assert_eq!(m.phase(), ComponentPhase::Ready);
     assert_eq!(m.items().len(), 1);
     assert_eq!((m.chip_text().as_str(), m.title().as_str()), ("Dragon update", "Dragon 1.0.1 is available"));
+
+    // Dragon is there, the Stock Library isn't yet: nothing can be installed until its download ends.
+    let mut downloading = ready();
+    downloading.item_mut("stocklib").unwrap().bundle_path = None;
+    let (m, _) = downloading.reduce(ComponentEvent::Install { id: Some("stocklib".into()) });
+    let dragon = || ComponentEvent::Install { id: Some("dragon".into()) };
+    assert_eq!(m.row_blocked(), Some("Wait for the downloads to finish."));
+    assert_eq!(m.reduce(dragon()).1, vec![]);
+    // It fails for good. Dragon installs from its row without trying it again, and it still says what's wrong.
+    let failed = ComponentEvent::Downloaded { id: "stocklib".into(), result: Err("the server answered 500".into()) };
+    let (m, _) = step(&m, [failed]);
+    assert_eq!((m.phase(), m.row_blocked()), (ComponentPhase::Failed, None));
+    let (m, fx) = step(
+        &m,
+        [
+            dragon(),
+            ComponentEvent::BlockerProbed {
+                purpose: ProbePurpose::Install { only: Some("dragon".into()) },
+                blocker: None,
+            },
+        ],
+    );
+    assert!(
+        matches!(&fx[..], [ComponentEffect::ProbeBlocker { ids, .. }, ComponentEffect::Install(i)]
+            if ids == &["dragon"] && i.id() == "dragon"),
+        "{fx:?}"
+    );
+    let (m, fx) = step(&m, [ComponentEvent::Installed { id: "dragon".into(), error: None }]);
+    assert_eq!(fx, vec![ComponentEffect::NotifyInstalled]);
+    assert_eq!((m.phase(), m.title().as_str()), (ComponentPhase::Failed, "Couldn't download Stock Library 1.0.1"));
+    assert_eq!(m.detail(), "The server answered 500.");
+    // Its own row tries only its own download again.
+    let (_, fx) = step(&m, [ComponentEvent::Install { id: Some("stocklib".into()) }]);
+    assert!(matches!(&fx[..], [ComponentEffect::Download(i)] if i.id() == "stocklib"), "{fx:?}");
+}
+
+#[test]
+fn a_component_that_changed_since_the_check_is_checked_again() {
+    let (m, _) = step(
+        &ready(),
+        [
+            ComponentEvent::Install { id: None },
+            ComponentEvent::BlockerProbed { purpose: ProbePurpose::Install { only: None }, blocker: None },
+        ],
+    );
+    let (m, fx) = step(&m, [ComponentEvent::Changed { id: "dragon".into() }]);
+    assert!(m.find("dragon").is_none(), "its update is for a program that's gone");
+    assert!(matches!(fx.last(), Some(ComponentEffect::Install(i)) if i.id() == "stocklib"), "{fx:?}");
+    let (m, fx) = step(&m, [ComponentEvent::Installed { id: "stocklib".into(), error: None }]);
+    assert_eq!(m.phase(), ComponentPhase::Checking);
+    assert_eq!(fx, vec![ComponentEffect::NotifyInstalled, ComponentEffect::ProbeBusy { after: Duration::ZERO }]);
 }
 
 #[test]

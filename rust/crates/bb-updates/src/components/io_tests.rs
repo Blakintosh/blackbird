@@ -45,6 +45,15 @@ pub(crate) fn file_url(path: &Path) -> String {
     format!("file:///{}", path.display().to_string().replace('\\', "/"))
 }
 
+/// Nothing has the components' files open.
+struct Free;
+
+impl InUseProbe for Free {
+    fn in_use_reason(&self, _: &Path, _: &[&'static ComponentSpec]) -> Option<String> {
+        None
+    }
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -70,7 +79,7 @@ fn fixture(answer: Answer) -> Fixture {
         user_agent: "blackbird/0.4.4".into(),
         runner: runner.clone(),
         busy: Arc::new(|| None),
-        in_use: Arc::new(ProcessInUse),
+        in_use: Arc::new(Free),
         waiter: Arc::new(ChannelWait),
     };
     Fixture { _dir: dir, root, io, runner }
@@ -92,6 +101,18 @@ impl Fixture {
         std::fs::read_to_string(self.bo3().join(relative)).ok()
     }
 
+    /// Runs the install effect on `item`, found by a check of the program that's there now.
+    fn install_effect(&self, item: UpdateItem) -> Vec<ComponentEvent> {
+        let replaces = feed::sha256_hex(&self.io.exe_of(item.spec)).unwrap();
+        self.run(ComponentEffect::Install(UpdateItem { replaces, ..item }))
+    }
+
+    fn run(&self, effect: ComponentEffect) -> Vec<ComponentEvent> {
+        let mut events = Vec::new();
+        self.io.run(effect, &mut |e| events.push(e));
+        events
+    }
+
     fn log(&self) -> String {
         std::fs::read_to_string(self.root.join("updates.log")).unwrap_or_default()
     }
@@ -107,6 +128,7 @@ fn dragon_item(zip: &Path, digest: &str) -> UpdateItem {
         bundle_url: file_url(zip),
         bundle_size: 0,
         digest: digest.into(),
+        replaces: String::new(),
         bundle_path: None,
         state: ItemState::Ready,
         progress: 0.0,
@@ -136,7 +158,7 @@ fn bb_comp_07_check_through_the_cli_then_download() {
 
     let mut seen = Vec::new();
     let path = fx.io.download(update, &mut |p| seen.push(p)).unwrap();
-    assert_eq!(path, fx.root.join("downloads").join("dragon").join("dragon-1.0.1-win-x64.zip"));
+    assert_eq!(path, fx.io.downloads(&DRAGON).join("dragon-1.0.1-win-x64.zip"));
     assert_eq!(seen.last(), Some(&1.0));
     // A cached download with the right digest is reused.
     std::fs::remove_file(&zip).unwrap();
@@ -200,6 +222,7 @@ fn bb_comp_07_summaries() {
         bundle_url: String::new(),
         bundle_size: 0,
         digest: String::new(),
+        replaces: String::new(),
         bundle_path: None,
         state: ItemState::Available,
         progress: 0.0,
@@ -281,8 +304,7 @@ fn bb_comp_08_download_rules() {
         fx.io.download(&wrong, &mut |_| {}),
         Err("the download didn't match its checksum, so it wasn't kept".into())
     );
-    let folder = fx.root.join("downloads").join("dragon");
-    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "nothing kept, not even the .part");
+    assert_eq!(std::fs::read_dir(fx.io.downloads(&DRAGON)).unwrap().count(), 0, "nothing kept, not even the .part");
 
     let outside = source.path().join("outside.zip");
     let d = make_zip(&outside, &[("bin/dragon.exe", b"x"), ("../evil.dll", b"x")]);
@@ -327,8 +349,59 @@ fn bb_comp_09_install_swaps_verifies_and_cleans_up() {
     assert_eq!(fx.read("bin/dragon.exe.old"), None);
     assert_eq!(fx.read("readme.txt"), None);
     assert!(!cache.exists(), "the component's own cache said the old version");
-    assert!(!fx.root.join("downloads").join("dragon").join("backup").exists());
+    assert!(!fx.io.backups(&DRAGON).exists());
     assert!(fx.log().contains("Components: Dragon 1.0.1: ignoring readme.txt, which Dragon doesn't install."));
+}
+
+#[test]
+fn bb_comp_09_an_install_that_worked_is_never_undone_later() {
+    type Seen = (PathBuf, bool, Vec<std::fs::File>);
+    // While the new exe is verified, another program reads the journal, so it can't be deleted.
+    let seen: Arc<Mutex<Seen>> = Arc::default();
+    let reader = seen.clone();
+    let fx = fixture(Box::new(move |_, _| {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let mut seen = reader.lock().unwrap();
+        let open = std::fs::OpenOptions::new().read(true).share_mode(3).open(seen.0.join("journal.json")).unwrap();
+        seen.2.push(open);
+        if seen.1 {
+            std::fs::create_dir(seen.0.join("over")).unwrap();
+        }
+        said("{\"version\":\"1.0.1\"}")
+    }));
+    let backups = fx.io.backups(&DRAGON);
+    seen.lock().unwrap().0.clone_from(&backups);
+    fx.put("bin/dragon.exe", "old");
+    let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
+    assert_eq!(fx.io.install(&item), None);
+    fx.io.clean_leftovers().unwrap();
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
+    seen.lock().unwrap().2.clear();
+    fx.io.clean_leftovers().unwrap();
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
+    assert!(!backups.exists());
+
+    // When that can't be noted either, the install didn't work.
+    seen.lock().unwrap().1 = true;
+    fx.put("bin/dragon.exe", "old");
+    let error = fx.io.install(&item).unwrap();
+    assert!(error.starts_with("The new Dragon couldn't be kept, because its backup is in use"), "{error}");
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+    assert_eq!(std::fs::read_to_string(backups.join("bin/dragon.exe")).unwrap(), "old");
+}
+
+#[test]
+fn a_component_that_isnt_the_one_checked_is_left_alone() {
+    let fx = fixture(Box::new(|_, _| said("{\"version\":\"1.0.1\"}")));
+    fx.put("sound/snd_convert.exe", "ultrasound");
+    let zip = fx.root.join("u.zip");
+    let digest = make_zip(&zip, &[("sound/snd_convert.exe", b"updated")]);
+    let replaces = feed::sha256_hex(&fx.io.exe_of(&ULTRASOUND)).unwrap();
+    let item = UpdateItem { spec: &ULTRASOUND, bundle_path: Some(zip.clone()), replaces, ..dragon_item(&zip, &digest) };
+    // Steam's verify puts Treyarch's converter back while the update waits.
+    fx.put("sound/snd_convert.exe", "stock");
+    assert_eq!(fx.run(ComponentEffect::Install(item)), [ComponentEvent::Changed { id: "ultrasound".into() }]);
+    assert_eq!(fx.read("sound/snd_convert.exe").as_deref(), Some("stock"));
 }
 
 #[test]
@@ -367,7 +440,7 @@ fn bb_comp_09_failed_verify_puts_the_old_files_back() {
 }
 
 #[test]
-fn bb_comp_09_refuses_a_bundle_without_the_exe() {
+fn bb_comp_09_an_install_that_cant_start_changes_nothing() {
     let fx = fixture(Box::new(|_, _| said("{}")));
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/other.exe", b"x")]);
@@ -376,18 +449,43 @@ fn bb_comp_09_refuses_a_bundle_without_the_exe() {
         Some("The update doesn't contain bin/dragon.exe. Nothing was changed.")
     );
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+
+    // A folder where the .new file should go makes the staging fail.
+    std::fs::create_dir_all(fx.bo3().join("bin/dragon.exe.new")).unwrap();
+    let error = fx.io.install(&installable(&fx, &[("bin/dragon.exe", b"new")])).unwrap();
+    assert!(error.ends_with("Nothing was changed."), "{error}");
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+}
+
+/// Opens `path` as a program that shares it for reading only: it can be neither renamed nor replaced.
+fn hold(path: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap()
+}
+
+fn ultrasound_item(fx: &Fixture) -> UpdateItem {
+    let zip = fx.root.join("u.zip");
+    let digest = make_zip(&zip, &[("sound/snd_convert.exe", b"new"), ("sound/libFLAC.dll", b"new library")]);
+    UpdateItem { spec: &ULTRASOUND, bundle_path: Some(zip.clone()), ..dragon_item(&zip, &digest) }
 }
 
 #[test]
 fn bb_comp_09_a_locked_file_rolls_everything_back() {
-    let fx = fixture(Box::new(|_, _| said("{\"version\":\"1.0.1\"}")));
-    fx.put("bin/dragon.exe", "old");
-    // A folder where the .new file should go makes the staging fail.
-    std::fs::create_dir_all(fx.bo3().join("bin").join("dragon.exe.new").join("x")).unwrap();
-    let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
-    let error = fx.io.install(&item).unwrap();
+    let fx = fixture(Box::new(|_, _| CliResult::not_started()));
+    let exe = fx.put("sound/snd_convert.exe", "old");
+    let library = fx.put("sound/libFLAC.dll", "old library");
+    // The exe goes in first, then the library can't. Only a file that was replaced and put back loses its date.
+    let date = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    std::fs::OpenOptions::new().write(true).open(&exe).unwrap().set_modified(date).unwrap();
+    let held = hold(&library);
+    let error = fx.io.install(&ultrasound_item(&fx)).unwrap();
     assert!(error.ends_with("Nothing was changed."), "{error}");
-    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+    drop(held);
+    assert_ne!(std::fs::metadata(&exe).unwrap().modified().unwrap(), date, "the exe was never replaced");
+    assert_eq!(fx.read("sound/snd_convert.exe").as_deref(), Some("old"));
+    assert_eq!(fx.read("sound/libFLAC.dll").as_deref(), Some("old library"));
+    assert_eq!(std::fs::read_dir(fx.bo3().join("sound")).unwrap().count(), 2, "no .new or .old left");
+    assert!(!fx.io.backups(&ULTRASOUND).exists());
 }
 
 #[test]
@@ -398,9 +496,6 @@ fn an_update_that_couldnt_be_undone_is_undone_later() {
         said("{\"version\":\"1.0.0\"}")
     }));
     let library = fx.put("sound/libFLAC.dll", "old library");
-    let zip = fx.root.join("u.zip");
-    let digest = make_zip(&zip, &[("sound/snd_convert.exe", b"new"), ("sound/libFLAC.dll", b"new library")]);
-    let item = UpdateItem { spec: &ULTRASOUND, bundle_path: Some(zip.clone()), ..dragon_item(&zip, &digest) };
     fx.put("sound/snd_convert.exe", "old");
 
     // An install cut off with a replaced file still open in another program, and a file it added.
@@ -412,37 +507,51 @@ fn an_update_that_couldnt_be_undone_is_undone_later() {
     journal.write(&backups).unwrap();
     std::fs::write(&library, "new library").unwrap();
     std::fs::write(&added, "new").unwrap();
-    // Shared for reading only: it can be neither renamed nor replaced.
-    let held = {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        std::fs::OpenOptions::new().read(true).share_mode(1).open(&library).unwrap()
-    };
-    fx.io.clean_leftovers();
-    assert_eq!(
-        fx.io.install(&item).as_deref(),
-        Some("An earlier update of Ultrasound couldn't be undone yet. Close it, then try again.")
-    );
+    let held = hold(&library);
+    fx.io.clean_leftovers().unwrap();
+    let error = Some("An earlier update of Ultrasound couldn't be undone yet. Close it, then try again.".into());
+    assert_eq!(fx.install_effect(ultrasound_item(&fx)), [ComponentEvent::Installed { id: "ultrasound".into(), error }]);
     assert_eq!(std::fs::read_to_string(backups.join("sound/libFLAC.dll")).unwrap(), "old library");
     drop(held);
-    fx.io.clean_leftovers();
+
+    // A build started, or the component runs: nothing is put back under them, and the check waits for the build.
+    let mut busy = fx.io.clone();
+    busy.busy = Arc::new(|| Some("a build is running".to_string()));
+    let mut events = Vec::new();
+    busy.run(ComponentEffect::RunChecks { user_asked: false }, &mut |e| events.push(e));
+    assert_eq!(events, [ComponentEvent::BusyProbed(Some("a build is running".into()))]);
+    let mut open = fx.io.clone();
+    open.in_use = Arc::new(Open("ultrasound"));
+    open.clean_leftovers().unwrap();
+    // Another install has nothing to undo.
+    let mut other = fx.io.clone();
+    other.game_path = fx.root.join("Other").to_string_lossy().into();
+    other.tools_path.clone_from(&other.game_path);
+    std::fs::create_dir_all(&other.game_path).unwrap();
+    other.clean_leftovers().unwrap();
+    assert_eq!(fx.read("sound/libFLAC.dll").as_deref(), Some("new library"));
+
+    fx.io.clean_leftovers().unwrap();
     assert_eq!(fx.read("sound/libFLAC.dll").as_deref(), Some("old library"));
     assert!(!added.exists() && !backups.exists());
 }
 
+/// This component runs.
+struct Open(&'static str);
+
+impl InUseProbe for Open {
+    fn in_use_reason(&self, _: &Path, specs: &[&'static ComponentSpec]) -> Option<String> {
+        specs.iter().any(|s| s.id == self.0).then(|| "Dragon is linking right now.".into())
+    }
+}
+
 #[test]
 fn each_install_looks_at_what_is_open_first() {
-    struct Open;
-    impl InUseProbe for Open {
-        fn in_use_reason(&self, _: &Path, specs: &[&'static ComponentSpec]) -> Option<String> {
-            specs.iter().any(|s| s.id == "dragon").then(|| "Dragon is linking right now.".into())
-        }
-    }
     let mut fx = fixture(Box::new(|_, _| said("{\"version\":\"1.0.1\"}")));
-    fx.io.in_use = Arc::new(Open);
+    fx.io.in_use = Arc::new(Open("dragon"));
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
-    let mut events = Vec::new();
-    fx.io.run(ComponentEffect::Install(item), &mut |e| events.push(e));
+    let events = fx.install_effect(item);
     let error = Some("Dragon is linking right now.".to_string());
     assert_eq!(events, [ComponentEvent::Installed { id: "dragon".into(), error }]);
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
@@ -467,6 +576,7 @@ fn bb_comp_06_stock_library_plugin_rules() {
             bundle_url: file_url(&zip),
             bundle_size: 0,
             digest,
+            replaces: String::new(),
             bundle_path: Some(zip),
             state: ItemState::Ready,
             progress: 0.0,
@@ -499,7 +609,7 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
     fx.put("bin/stocklib/stocklib.exe.new", "x");
     fx.put("sound/libFLAC.dll.old", "x");
     fx.put("bin/keep.old", "x");
-    fx.io.check_all(false);
+    fx.run(ComponentEffect::RunChecks { user_asked: false });
     assert_eq!(
         (fx.read("bin/dragon.exe.old"), fx.read("bin/stocklib/stocklib.exe.new"), fx.read("sound/libFLAC.dll.old")),
         (None, None, None)
@@ -513,7 +623,7 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
     fx.put("bin/stocklib/stocklib.exe.old", "old");
     fx.put("bin/plugins/StockLibrary/StockLibrary.dll", "old plugin");
     fx.put("bin/plugins/StockLibrary/StockLibrary.dll.new", "new plugin");
-    fx.io.clean_leftovers();
+    fx.io.clean_leftovers().unwrap();
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
     assert_eq!(fx.read("bin/stocklib/stocklib.exe").as_deref(), Some("old"));
     assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll").as_deref(), Some("old plugin"));
@@ -556,6 +666,7 @@ fn bb_comp_10_blockers() {
     );
     // The real probe: nothing named like this runs here.
     fx.io.busy = Arc::new(|| None);
+    fx.io.in_use = Arc::new(ProcessInUse);
     assert_eq!(fx.io.blocker(&["dragon".into(), "stocklib".into(), "ultrasound".into()]), None);
 }
 

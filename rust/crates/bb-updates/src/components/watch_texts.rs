@@ -32,6 +32,11 @@ impl ComponentUpdates {
         self.items.iter().filter(|i| i.is_installed() == installed).collect()
     }
 
+    /// The failure the flyout talks about.
+    fn failed(&self) -> Option<&UpdateItem> {
+        self.items.iter().rfind(|i| i.state == ItemState::Failed)
+    }
+
     fn is_or_are(&self) -> &'static str {
         if self.shown().len() == 1 { "is" } else { "are" }
     }
@@ -64,7 +69,7 @@ impl ComponentUpdates {
             P::Waiting => format!("{} will install when it can", self.names()),
             P::Installing => format!("Installing {}…", self.names()),
             P::Installed => format!("{} {} installed", self.names(), self.is_or_are()),
-            P::Failed => self.fail_title.clone(),
+            P::Failed => self.failed().map(UpdateItem::failure).unwrap_or_default(),
             P::Idle | P::Checking => String::new(),
         }
     }
@@ -81,7 +86,7 @@ impl ComponentUpdates {
             }
             P::Ready | P::Waiting => self.blocker.clone(),
             P::Installed => "Blackbird uses the new version from the next build.".into(),
-            P::Failed => self.fail_reason.clone(),
+            P::Failed => self.failed().map(|i| i.error.clone()).unwrap_or_default(),
             P::Idle | P::Checking | P::Downloading | P::Installing => String::new(),
         }
     }
@@ -129,6 +134,17 @@ impl ComponentUpdates {
 
     pub fn shows_later(&self) -> bool {
         matches!(self.phase, P::Ready | P::Waiting | P::Failed | P::Installed)
+    }
+
+    /// Why a component's own button in Tools > Components can't run now.
+    pub fn row_blocked(&self) -> Option<&'static str> {
+        match self.phase {
+            P::Checking => Some("Wait for the check to finish."),
+            P::Downloading => Some("Wait for the downloads to finish."),
+            P::Waiting => Some("An update is already waiting to install."),
+            P::Installing => Some("Wait for the update to finish installing."),
+            P::Idle | P::Ready | P::Installed | P::Failed => None,
+        }
     }
 
     pub fn install_text(&self) -> &'static str {

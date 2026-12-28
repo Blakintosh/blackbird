@@ -115,6 +115,9 @@ pub struct StockFacts {
 /// The local "Use directly" rules, used when the Stock Library can't answer (BB-COMP-05).
 pub fn use_directly(dragon: &DragonFacts, stock: &StockFacts, use_dragon: bool) -> (bool, String) {
     let no = |text: String| (false, text);
+    if !dragon.found && dragon.dev_build {
+        return no(format!("{OVERRIDE_VARIABLE} names a Dragon that isn't there, so builds use the stock linker."));
+    }
     if !dragon.found {
         return no("Dragon isn't installed, so only the stock linker is available.".into());
     }
@@ -197,18 +200,19 @@ impl ComponentIo {
         rows.extend(crucible.map(crucible_row));
         rows.extend([dragon_row, stock_row, self.scan_ultrasound(), radiant_row(&bin, stock.installed)]);
         // The Stock Library's verdict is the one Apex and Radiant show; when it answers, this view shows the same,
-        // except a yes while the stock linker is chosen here, which it can't know.
+        // except a yes while builds here use the stock linker, which it can't know.
+        let use_dragon_now = use_dragon && dragon.found;
         let (on, reason) = stock
             .exe
             .as_deref()
             .and_then(|exe| self.stock_verdict(exe, &tools))
-            .filter(|(on, _)| use_dragon || !on)
+            .filter(|(on, _)| use_dragon_now || !on)
             .unwrap_or_else(|| use_directly(&dragon, &stock, use_dragon));
         ComponentsReport {
             module_capabilities: dragon.module_capabilities,
             install_path: self.game_path.clone(),
             rows,
-            use_dragon: use_dragon && dragon.found,
+            use_dragon: use_dragon_now,
             use_directly: on,
             use_directly_reason: reason,
         }
@@ -262,7 +266,7 @@ impl ComponentIo {
                 },
             )
             .get("Get Dragon", DRAGON_URL);
-            return (row, DragonFacts::default());
+            return (row, DragonFacts { dev_build: named.is_some(), ..DragonFacts::default() });
         }
         let exe = configured;
         let dev = dragon::is_override(override_var, &exe);

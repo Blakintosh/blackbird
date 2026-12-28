@@ -17,12 +17,12 @@ use crate::text::{compare_versions, normalize_bundle_path};
 impl ComponentIo {
     /// Where the files `spec`'s install replaces are kept until the new version has proved it runs.
     pub(super) fn backups(&self, spec: &ComponentSpec) -> PathBuf {
-        self.download_folder.join(spec.id).join("backup")
+        self.downloads(spec).join("backup")
     }
 
     /// Swaps the component in and checks the new exe runs; on any failure every file is put back. None, or why in
-    /// a sentence.
-    pub fn install(&self, item: &UpdateItem) -> Option<String> {
+    /// a sentence. The caller has the Mod Tools reserved and an earlier install recovered.
+    pub(super) fn install(&self, item: &UpdateItem) -> Option<String> {
         let spec = item.spec;
         let root = std::path::absolute(self.root_of(spec)).unwrap_or_else(|_| self.root_of(spec));
         let exe = self.exe_of(spec);
@@ -30,14 +30,6 @@ impl ComponentIo {
         let Some(bundle) = item.bundle_path.as_deref() else {
             return Some(format!("The update doesn't contain {}. Nothing was changed.", spec.exe_path));
         };
-
-        // One that couldn't be undone still needs the copies this one would replace.
-        if self.recover(spec).is_err() {
-            return Some(format!(
-                "An earlier update of {} couldn't be undone yet. Close it, then try again.",
-                spec.display_name
-            ));
-        }
 
         let mut placed = Vec::new();
         let result = self.try_install(item, bundle, &root, &exe, &mut placed);
@@ -48,7 +40,7 @@ impl ComponentIo {
             Ok(Some(refusal)) => return Some(refusal),
             Ok(None) => {}
             Err(error) => {
-                let undone = journal::undo(&backups).is_ok();
+                let undone = journal::undo(&backups, &root).is_ok();
                 self.log(&format!(
                     "Install of {} failed: {error}{}",
                     item.title(),
@@ -67,8 +59,14 @@ impl ComponentIo {
         // The component's own daily cache still says the old version is installed.
         feed::try_delete(&self.registry.update_cache(spec.id));
 
-        if let Some(problem) = self.verify(item, &exe) {
-            let undone = journal::undo(&backups).is_ok();
+        // An install that could still be undone by the next check isn't done either.
+        let problem = self.verify(item, &exe).or_else(|| {
+            let error = journal::forget(&backups).err()?;
+            self.log(&format!("{}: its backup couldn't be removed: {error}", item.title()));
+            Some("couldn't be kept, because its backup is in use".into())
+        });
+        if let Some(problem) = problem {
+            let undone = journal::undo(&backups, &root).is_ok();
             self.log(&format!(
                 "{} didn't verify after install: the new {} {problem}{}",
                 item.title(),
@@ -86,10 +84,6 @@ impl ComponentIo {
             });
         }
 
-        if let Err(error) = journal::forget(&backups) {
-            // Left behind, it would undo this install at the next check.
-            self.log(&format!("{} was installed, but its backup couldn't be removed: {error}", item.title()));
-        }
         for p in placed.iter().filter(|p| p.had_old) {
             feed::try_delete(&with_suffix(&p.target, ".old"));
         }

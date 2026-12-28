@@ -58,10 +58,13 @@ pub struct UpdateItem {
     pub bundle_url: String,
     pub bundle_size: u64,
     pub digest: String,
+    /// The program the check found, by its SHA-256. The update is for that one and no other.
+    pub replaces: String,
     pub bundle_path: Option<PathBuf>,
     pub state: ItemState,
     /// 0..=1 while downloading.
     pub progress: f64,
+    /// Why it failed, as a sentence.
     pub error: String,
 }
 
@@ -91,9 +94,22 @@ impl UpdateItem {
         self.state == ItemState::Installed
     }
 
-    /// The row's Install button: downloaded, and nothing is working on it.
-    pub fn can_install_now(&self) -> bool {
-        self.bundle_path.is_some() && matches!(self.state, ItemState::Ready | ItemState::Failed)
+    /// The row's button: the update is downloaded, or its download failed and can be tried again.
+    pub fn install_text(&self) -> Option<&'static str> {
+        match self.state {
+            ItemState::Ready => Some("Update"),
+            ItemState::Failed => Some("Try again"),
+            _ => None,
+        }
+    }
+
+    /// What failed: "Couldn't download Dragon 1.0.1".
+    pub(super) fn failure(&self) -> String {
+        if self.bundle_path.is_none() {
+            format!("Couldn't download {}", self.title())
+        } else {
+            format!("Couldn't update {}", self.name())
+        }
     }
 
     /// The release notes link opens only https pages.
@@ -108,6 +124,7 @@ impl UpdateItem {
             ItemState::Downloading => format!("Downloading… {}%", (self.progress * 100.0) as i32),
             ItemState::Installing => "Installing…".into(),
             ItemState::Installed => format!("Updated to {}", self.latest),
+            ItemState::Failed if self.bundle_path.is_none() => format!("{}. {}", self.failure(), self.error),
             ItemState::Failed => self.error.clone(),
             ItemState::Available | ItemState::Ready => match self.current.as_deref().filter(|c| !c.is_empty()) {
                 Some(current) => format!("{} available · you have {current}", self.latest),
@@ -163,6 +180,10 @@ pub enum ComponentEvent {
         id: String,
         error: Option<String>,
     },
+    /// The component isn't the one the check found any more, so its update wasn't installed.
+    Changed {
+        id: String,
+    },
     /// Later, Don't wait or Close.
     Later,
     /// The flyout closed.
@@ -175,7 +196,8 @@ pub enum ComponentEffect {
     ProbeBusy {
         after: Duration,
     },
-    /// Clean leftovers and check every installed component; answer [`ComponentEvent::Checked`].
+    /// Clean leftovers and check every installed component; answer [`ComponentEvent::Checked`], or `BusyProbed` when
+    /// something has the tools by now.
     RunChecks {
         user_asked: bool,
     },
@@ -187,7 +209,7 @@ pub enum ComponentEffect {
         after: Duration,
         purpose: ProbePurpose,
     },
-    /// Install one; answer [`ComponentEvent::Installed`].
+    /// Install one; answer [`ComponentEvent::Installed`] or [`ComponentEvent::Changed`].
     Install(UpdateItem),
     Log(String),
     /// Files were replaced: look for Dragon again and rewrite `blackbird.json` (BB-COMP-14).
@@ -205,13 +227,13 @@ pub struct ComponentUpdates {
     /// Counts what the watcher has been asked to look at, so an answer to an earlier question is dropped.
     watch_round: u32,
     blocker: String,
-    fail_title: String,
-    fail_reason: String,
     pending_id: Option<String>,
     check_user_asked: bool,
     /// What the current download or install round still has to do, and what it set out to do.
     queue: Vec<String>,
     round: Vec<String>,
+    /// A component changed since the check, so this round ends with a new one.
+    recheck: bool,
 }
 
 impl ComponentUpdates {
@@ -268,7 +290,8 @@ impl ComponentUpdates {
                 } else {
                     self.items = updates;
                     self.snoozed = false;
-                    self.download_all(fx);
+                    let all = self.items.iter().map(|i| i.id().to_string()).collect();
+                    self.download(all, fx);
                 }
             }
             ComponentEvent::DownloadProgress { id, progress } => {
@@ -289,10 +312,8 @@ impl ComponentUpdates {
                         Err(why) => {
                             let title = item.title();
                             item.state = ItemState::Failed;
-                            item.error = format!("Couldn't download {title}. {}.", capitalize(&why));
+                            item.error = format!("{}.", capitalize(&why));
                             fx.push(ComponentEffect::Log(format!("Download of {title} failed: {why}")));
-                            self.fail_title = format!("Couldn't download {title}");
-                            self.fail_reason = format!("{}.", capitalize(&why));
                         }
                     }
                 }
@@ -316,12 +337,21 @@ impl ComponentUpdates {
                         None => item.state = ItemState::Installed,
                         Some(error) => {
                             item.state = ItemState::Failed;
-                            item.error.clone_from(&error);
-                            self.fail_title = format!("Couldn't update {}", item.name());
-                            self.fail_reason = error;
+                            item.error = error;
                         }
                     }
                 }
+                self.next_install(fx);
+            }
+            ComponentEvent::Changed { id } if self.phase == P::Installing && self.queue.first() == Some(&id) => {
+                self.queue.remove(0);
+                if let Some(at) = self.items.iter().position(|i| i.id() == id) {
+                    let title = self.items.remove(at).title();
+                    fx.push(ComponentEffect::Log(format!(
+                        "{title} wasn't installed: its files changed since the check."
+                    )));
+                }
+                self.recheck = true;
                 self.next_install(fx);
             }
             ComponentEvent::Later => self.later(),
@@ -334,7 +364,8 @@ impl ComponentUpdates {
             ComponentEvent::BusyProbed(_)
             | ComponentEvent::Checked { .. }
             | ComponentEvent::Downloaded { .. }
-            | ComponentEvent::Installed { .. } => {}
+            | ComponentEvent::Installed { .. }
+            | ComponentEvent::Changed { .. } => {}
         }
     }
 
@@ -360,9 +391,9 @@ impl ComponentUpdates {
         fx.push(ComponentEffect::ProbeBusy { after: Duration::ZERO });
     }
 
-    fn download_all(&mut self, fx: &mut Vec<ComponentEffect>) {
+    fn download(&mut self, ids: Vec<String>, fx: &mut Vec<ComponentEffect>) {
         self.phase = ComponentPhase::Downloading;
-        self.queue = self.items.iter().filter(|i| i.bundle_path.is_none()).map(|i| i.id().to_string()).collect();
+        self.queue = ids;
         self.next_download(fx);
     }
 
@@ -376,12 +407,16 @@ impl ComponentUpdates {
             }
             return;
         }
-        if self.items.iter().any(|i| i.state == ItemState::Failed) {
-            self.phase = ComponentPhase::Failed;
-        } else {
-            self.phase = ComponentPhase::Ready;
+        self.phase = self.resting();
+        if self.phase == ComponentPhase::Ready {
             self.start_watch(fx);
         }
+    }
+
+    /// The phase while updates wait for the user: Failed as long as one of them has failed.
+    fn resting(&self) -> ComponentPhase {
+        let failed = self.items.iter().any(|i| i.state == ItemState::Failed);
+        if failed { ComponentPhase::Failed } else { ComponentPhase::Ready }
     }
 
     /// What's in the way of the install just asked for: it waits for that, or starts.
@@ -389,8 +424,11 @@ impl ComponentUpdates {
         if !matches!(self.phase, ComponentPhase::Ready | ComponentPhase::Failed) {
             return;
         }
+        let targets = self.install_targets(only.as_deref());
+        for item in self.items.iter_mut().filter(|i| targets.iter().any(|id| id == i.id())) {
+            item.state = ItemState::Ready;
+        }
         let Some(blocker) = blocker else {
-            let targets = self.install_targets(only.as_deref());
             self.apply_installs(targets, fx);
             return;
         };
@@ -413,17 +451,17 @@ impl ComponentUpdates {
         if !matches!(self.phase, ComponentPhase::Ready | ComponentPhase::Failed) {
             return;
         }
+        let wanted = |i: &UpdateItem| id.as_deref().is_none_or(|id| i.id() == id);
         // A download that failed is tried again first; the install is the click after it.
-        if self.items.iter().any(|i| i.bundle_path.is_none()) {
-            self.download_all(fx);
+        let missing: Vec<String> =
+            self.items.iter().filter(|i| wanted(i) && i.bundle_path.is_none()).map(|i| i.id().to_string()).collect();
+        if !missing.is_empty() {
+            self.download(missing, fx);
             return;
         }
         let ids = self.install_targets(id.as_deref());
         if ids.is_empty() {
             return;
-        }
-        for item in self.items.iter_mut().filter(|i| i.state == ItemState::Failed && i.bundle_path.is_some()) {
-            item.state = ItemState::Ready;
         }
         fx.push(ComponentEffect::ProbeBlocker {
             ids,
@@ -483,12 +521,14 @@ impl ComponentUpdates {
         }
         let round: Vec<&UpdateItem> = self.items.iter().filter(|i| self.round.contains(&i.id().to_string())).collect();
         let done: Vec<String> = round.iter().filter(|i| i.is_installed()).map(|i| i.title()).collect();
-        let failures = round.iter().filter(|i| i.state == ItemState::Failed).count();
         if !done.is_empty() {
             self.status_text = format!("{} {} installed.", join_and(&done), if done.len() == 1 { "is" } else { "are" });
             fx.push(ComponentEffect::NotifyInstalled);
         }
-        if failures > 0 {
+        if std::mem::take(&mut self.recheck) {
+            self.phase = P::Idle;
+            self.check(true, true, fx);
+        } else if self.resting() == P::Failed {
             self.phase = P::Failed;
         } else if self.items.iter().any(|i| !i.is_installed()) {
             // One was installed from Tools > Components; the other still waits for the user.
@@ -512,7 +552,7 @@ impl ComponentUpdates {
         self.snoozed = true;
         self.blocker.clear();
         if self.phase == ComponentPhase::Waiting {
-            self.phase = ComponentPhase::Ready;
+            self.phase = self.resting();
         }
     }
 }

@@ -9,9 +9,10 @@ use std::time::Duration;
 use bb_core::build::dragon;
 
 use super::contract::{self, FeedRelease, parse_check, with_feed};
-use super::registry::{RegistryPaths, read_text_field};
+use super::registry::{RegistryPaths, install_hash, read_text_field};
 use super::spec::{ComponentSpec, ULTRASOUND, specs};
 use super::watch::{ComponentEffect, ComponentEvent, UpdateItem};
+use crate::app::io::with_suffix as beside;
 use crate::feed::{self, BundleProblem, FEED_TIMEOUT, FetchError, Location};
 use crate::runner::{CLI_TIMEOUT, PROBE_TIMEOUT, ToolRunner};
 use crate::text::{compare_versions, join_and, normalize_bundle_path};
@@ -107,7 +108,7 @@ pub struct ComponentIo {
     pub game_path: String,
     pub tools_path: String,
     pub registry: RegistryPaths,
-    /// Where bundles are downloaded: `%TEMP%\gscode-updates`.
+    /// Where bundles are downloaded: `%TEMP%\gscode-updates`, with a folder per install in it.
     pub download_folder: PathBuf,
     pub log_file: Option<PathBuf>,
     /// `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`).
@@ -140,6 +141,11 @@ impl ComponentIo {
         }
     }
 
+    /// Where a component's bundle and backups are kept for this install.
+    pub(super) fn downloads(&self, spec: &ComponentSpec) -> PathBuf {
+        self.download_folder.join(install_hash(&self.root_of(spec).to_string_lossy())).join(spec.id)
+    }
+
     pub fn exe_of(&self, spec: &ComponentSpec) -> PathBuf {
         let path = self.root_of(spec).join(normalize_bundle_path(spec.exe_path).replace('/', "\\"));
         std::path::absolute(&path).unwrap_or(path)
@@ -164,10 +170,14 @@ impl ComponentIo {
                 self.waiter.wait(after);
                 send(ComponentEvent::BusyProbed(self.busy.busy_reason()));
             }
-            ComponentEffect::RunChecks { user_asked } => {
-                let (updates, summary) = self.check_all(user_asked);
-                send(ComponentEvent::Checked { updates, summary });
-            }
+            ComponentEffect::RunChecks { user_asked } => match self.clean_leftovers() {
+                Ok(()) => {
+                    let (updates, summary) = self.check_all(user_asked);
+                    send(ComponentEvent::Checked { updates, summary });
+                }
+                // Something took the tools since the last look, so the check goes back to waiting.
+                Err(busy) => send(ComponentEvent::BusyProbed(Some(busy))),
+            },
             ComponentEffect::Download(item) => {
                 let id = item.id().to_string();
                 let result = self.download(&item, &mut |progress| {
@@ -179,21 +189,39 @@ impl ComponentIo {
                 self.waiter.wait(after);
                 send(ComponentEvent::BlockerProbed { purpose, blocker: self.blocker(&ids) });
             }
-            ComponentEffect::Install(item) => {
-                // The files are swapped only while nothing else uses the tools: a build may have started since the check.
-                let error = match self.busy.reserve() {
-                    // Another program may have opened the files since the last look, or since the item before this one.
-                    Ok(_held) => match self.in_use.in_use_reason(&self.root_of(item.spec), &[item.spec]) {
-                        Some(blocker) => Some(blocker),
-                        None => self.install(&item),
-                    },
-                    Err(busy) => Some(format!("{}. Try again when that finishes.", crate::text::capitalize(&busy))),
-                };
-                send(ComponentEvent::Installed { id: item.id().to_string(), error });
-            }
+            ComponentEffect::Install(item) => send(self.install_if_free(&item)),
             ComponentEffect::Log(message) => self.log(&message),
             ComponentEffect::NotifyInstalled => {}
         }
+    }
+
+    /// Installs `item` with the tools reserved, if its files are free and still the ones the check saw.
+    fn install_if_free(&self, item: &UpdateItem) -> ComponentEvent {
+        let (id, spec) = (item.id().to_string(), item.spec);
+        let refused = |why: String| ComponentEvent::Installed { id: id.clone(), error: Some(why) };
+        // A build may have started since the last look.
+        let _held = match self.busy.reserve() {
+            Ok(held) => held,
+            Err(busy) => {
+                return refused(format!("{}. Try again when that finishes.", crate::text::capitalize(&busy)));
+            }
+        };
+        // Another program may have opened the files since then, or since the item before this one.
+        if let Some(blocker) = self.in_use.in_use_reason(&self.root_of(spec), &[spec]) {
+            return refused(blocker);
+        }
+        // One that couldn't be undone still needs the copies this one would replace.
+        if self.recover(spec).is_err() {
+            return refused(format!(
+                "An earlier update of {} couldn't be undone yet. Close it, then try again.",
+                spec.display_name
+            ));
+        }
+        // Verifying the game's files puts Treyarch's converter back over Ultrasound, and that one is never replaced.
+        if feed::sha256_hex(&self.exe_of(spec)).ok().as_ref() != Some(&item.replaces) {
+            return ComponentEvent::Changed { id };
+        }
+        ComponentEvent::Installed { error: self.install(item), id }
     }
 
     /// What blocks installing `ids` now: a build or upload, or a process holding their files.
@@ -220,9 +248,8 @@ impl ComponentIo {
 
     // ── Checking ────────────────────────────────────────────────────────────
 
-    /// Cleans leftovers, then checks every installed component. Returns the updates and the summary line.
+    /// Checks every installed component. Returns the updates and the summary line.
     pub fn check_all(&self, user_asked: bool) -> (Vec<UpdateItem>, String) {
-        self.clean_leftovers();
         let mut updates = Vec::new();
         let mut installed = Vec::new();
         let mut failed = Vec::new();
@@ -259,6 +286,7 @@ impl ComponentIo {
     }
 
     fn check_one(&self, spec: &'static ComponentSpec, exe: &Path) -> Result<Option<UpdateItem>, CheckError> {
+        let replaces = feed::sha256_hex(exe).map_err(|e| format!("its program can't be read ({e})"))?;
         // The component's own check (it caches daily and knows its feed). A build that predates the flag answers
         // with usage text or an error that isn't JSON; then the same question is asked of the feed directly.
         let args: Vec<String> = spec.check_args.iter().map(ToString::to_string).collect();
@@ -274,7 +302,8 @@ impl ComponentIo {
             self.log(&format!("{}: its version can't be read, so no update is offered.", spec.display_name));
             return Ok(None);
         };
-        decide_update(spec, &current, info, || self.fetch_release(spec))
+        let update = decide_update(spec, &current, info, || self.fetch_release(spec))?;
+        Ok(update.map(|item| UpdateItem { replaces, ..item }))
     }
 
     /// The installed version when the check didn't say: Dragon's `-capabilities`, the exe's product version, or
@@ -371,16 +400,16 @@ impl ComponentIo {
 
     // ── Downloading ─────────────────────────────────────────────────────────
 
-    /// Downloads and verifies `item`'s bundle to `<download folder>\<id>\`, reusing one already there with the right
+    /// Downloads and verifies `item`'s bundle to its folder for this install, reusing one already there with the right
     /// digest. Errors are phrases ("the download isn't offered over https").
     pub fn download(&self, item: &UpdateItem, progress: &mut dyn FnMut(f64)) -> Result<PathBuf, String> {
-        let folder = self.download_folder.join(item.id());
+        let folder = self.downloads(item.spec);
         let path = folder.join(item.spec.bundle_name(&item.latest));
         if path.is_file() && feed::sha256_hex(&path).is_ok_and(|h| h == item.digest) {
             validate(&path, item.spec)?;
             return Ok(path);
         }
-        let part = crate::app::io::with_suffix(&path, ".part");
+        let part = beside(&path, ".part");
         let result = self.download_part(item, &folder, &part, progress).and_then(|()| {
             std::fs::rename(&part, &path).map_err(|_| "the download stopped; check your connection".to_string())
         });
@@ -423,29 +452,45 @@ impl ComponentIo {
         Ok(())
     }
 
-    /// Clears what an earlier install left beside the components' files, putting back one that was cut off.
-    pub fn clean_leftovers(&self) {
-        for spec in specs() {
-            // It has logged why, and the next check or install tries again.
-            self.recover(spec).ok();
+    /// Clears what an earlier install left beside the components' files, putting back one that was cut off. The tools
+    /// are reserved only when there is something to clear; an error is what has them ("a build is running").
+    pub fn clean_leftovers(&self) -> Result<(), String> {
+        let left: Vec<_> = specs().into_iter().filter(|spec| self.has_leftovers(spec)).collect();
+        if left.is_empty() {
+            return Ok(());
         }
+        let _held = self.busy.reserve()?;
+        for spec in left {
+            // One that's running keeps its files until the next check or install.
+            if self.in_use.in_use_reason(&self.root_of(spec), &[spec]).is_none() {
+                // It has logged why, and the next check or install tries again.
+                self.recover(spec).ok();
+            }
+        }
+        Ok(())
+    }
+
+    fn has_leftovers(&self, spec: &ComponentSpec) -> bool {
+        self.backups(spec).exists()
+            || self.targets(spec).iter().any(|t| beside(t, ".old").is_file() || beside(t, ".new").is_file())
+    }
+
+    /// Where `spec`'s files go in this install.
+    fn targets(&self, spec: &ComponentSpec) -> Vec<PathBuf> {
+        let root = self.root_of(spec);
+        spec.files.iter().map(|f| root.join(normalize_bundle_path(f.path).replace('/', "\\"))).collect()
     }
 
     /// Undoes an install of `spec` that was cut off or couldn't be put back, from its journal or else from the `.old`
     /// files beside the new ones, then clears those. An error (logged) means it still has to be undone.
     pub(super) fn recover(&self, spec: &ComponentSpec) -> std::io::Result<()> {
-        let undone = super::journal::undo(&self.backups(spec)).inspect_err(|error| {
+        let undone = super::journal::undo(&self.backups(spec), &self.root_of(spec)).inspect_err(|error| {
             self.log(&format!("{}: an earlier install couldn't be undone: {error}", spec.display_name));
         })?;
         if undone {
             self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
         }
-        let beside = |target: &Path, suffix| crate::app::io::with_suffix(target, suffix);
-        let targets: Vec<PathBuf> = spec
-            .files
-            .iter()
-            .map(|f| self.root_of(spec).join(normalize_bundle_path(f.path).replace('/', "\\")))
-            .collect();
+        let targets = self.targets(spec);
         let has_old = |t: &PathBuf| beside(t, ".old").is_file();
         let cut_off = targets.iter().any(|t| has_old(t) && !t.is_file())
             || (targets.iter().any(has_old) && targets.iter().any(|t| beside(t, ".new").is_file()));
@@ -555,6 +600,7 @@ pub(crate) fn decide_update(
         bundle_url: bundle_url.unwrap_or_default(),
         bundle_size: size,
         digest,
+        replaces: String::new(),
         bundle_path: None,
         state: super::watch::ItemState::Available,
         progress: 0.0,

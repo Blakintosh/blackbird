@@ -142,6 +142,10 @@ fn bb_comp_04_dragon_variants() {
     let missing_dev = io(dir.path(), carrying, Some("C:\\dev\\dragon.exe".into())).scan(true, None, "1");
     assert_eq!(row(&missing_dev, "dragon").state_text, "dev build missing");
     assert_eq!(
+        missing_dev.use_directly_reason,
+        "BLACKBIRD_DRAGON names a Dragon that isn't there, so builds use the stock linker."
+    );
+    assert_eq!(
         row(&missing_dev, "dragon").detail,
         "BLACKBIRD_DRAGON names C:\\dev\\dragon.exe, which doesn't exist, so builds use the stock linker."
     );
@@ -192,22 +196,27 @@ fn bb_comp_05_stock_library_verdict_wins() {
 
     let dir = tempfile::tempdir().unwrap();
     put(dir.path(), "bin/stocklib/stocklib.exe");
-    let report = io(
-        dir.path(),
-        |_, args| match args[0].as_str() {
-            "status" => CliResult {
-                started: true,
-                exit_code: 0,
-                stdout: "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Stock assets link by name.\"}}}"
-                    .into(),
-                stderr: String::new(),
-            },
-            _ => CliResult::not_started(),
+    put(dir.path(), "bin/dragon.exe");
+    let says_yes = |_: &Path, args: &[String]| match args[0].as_str() {
+        "status" => CliResult {
+            started: true,
+            exit_code: 0,
+            stdout: "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Stock assets link by name.\"}}}".into(),
+            stderr: String::new(),
         },
-        None,
-    )
-    .scan(true, None, "1");
-    assert_eq!((report.use_directly, report.use_directly_reason.as_str()), (true, "Stock assets link by name."));
+        _ => CliResult::not_started(),
+    };
+    let report = io(dir.path(), says_yes, None).scan(true, None, "1");
+    assert_eq!(
+        (report.use_dragon, report.use_directly, report.use_directly_reason.as_str()),
+        (true, true, "Stock assets link by name.")
+    );
+    // It judges the installed Dragon, but builds here would use one that isn't there.
+    let missing = io(dir.path(), says_yes, Some("C:\\dev\\dragon.exe".into())).scan(true, None, "1");
+    assert_eq!(
+        (missing.use_dragon, missing.use_directly, missing.use_directly_reason.as_str()),
+        (false, false, "BLACKBIRD_DRAGON names a Dragon that isn't there, so builds use the stock linker.")
+    );
 }
 
 #[test]

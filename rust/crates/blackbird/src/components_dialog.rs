@@ -84,15 +84,18 @@ fn show(updates: Entity<Updates>, window: &mut Window, cx: &mut App) {
                 RowState::Attention => Glyph::new(Icon::Warning, Some(Intent::Caution), ""),
                 RowState::Missing => Glyph::new(Icon::CircleDashed, None, ""),
             };
-            let install = update.as_ref().filter(|u| u.can_install_now()).map(|item| {
-                let (updates, id) = (updates.clone(), item.id().to_string());
-                Button::new(SharedString::from(format!("update-{}", row.id)), "Update")
+            let install = update.as_ref().and_then(|item| item.install_text()).map(|label| {
+                let (updates, id) = (updates.clone(), row.id);
+                let button = Button::new(SharedString::from(format!("update-{id}")), label)
                     .kind(ButtonKind::Primary)
-                    .size(ControlSize::Compact)
-                    .on_click(move |_, _, cx| {
-                        let id = Some(id.clone());
+                    .size(ControlSize::Compact);
+                match u.comps.row_blocked() {
+                    Some(reason) => button.disabled(reason),
+                    None => button.on_click(move |_, _, cx| {
+                        let id = Some(id.to_string());
                         updates.update(cx, |u, cx| u.comp_event(ComponentEvent::Install { id }, cx));
-                    })
+                    }),
+                }
             });
             // Get is hidden while an update shows.
             let get = row.action.filter(|_| update.is_none()).map(|(label, url)| {
