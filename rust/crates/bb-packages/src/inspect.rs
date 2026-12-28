@@ -47,7 +47,7 @@ pub struct Inspection {
     pub duplicates: Vec<Duplicate>,
     /// The version installed now, when a package with this name is ("" when it has no version).
     pub installed: Option<String>,
-    /// What was looked at, so an install can tell that the ZIP has changed since.
+    /// What all of this was worked out from, so an install can tell that some of it has changed since.
     pub(crate) fingerprint: String,
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn read(package: &Path, activity: &Activity, unpack: Option<&Path>) -
 pub fn inspect(tools: &Path, package: &Path, activity: &Activity) -> Result<Inspection> {
     let state = State::load(tools)?;
     let mut contents = read(package, activity, None)?;
-    let (info, fingerprint) = (contents.info.clone(), contents.fingerprint());
+    let info = contents.info.clone();
     let (readme, license) = (contents.readme.take(), contents.license.take());
     let installed =
         state.packages.iter().rfind(|p| p.is_named(&info.name)).map(|p| p.version.clone().unwrap_or_default());
@@ -155,6 +155,7 @@ pub fn inspect(tools: &Path, package: &Path, activity: &Activity) -> Result<Insp
     for (file, sha256) in files.iter_mut().zip(&hashes) {
         file.state = plan.compare(&file.path, sha256);
     }
+    let fingerprint = plan.fingerprint();
     let (shared, duplicates) = (plan.shared, plan.duplicates);
     let package = package.to_path_buf();
     Ok(Inspection { package, info, readme, license, files, shared, duplicates, installed, fingerprint })

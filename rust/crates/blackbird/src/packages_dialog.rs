@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bb_packages::{Activity, Inspection, Package, Prefer, Removal};
+use bb_packages::{Activity, Inspection, Outcome, Package, Prefer, Removal};
 use bb_services::lease::{ToolsLease, Work};
 use titanium::prelude::*;
 
@@ -79,6 +79,16 @@ struct Ready {
     license: Option<SharedString>,
 }
 
+impl Ready {
+    fn new(package: Inspection) -> Self {
+        Self {
+            readme: package.readme.as_deref().and_then(shown),
+            license: package.license.as_deref().and_then(shown),
+            package,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum View {
     Installed,
@@ -139,7 +149,7 @@ impl Packages {
         self.message = None;
         self.error = None;
         let (tools, activity, lease) = (self.tools.clone(), self.activity.clone(), self.lease.clone());
-        let work = cx.guarded_spawn(async move {
+        let work = cx.guarded_try(async move {
             // Held here, so closing the dialog doesn't let a build in before the files are in place.
             let result = match lease.take(Work::Packages) {
                 Ok(_held) => work(&tools, &activity),
@@ -148,15 +158,18 @@ impl Packages {
             (result, bb_packages::installed(&tools))
         });
         self.task = Some(cx.spawn(async move |this, cx| {
-            let (result, installed) = work.await;
+            let finished = work.await;
             this.update(cx, |this, cx| {
                 this.ticker = None;
-                match installed.and_then(|installed| {
-                    this.installed = Rc::new(installed);
-                    result
-                }) {
-                    Ok(result) => done(this, result),
-                    Err(error) => this.failed(&error),
+                match finished {
+                    Some((result, installed)) => match installed.and_then(|installed| {
+                        this.installed = Rc::new(installed);
+                        result
+                    }) {
+                        Ok(result) => done(this, result),
+                        Err(error) => this.failed(&error),
+                    },
+                    None => this.panicked(),
                 }
                 cx.notify();
             })
@@ -178,6 +191,23 @@ impl Packages {
         if !self.activity.is_cancelled() {
             self.error = Some(format!("{error:#}.").into());
         }
+        self.step_back();
+    }
+
+    /// The same for work that panicked, which is said even after Cancel.
+    fn panicked(&mut self) {
+        let crash_log = bb_services::logs::data_dir().join("crash.log");
+        self.error = Some(
+            format!(
+                "This stopped unexpectedly. Open Packages again to undo anything left half done. Details are in {}.",
+                crash_log.display()
+            )
+            .into(),
+        );
+        self.step_back();
+    }
+
+    fn step_back(&mut self) {
         self.view = match &self.view {
             View::Installing(ready) => View::Ready(ready.clone()),
             _ => View::Installed,
@@ -210,16 +240,11 @@ impl Packages {
             },
             |this, (package, edited)| {
                 this.error = put_back(&edited);
-                let ready = Ready {
-                    readme: package.readme.as_deref().and_then(shown),
-                    license: package.license.as_deref().and_then(shown),
-                    package,
-                };
                 this.prefer = Prefer::Newest;
                 this.show_shared = false;
                 this.show_left_out = false;
                 this.show_duplicates = false;
-                this.view = View::Ready(Rc::new(ready));
+                this.view = View::Ready(Rc::new(Ready::new(package)));
             },
         );
     }
@@ -240,9 +265,17 @@ impl Packages {
         self.run(
             cx,
             move |tools, activity| bb_packages::install(tools, &package, prefer, activity),
-            |this, done| {
-                this.view = View::Installed;
-                this.message = Some(with_kept(format!("Installed {}.", titled(&done.package)), &done.previous));
+            |this, outcome| match outcome {
+                Outcome::Installed(done) => {
+                    this.view = View::Installed;
+                    this.message = Some(with_kept(format!("Installed {}.", titled(&done.package)), &done.previous));
+                }
+                Outcome::Changed(package) => {
+                    this.view = View::Ready(Rc::new(Ready::new(*package)));
+                    this.error = Some(
+                        "The package or your files changed since this was checked, so nothing was installed. This is what installing it does now.".into(),
+                    );
+                }
             },
         );
     }
@@ -251,7 +284,7 @@ impl Packages {
         self.view = View::Removing;
         self.run(
             cx,
-            move |tools, _| bb_packages::remove(tools, package.id).map(|removal| (package, removal)),
+            move |tools, _| bb_packages::remove(tools, &package).map(|removal| (package, removal)),
             |this, (package, removal)| {
                 this.view = View::Installed;
                 this.message = Some(with_kept(format!("Removed {}.", titled(&package)), &removal));

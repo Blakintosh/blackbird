@@ -69,6 +69,8 @@ pub(crate) struct Plan<'a> {
     /// The files looked at so far, by lower-case path, with the SHA-256 of what is there.
     live: BTreeMap<String, (String, Option<String>)>,
     gdts: BTreeMap<String, LiveGdt>,
+    /// Everything read so far that decides what the change does, for [`Plan::fingerprint`].
+    seen: Vec<String>,
     pub shared: Vec<Shared>,
     pub duplicates: Vec<Duplicate>,
 }
@@ -86,6 +88,7 @@ impl<'a> Plan<'a> {
         let expected = Merge::new(&sources, &state.elsewhere).files();
         let mut plan = Self {
             tools,
+            seen: vec![format!("{state:?}")],
             old: state.clone(),
             state,
             sources,
@@ -99,9 +102,21 @@ impl<'a> Plan<'a> {
             if let Some(text) = text.as_ref().filter(|t| **t != expected) {
                 plan.keep_edits(&path, &expected, text)?;
             }
+            plan.saw(&path, text.as_ref().map(|t| hash_bytes(&encode(t))).as_deref());
             plan.gdts.insert(key, LiveGdt { path, expected: Some(expected), text });
         }
         Ok(plan)
+    }
+
+    /// Notes what is at `path` now.
+    fn saw(&mut self, path: &str, sha256: Option<&str>) {
+        self.seen.push(format!("{path} {sha256:?} {}", modified(&join(self.tools, path))));
+    }
+
+    /// Stands for everything the plan was made from: the package, what is installed, and the files and GDTs it meets.
+    /// Which versions are preferred isn't part of it.
+    pub fn fingerprint(&self) -> String {
+        hash_bytes(self.seen.join("\n").as_bytes())
     }
 
     /// Assets the user changed, added or deleted in a GDT stay that way.
@@ -149,6 +164,7 @@ impl<'a> Plan<'a> {
         let target = join(self.tools, path);
         ensure!(!target.is_dir(), "{} is a folder, and the package has a file with that name", target.display());
         let sha256 = target.exists().then(|| hash(&target)).transpose()?;
+        self.saw(path, sha256.as_deref());
         let layers = self.state.files.entry(key.clone()).or_default();
         let last = layers.last().map(|l| l.sha256.clone());
         match &sha256 {
@@ -170,6 +186,7 @@ impl<'a> Plan<'a> {
 
     /// Adds a package, in place of any version of it that is installed.
     pub fn add(&mut self, contents: Contents, prefer: Prefer) -> Result<Package> {
+        self.seen.push(contents.fingerprint());
         let info = contents.info;
         let package = Package {
             id: self.state.packages.iter().map(|p| p.id).max().unwrap_or_default() + 1,
@@ -194,7 +211,7 @@ impl<'a> Plan<'a> {
                 _ => self.add_file(layer, prefer, is_previous)?,
             }
         }
-        self.add_gdts(gdts, prefer, is_previous);
+        self.add_gdts(gdts, prefer, is_previous)?;
         for id in previous {
             self.remove(id)?;
         }
@@ -246,6 +263,7 @@ impl<'a> Plan<'a> {
         }
         let target = join(self.tools, path);
         let text = read(&target)?;
+        self.saw(path, text.as_ref().map(|t| hash_bytes(&encode(t))).as_deref());
         if let Some(text) = &text {
             let Some(gdt) = Gdt::parse(text.clone()) else { return Ok(false) };
             let layer = Layer {
@@ -274,7 +292,7 @@ impl<'a> Plan<'a> {
         self.sources.insert(at.max(floor).min(edits), source);
     }
 
-    fn add_gdts(&mut self, gdts: Vec<Source>, prefer: Prefer, is_previous: impl Fn(&Layer) -> bool) {
+    fn add_gdts(&mut self, gdts: Vec<Source>, prefer: Prefer, is_previous: impl Fn(&Layer) -> bool) -> Result<()> {
         let last = self.sources.iter().rposition(|s| is_previous(&s.layer)).unwrap_or_default();
         let floor = self.sources[..last].iter().filter(|s| !is_previous(&s.layer)).count();
         self.sources.retain(|s| !is_previous(&s.layer));
@@ -285,7 +303,8 @@ impl<'a> Plan<'a> {
             .map(|b| (b.key.clone(), (b.kind.clone(), b.name.clone(), b.content.clone())))
             .collect();
         let managed = self.gdts.keys().cloned().collect();
-        let found = duplicates::find(self.tools, &assets.keys().cloned().collect(), &managed);
+        let found = duplicates::find(self.tools, &assets.keys().cloned().collect(), &managed)?;
+        self.seen.extend(found.iter().map(|asset| format!("{asset:?}")));
         self.state.elsewhere.retain(|k| !assets.contains_key(k));
         self.state.elsewhere.extend(found.iter().map(|(key, _)| key.clone()));
 
@@ -319,6 +338,7 @@ impl<'a> Plan<'a> {
                 Duplicate { kind: kind.clone(), name: name.clone(), file, left_out }
             })
             .collect();
+        Ok(())
     }
 
     pub fn remove(&mut self, id: u32) -> Result<()> {

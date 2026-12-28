@@ -2,11 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result};
 
 use crate::archive::Activity;
 use crate::change::{self, Lock};
-use crate::inspect::{Inspection, read};
+use crate::inspect::{Inspection, inspect, read};
 use crate::plan::{Plan, Prefer, Removal};
 use crate::state::{Package, State};
 
@@ -18,38 +18,57 @@ pub struct Installed {
     pub previous: Removal,
 }
 
+/// What came of asking to install a package.
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    Installed(Installed),
+    /// Nothing was installed: the package or the files it meets aren't as they were reviewed. This is what installing
+    /// it does now.
+    Changed(Box<Inspection>),
+}
+
 /// Installs the package that was looked at, or updates the installed one with the same name.
-pub fn install(tools: &Path, reviewed: &Inspection, prefer: Prefer, activity: &Activity) -> Result<Installed> {
+pub fn install(tools: &Path, reviewed: &Inspection, prefer: Prefer, activity: &Activity) -> Result<Outcome> {
     let _lock = Lock::take(tools)?;
     let (state, _) = change::recover(tools)?;
     state.save(tools)?;
     let result = place(tools, reviewed, state, prefer, activity);
-    if result.is_err() {
+    if !matches!(result, Ok(Some(_))) {
         change::recover(tools).ok();
     }
-    result
+    Ok(match result? {
+        Some(installed) => Outcome::Installed(installed),
+        None => Outcome::Changed(Box::new(inspect(tools, &reviewed.package, activity)?)),
+    })
 }
 
-fn place(tools: &Path, reviewed: &Inspection, state: State, prefer: Prefer, activity: &Activity) -> Result<Installed> {
+/// `None` when what it does isn't what was reviewed any more.
+fn place(
+    tools: &Path,
+    reviewed: &Inspection,
+    state: State,
+    prefer: Prefer,
+    activity: &Activity,
+) -> Result<Option<Installed>> {
     let contents = read(&reviewed.package, activity, Some(tools))?;
-    ensure!(
-        contents.fingerprint() == reviewed.fingerprint,
-        "The ZIP has changed since it was checked. Open it again to see what it does now"
-    );
     let mut plan = Plan::new(tools, state)?;
     let package = plan.add(contents, prefer)?;
+    if plan.fingerprint() != reviewed.fingerprint {
+        return Ok(None);
+    }
     let previous = plan.commit(&backups(tools, &package))?;
-    Ok(Installed { package, previous })
+    Ok(Some(Installed { package, previous }))
 }
 
 /// Removes an installed package. Files other packages have too become their copies.
-pub fn remove(tools: &Path, id: u32) -> Result<Removal> {
+pub fn remove(tools: &Path, package: &Package) -> Result<Removal> {
     let _lock = Lock::take(tools)?;
     let (state, _) = change::recover(tools)?;
-    let folder = state.packages.iter().find(|p| p.id == id).map(|p| backups(tools, p)).unwrap_or_default();
+    // All of it, as another package can have its id by now.
+    state.packages.iter().find(|p| *p == package).context("That package isn't installed any more")?;
     let mut plan = Plan::new(tools, state)?;
-    plan.remove(id)?;
-    plan.commit(&folder)
+    plan.remove(package.id)?;
+    plan.commit(&backups(tools, package))
 }
 
 /// Undoes whatever an install or removal left half done. Returns where it put files the user had saved in the

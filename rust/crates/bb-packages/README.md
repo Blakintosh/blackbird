@@ -7,7 +7,7 @@ Loose files at the root of the zip describe the package: `package.json` (only `n
 ## Installing
 
 1. `inspect` reads the whole package without changing anything. It says which files are new or already there, which files and assets the Mod Tools have a different version of, and which assets the user's own GDTs define.
-2. `install` unpacks into `<tools>\.blackbird\packages\store`. A damaged package or a full disk stops here, before anything in the Mod Tools changes.
+2. `install` unpacks into `<tools>\.blackbird\packages\store`. A damaged package or a full disk stops here, before anything in the Mod Tools changes. So does a package, or files it meets, that changed since `inspect`: `install` then returns what it would do now, to be reviewed again.
 3. The moves to make are written to `packages.json`, then the files move into place. If one can't, everything is put back. An install or removal that was cut off is undone the next time packages are used.
 
 A package with programs in it, or one that writes to `bin`, `gdtdb` or outside the Mod Tools folder, is refused.

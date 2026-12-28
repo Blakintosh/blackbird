@@ -15,6 +15,6 @@ mod tests;
 
 pub use archive::{Activity, PackageInfo, is_package};
 pub use inspect::{FileState, Inspection, PackageFile, inspect};
-pub use install::{Installed, install, installed, recover, remove};
+pub use install::{Installed, Outcome, install, installed, recover, remove};
 pub use plan::{Duplicate, Prefer, Removal, Shared};
 pub use state::Package;

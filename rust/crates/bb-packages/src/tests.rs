@@ -78,7 +78,21 @@ impl Fixture {
     }
 
     fn prefer(&self, package: &Path, prefer: Prefer) -> Package {
-        install(&self.tools, &self.inspect(package), prefer, &Activity::default()).unwrap().package
+        let outcome = self.confirm(&self.inspect(package), prefer);
+        let Outcome::Installed(done) = outcome else { unreachable!("nothing changed, but it says {outcome:?}") };
+        done.package
+    }
+
+    fn confirm(&self, reviewed: &Inspection, prefer: Prefer) -> Outcome {
+        install(&self.tools, reviewed, prefer, &Activity::default()).unwrap()
+    }
+
+    /// What Install says when it's no longer what was reviewed.
+    fn changed(&self, reviewed: &Inspection, prefer: Prefer) -> Inspection {
+        let before = self.files();
+        let Outcome::Changed(now) = self.confirm(reviewed, prefer) else { unreachable!("it was installed") };
+        assert_eq!(self.files(), before);
+        *now
     }
 
     fn inspect(&self, package: &Path) -> Inspection {
@@ -86,7 +100,7 @@ impl Fixture {
     }
 
     fn remove(&self, package: &Package) -> Removal {
-        remove(&self.tools, package.id).unwrap()
+        remove(&self.tools, package).unwrap()
     }
 
     fn error(&self, package: &Path) -> String {
@@ -420,10 +434,44 @@ fn a_package_that_changed_since_it_was_checked_isnt_installed() {
     let package = f.package("a", "1", &[("texture_assets/foo.png", "looked at")]);
     let reviewed = f.inspect(&package);
     f.package("a", "1", &[("texture_assets/foo.png", "something else")]);
-    let error = install(&f.tools, &reviewed, Prefer::Newest, &Activity::default()).unwrap_err();
-    assert!(format!("{error:#}").contains("changed since it was checked"), "{error:#}");
-    assert!(f.files().is_empty());
+    let now = f.changed(&reviewed, Prefer::Newest);
     assert_eq!(f.leftovers(), 0);
+    assert!(matches!(f.confirm(&now, Prefer::Newest), Outcome::Installed(_)));
+    assert_eq!(f.get("texture_assets/foo.png").as_deref(), Some("something else"));
+}
+
+#[test]
+fn a_file_the_review_didnt_know_of_isnt_overwritten() {
+    let f = Fixture::new();
+    let path = "texture_assets/a.png";
+    let package = f.pack("A", NEW, &[(path, "package"), (A, &gdt(&["shared=a", "own=1"]))]);
+    let reviewed = f.inspect(&package);
+    f.put(path, "mine");
+    let reviewed = f.changed(&reviewed, Prefer::Newest);
+    assert_eq!(reviewed.shared, [Shared { name: path.into(), newer: true }]);
+    // Still a conflict, but over newer work than the review was about.
+    f.put(path, "mine, edited");
+    let reviewed = f.changed(&reviewed, Prefer::Newest);
+    f.put("source_data/mine.gdt", &gdt(&["shared=mine"]));
+    let reviewed = f.changed(&reviewed, Prefer::Newest);
+    assert_eq!(reviewed.duplicates.len(), 1);
+    f.install(&f.pack("B", OLD, &[(B, &gdt(&["own=b"]))]));
+    let reviewed = f.changed(&reviewed, Prefer::Package);
+    // The choice of version isn't a change to what was reviewed.
+    assert!(matches!(f.confirm(&reviewed, Prefer::Installed), Outcome::Installed(_)));
+    assert_eq!(f.get(path).as_deref(), Some("mine, edited"));
+}
+
+#[test]
+fn a_package_that_took_anothers_id_isnt_removed_for_it() {
+    let f = Fixture::new();
+    let a = f.install(&f.package("A", "1", &[("texture_assets/a.png", "a")]));
+    f.remove(&a);
+    let b = f.install(&f.package("B", "1", &[("texture_assets/b.png", "b")]));
+    assert_eq!(a.id, b.id);
+    let error = remove(&f.tools, &a).unwrap_err();
+    assert!(format!("{error:#}").contains("isn't installed any more"), "{error:#}");
+    assert_eq!(f.get("texture_assets/b.png").as_deref(), Some("b"));
 }
 
 #[test]
@@ -588,6 +636,15 @@ fn assets_in_the_users_gdts_are_left_out_with_their_whole_family() {
     let pack = f.pack("A", NEW, &[(A, &gdt(&["shared=a", "base=1", "x<base=1", "y<base=1", "own=1"]))]);
     let left_out: Vec<_> = f.inspect(&pack).duplicates.into_iter().map(|d| (d.name, d.left_out)).collect();
     assert_eq!(left_out, [("base".into(), false), ("shared".into(), true), ("x".into(), false)]);
+    let reviewed = f.inspect(&pack);
+    // One that can't be read stops both, rather than count as one without these assets.
+    let mine = join(&f.tools, "source_data/mine.gdt");
+    let open = fs::OpenOptions::new().read(true).share_mode(0).open(&mine).unwrap();
+    assert!(f.error(&pack).contains("mine.gdt"));
+    let error = install(&f.tools, &reviewed, Prefer::Newest, &Activity::default()).unwrap_err();
+    assert!(format!("{error:#}").contains("mine.gdt"), "{error:#}");
+    drop(open);
+    assert_eq!(f.get(A), None);
     let a = f.install(&pack);
     assert_eq!(f.get(A).unwrap(), gdt(&["base=1", "x<base=1", "y<base=1", "own=1"]));
     f.install(&f.pack("B", NEW, &[(B, &gdt(&["b=1"]))]));
