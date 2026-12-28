@@ -65,11 +65,11 @@ fn show(updates: Entity<Updates>, window: &mut Window, cx: &mut App) {
                 .width(Width::Dialog560)
                 .secondary("Check for updates", move |_, cx| check.update(cx, |u, cx| u.check_components(cx)));
         };
-        let status = u.components_status();
+        let status = u.comps.status_text();
         let status = if status.is_empty() {
             format!("Linker in use: {}.", if report.use_dragon { "Dragon" } else { "Stock" })
         } else {
-            status
+            status.to_string()
         };
         let (title, intent) = if report.use_directly {
             ("Use directly is on", Intent::Positive)
@@ -90,7 +90,7 @@ fn show(updates: Entity<Updates>, window: &mut Window, cx: &mut App) {
                     .kind(ButtonKind::Primary)
                     .size(ControlSize::Compact);
                 match u.comps.row_blocked() {
-                    Some(reason) => button.disabled(reason),
+                    Some(reason) => button.disabled(reason).show_reason(),
                     None => button.on_click(move |_, _, cx| {
                         let id = Some(id.to_string());
                         updates.update(cx, |u, cx| u.comp_event(ComponentEvent::Install { id }, cx));

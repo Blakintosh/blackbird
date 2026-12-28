@@ -9,6 +9,8 @@ use std::time::Duration;
 use bb_core::build::dragon;
 
 use super::contract::{self, FeedRelease, parse_check, with_feed};
+use super::install::conflict_text;
+use super::journal::{self, Undone};
 use super::registry::{RegistryPaths, install_hash, read_text_field};
 use super::spec::{ComponentSpec, ULTRASOUND, specs};
 use super::watch::{ComponentEffect, ComponentEvent, UpdateItem};
@@ -171,8 +173,11 @@ impl ComponentIo {
                 send(ComponentEvent::BusyProbed(self.busy.busy_reason()));
             }
             ComponentEffect::RunChecks { user_asked } => match self.clean_leftovers() {
-                Ok(()) => {
-                    let (updates, summary) = self.check_all(user_asked);
+                Ok(conflicts) => {
+                    let (updates, mut summary) = self.check_all(user_asked);
+                    for conflict in conflicts {
+                        summary = format!("{summary} {conflict}");
+                    }
                     send(ComponentEvent::Checked { updates, summary });
                 }
                 // Something took the tools since the last look, so the check goes back to waiting.
@@ -211,17 +216,24 @@ impl ComponentIo {
             return refused(blocker);
         }
         // One that couldn't be undone still needs the copies this one would replace.
-        if self.recover(spec).is_err() {
-            return refused(format!(
-                "An earlier update of {} couldn't be undone yet. Close it, then try again.",
-                spec.display_name
-            ));
+        match self.recover(spec) {
+            Ok(None) => {}
+            Ok(Some(conflict)) => return refused(conflict),
+            Err(_) => {
+                return refused(format!(
+                    "An earlier update of {} couldn't be undone yet. Close it, then try again.",
+                    spec.display_name
+                ));
+            }
         }
         // Verifying the game's files puts Treyarch's converter back over Ultrasound, and that one is never replaced.
         if feed::sha256_hex(&self.exe_of(spec)).ok().as_ref() != Some(&item.replaces) {
             return ComponentEvent::Changed { id };
         }
-        ComponentEvent::Installed { error: self.install(item), id }
+        match Self::open_bundle(item) {
+            Some(bundle) => ComponentEvent::Installed { error: self.install(item, bundle), id },
+            None => ComponentEvent::BundleLost { id },
+        }
     }
 
     /// What blocks installing `ids` now: a build or upload, or a process holding their files.
@@ -453,21 +465,23 @@ impl ComponentIo {
     }
 
     /// Clears what an earlier install left beside the components' files, putting back one that was cut off. The tools
-    /// are reserved only when there is something to clear; an error is what has them ("a build is running").
-    pub fn clean_leftovers(&self) -> Result<(), String> {
+    /// are reserved only when there is something to clear; an error is what has them ("a build is running"). Returns a
+    /// sentence for each component whose files were changed since, so they weren't put back.
+    pub fn clean_leftovers(&self) -> Result<Vec<String>, String> {
         let left: Vec<_> = specs().into_iter().filter(|spec| self.has_leftovers(spec)).collect();
         if left.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let _held = self.busy.reserve()?;
+        let mut conflicts = Vec::new();
         for spec in left {
             // One that's running keeps its files until the next check or install.
             if self.in_use.in_use_reason(&self.root_of(spec), &[spec]).is_none() {
                 // It has logged why, and the next check or install tries again.
-                self.recover(spec).ok();
+                conflicts.extend(self.recover(spec).ok().flatten());
             }
         }
-        Ok(())
+        Ok(conflicts)
     }
 
     fn has_leftovers(&self, spec: &ComponentSpec) -> bool {
@@ -481,38 +495,34 @@ impl ComponentIo {
         spec.files.iter().map(|f| root.join(normalize_bundle_path(f.path).replace('/', "\\"))).collect()
     }
 
-    /// Undoes an install of `spec` that was cut off or couldn't be put back, from its journal or else from the `.old`
-    /// files beside the new ones, then clears those. An error (logged) means it still has to be undone.
-    pub(super) fn recover(&self, spec: &ComponentSpec) -> std::io::Result<()> {
-        let undone = super::journal::undo(&self.backups(spec), &self.root_of(spec)).inspect_err(|error| {
+    /// Undoes an install of `spec` that was cut off or couldn't be put back, then clears what it left beside the files.
+    /// Returns a sentence when files were changed since and stay as they are. An error (logged) means it still has to be
+    /// undone.
+    pub(super) fn recover(&self, spec: &ComponentSpec) -> std::io::Result<Option<String>> {
+        let failed = |error: &std::io::Error| {
             self.log(&format!("{}: an earlier install couldn't be undone: {error}", spec.display_name));
-        })?;
-        if undone {
-            self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
-        }
+        };
         let targets = self.targets(spec);
-        let has_old = |t: &PathBuf| beside(t, ".old").is_file();
-        let cut_off = targets.iter().any(|t| has_old(t) && !t.is_file())
-            || (targets.iter().any(has_old) && targets.iter().any(|t| beside(t, ".new").is_file()));
-        if cut_off {
-            for target in targets.iter().filter(|t| has_old(t)) {
-                if let Err(error) = std::fs::rename(beside(target, ".old"), target) {
-                    self.log(&format!(
-                        "{}: an interrupted install left {} to put back: {error}",
-                        spec.display_name,
-                        target.display()
-                    ));
-                    // Kept for the next try.
-                    return Err(error);
-                }
+        let mut undone = journal::undo(&self.backups(spec), &self.root_of(spec)).inspect_err(failed)?;
+        if undone == Undone::Nothing {
+            // Blackbird 1.0 kept no journal: when its swap was cut off between two renames, the old file is only here.
+            for target in targets.iter().filter(|t| !t.exists() && beside(t, ".old").is_file()) {
+                std::fs::rename(beside(target, ".old"), target).inspect_err(failed)?;
+                undone = Undone::All;
             }
-            self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
         }
         for target in &targets {
             feed::try_delete(&beside(target, ".old"));
             feed::try_delete(&beside(target, ".new"));
         }
-        Ok(())
+        let conflict = match undone {
+            Undone::Nothing => return Ok(None),
+            Undone::All => None,
+            Undone::Conflict(kept) => Some(conflict_text(spec.display_name, &kept)),
+        };
+        let undone = || format!("{}: an interrupted install was undone; the old files are back.", spec.display_name);
+        self.log(&conflict.clone().unwrap_or_else(undone));
+        Ok(conflict)
     }
 }
 

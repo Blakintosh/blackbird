@@ -1,12 +1,13 @@
 //! Installing a component (BB-COMP-09): only spec files, written as `.new`; a private backup of each replaced file;
 //! the `.old` swap; the component's update cache deleted; the new exe verified; everything put back on failure.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use super::contract::read_field;
 use super::io::ComponentIo;
-use super::journal::{self, Journal};
+use super::journal::{self, Journal, Undone};
 use super::spec::ComponentSpec;
 use super::watch::UpdateItem;
 use crate::app::io::{Placed, move_in, with_suffix};
@@ -20,16 +21,30 @@ impl ComponentIo {
         self.downloads(spec).join("backup")
     }
 
-    /// Swaps the component in and checks the new exe runs; on any failure every file is put back. None, or why in
-    /// a sentence. The caller has the Mod Tools reserved and an earlier install recovered.
-    pub(super) fn install(&self, item: &UpdateItem) -> Option<String> {
+    /// Opens `item`'s download so that nothing can change it, if it still is the file the release names. The install
+    /// unpacks from this handle.
+    pub(super) fn open_bundle(item: &UpdateItem) -> Option<File> {
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            options.share_mode(windows::Win32::Storage::FileSystem::FILE_SHARE_READ.0);
+        }
+        let mut bundle = options.open(item.bundle_path.as_deref()?).ok()?;
+        let digest = feed::sha256_of(&mut bundle).ok()?;
+        bundle.rewind().ok()?;
+        (digest == item.digest).then_some(bundle)
+    }
+
+    /// Swaps the component in from `bundle` (see [`Self::open_bundle`]) and checks the new exe runs; on any failure
+    /// every file is put back. None, or why in a sentence. The caller has the Mod Tools reserved and an earlier install
+    /// recovered.
+    pub(super) fn install(&self, item: &UpdateItem, bundle: File) -> Option<String> {
         let spec = item.spec;
         let root = std::path::absolute(self.root_of(spec)).unwrap_or_else(|_| self.root_of(spec));
         let exe = self.exe_of(spec);
         let backups = self.backups(spec);
-        let Some(bundle) = item.bundle_path.as_deref() else {
-            return Some(format!("The update doesn't contain {}. Nothing was changed.", spec.exe_path));
-        };
 
         let mut placed = Vec::new();
         let result = self.try_install(item, bundle, &root, &exe, &mut placed);
@@ -40,19 +55,15 @@ impl ComponentIo {
             Ok(Some(refusal)) => return Some(refusal),
             Ok(None) => {}
             Err(error) => {
-                let undone = journal::undo(&backups, &root).is_ok();
-                self.log(&format!(
-                    "Install of {} failed: {error}{}",
-                    item.title(),
-                    if undone { "" } else { " (some files couldn't be put back)" }
-                ));
-                return Some(if !undone {
-                    format!("Some files couldn't be put back. {}", restore_by_hand(spec.display_name, &backups))
-                } else if error.kind() == io::ErrorKind::PermissionDenied {
-                    format!("Blackbird can't write to {}'s folder. Nothing was changed.", spec.display_name)
-                } else {
-                    "A file was in use or couldn't be replaced. Nothing was changed.".to_string()
-                });
+                let left = self.roll_back(spec, &root);
+                self.log(&format!("Install of {} failed: {error}{}", item.title(), rolled_back(left.as_deref())));
+                return Some(left.unwrap_or_else(|| {
+                    if error.kind() == io::ErrorKind::PermissionDenied {
+                        format!("Blackbird can't write to {}'s folder. Nothing was changed.", spec.display_name)
+                    } else {
+                        "A file was in use or couldn't be replaced. Nothing was changed.".to_string()
+                    }
+                }));
             }
         }
 
@@ -66,22 +77,15 @@ impl ComponentIo {
             Some("couldn't be kept, because its backup is in use".into())
         });
         if let Some(problem) = problem {
-            let undone = journal::undo(&backups, &root).is_ok();
+            let left = self.roll_back(spec, &root);
             self.log(&format!(
                 "{} didn't verify after install: the new {} {problem}{}",
                 item.title(),
                 spec.display_name,
-                if undone { "; the old files were put back" } else { "; some files couldn't be put back" }
+                rolled_back(left.as_deref())
             ));
-            return Some(if undone {
-                format!("The new {} {problem}. The old version was put back.", spec.display_name)
-            } else {
-                format!(
-                    "The new {} {problem}, and some files couldn't be put back. {}",
-                    spec.display_name,
-                    restore_by_hand(spec.display_name, &backups)
-                )
-            });
+            let left = left.unwrap_or_else(|| "The old version was put back.".into());
+            return Some(format!("The new {} {problem}. {left}", spec.display_name));
         }
 
         for p in placed.iter().filter(|p| p.had_old) {
@@ -90,17 +94,30 @@ impl ComponentIo {
         None
     }
 
+    /// Undoes the install in the journal. None, or a sentence on what isn't back.
+    fn roll_back(&self, spec: &ComponentSpec, root: &Path) -> Option<String> {
+        let backups = self.backups(spec);
+        match journal::undo(&backups, root) {
+            Ok(Undone::Nothing | Undone::All) => None,
+            Ok(Undone::Conflict(kept)) => Some(conflict_text(spec.display_name, &kept)),
+            Err(_) => Some(format!(
+                "Some files couldn't be put back. Reinstall {} from its release page, or copy the old files back from {}.",
+                spec.display_name,
+                backups.display()
+            )),
+        }
+    }
+
     fn try_install(
         &self,
         item: &UpdateItem,
-        bundle: &Path,
+        bundle: File,
         root: &Path,
         exe: &Path,
         placed: &mut Vec<Placed>,
     ) -> io::Result<Option<String>> {
         let spec = item.spec;
-        let mut archive = zip::ZipArchive::new(std::fs::File::open(bundle)?)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let mut archive = zip::ZipArchive::new(bundle).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         let prefix = format!("{}\\", root.to_string_lossy().trim_end_matches('\\')).to_lowercase();
         let mut entries = Vec::new();
         for index in 0..archive.len() {
@@ -145,12 +162,13 @@ impl ComponentIo {
             let existed = target.is_file();
             // Known before it's written, so a copy that stops halfway is cleaned up too.
             placed.push(Placed { target: target.clone(), staged: staged.clone(), had_old: existed, moved: false });
-            {
-                let mut entry = archive.by_index(*index).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-                let mut out = std::fs::File::create(&staged)?;
-                io::copy(&mut entry, &mut out)?;
-            }
-            journal.keep(&backups, name, target)?;
+            let mut bytes = Vec::new();
+            archive
+                .by_index(*index)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+                .read_to_end(&mut bytes)?;
+            std::fs::write(&staged, &bytes)?;
+            journal.keep(&backups, name, target, feed::sha256_of(&mut bytes.as_slice())?)?;
         }
         journal.write(&backups)?;
         move_in(placed)?;
@@ -180,7 +198,16 @@ impl ComponentIo {
     }
 }
 
-/// What's left to do when a rollback couldn't finish: the old files are still in the private backup.
-fn restore_by_hand(name: &str, backups: &Path) -> String {
-    format!("Reinstall {name} from its release page, or copy the old files back from {}.", backups.display())
+/// How a rollback went, for the log.
+fn rolled_back(left: Option<&str>) -> String {
+    left.map_or_else(|| "; the old files were put back".into(), |left| format!("; {left}"))
+}
+
+/// What the user is told when files changed after an install that then had to be undone.
+pub(super) fn conflict_text(name: &str, kept: &Path) -> String {
+    format!(
+        "Some of {name}'s files were changed after an update that didn't finish, so Blackbird left them alone and kept \
+         the old versions in {}.",
+        kept.display()
+    )
 }

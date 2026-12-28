@@ -205,9 +205,13 @@ fn copy_with_progress(
 
 /// The file's SHA-256 as lower-case hex.
 pub fn sha256_hex(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
+    sha256_of(&mut File::open(path)?)
+}
+
+/// The SHA-256 of what is left to read in `input`, as lower-case hex.
+pub fn sha256_of(input: &mut impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    io::copy(&mut file, &mut hasher)?;
+    io::copy(input, &mut hasher)?;
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 

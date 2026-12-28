@@ -363,13 +363,4 @@ impl Updates {
             write();
         }));
     }
-
-    /// The components' phase, for the dialog's status line.
-    pub fn components_status(&self) -> String {
-        if self.comps.phase() == ComponentPhase::Checking {
-            "Checking for updates…".into()
-        } else {
-            self.comps.status_text().to_string()
-        }
-    }
 }

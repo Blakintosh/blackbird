@@ -68,7 +68,6 @@ fn bb_comp_12_automatic_check_respects_the_setting() {
     let (m, fx) = step(&ComponentUpdates::default(), [ComponentEvent::Check { user_asked: true, enabled: false }]);
     assert_eq!(m.phase(), ComponentPhase::Checking);
     assert_eq!(fx, vec![ComponentEffect::ProbeBusy { after: Duration::ZERO }]);
-    assert_eq!(m.status_text(), "Checking for component updates…");
 }
 
 #[test]
@@ -84,6 +83,7 @@ fn bb_comp_10_check_waits_for_a_build() {
     assert_eq!(fx[1], ComponentEffect::ProbeBusy { after: Duration::from_secs(5) });
     let (m, fx) = step(&m, [ComponentEvent::BusyProbed(None)]);
     assert_eq!(fx, vec![ComponentEffect::RunChecks { user_asked: true }]);
+    assert_eq!(m.status_text(), "Checking for updates…");
     let (m, _) = step(&m, [ComponentEvent::Checked { updates: vec![], summary: "Dragon is up to date.".into() }]);
     assert_eq!((m.phase(), m.status_text()), (ComponentPhase::Idle, "Dragon is up to date."));
 }
@@ -271,6 +271,23 @@ fn a_component_that_changed_since_the_check_is_checked_again() {
     let (m, fx) = step(&m, [ComponentEvent::Installed { id: "stocklib".into(), error: None }]);
     assert_eq!(m.phase(), ComponentPhase::Checking);
     assert_eq!(fx, vec![ComponentEffect::NotifyInstalled, ComponentEffect::ProbeBusy { after: Duration::ZERO }]);
+}
+
+#[test]
+fn a_lost_download_is_downloaded_again_before_the_next_install() {
+    let all = || ComponentEvent::Install { id: None };
+    let free = || ComponentEvent::BlockerProbed { purpose: ProbePurpose::Install { only: None }, blocker: None };
+    let (m, _) = step(&ready(), [all(), free()]);
+    let (m, fx) = step(&m, [ComponentEvent::BundleLost { id: "dragon".into() }]);
+    assert!(matches!(fx.last(), Some(ComponentEffect::Install(i)) if i.id() == "stocklib"), "{fx:?}");
+    let (m, fx) = step(&m, [ComponentEvent::Installed { id: "stocklib".into(), error: None }]);
+    assert_eq!(m.phase(), ComponentPhase::Downloading);
+    assert!(
+        matches!(fx.last(), Some(ComponentEffect::Download(i)) if i.id() == "dragon" && i.bundle_path.is_none()),
+        "{fx:?}"
+    );
+    let (_, fx) = step(&m, [downloaded("dragon"), all(), free()]);
+    assert!(matches!(fx.last(), Some(ComponentEffect::Install(i)) if i.id() == "dragon"), "{fx:?}");
 }
 
 #[test]

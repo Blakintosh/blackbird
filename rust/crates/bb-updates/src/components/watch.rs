@@ -9,6 +9,8 @@ use std::time::Duration;
 use super::spec::ComponentSpec;
 use crate::text::{capitalize, join_and};
 
+const CHECKING: &str = "Checking for updates…";
+
 /// How often the watcher looks again: every `poll` while something blocks or an install waits, `poll × 3` while an
 /// update is ready and nothing blocks it; a check waits `busy` between looks at a running build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +186,10 @@ pub enum ComponentEvent {
     Changed {
         id: String,
     },
+    /// The component's download is gone or isn't the file that was checked any more, so nothing was installed.
+    BundleLost {
+        id: String,
+    },
     /// Later, Don't wait or Close.
     Later,
     /// The flyout closed.
@@ -209,7 +215,7 @@ pub enum ComponentEffect {
         after: Duration,
         purpose: ProbePurpose,
     },
-    /// Install one; answer [`ComponentEvent::Installed`] or [`ComponentEvent::Changed`].
+    /// Install one; answer [`ComponentEvent::Installed`], `Changed` or `BundleLost`.
     Install(UpdateItem),
     Log(String),
     /// Files were replaced: look for Dragon again and rewrite `blackbird.json` (BB-COMP-14).
@@ -275,12 +281,13 @@ impl ComponentUpdates {
             ComponentEvent::Check { user_asked, enabled } => self.check(user_asked, enabled, fx),
             ComponentEvent::BusyProbed(busy) if self.phase == P::Checking => match busy {
                 Some(busy) => {
-                    if self.check_user_asked {
-                        self.status_text = format!("Waiting to check: {busy}");
-                    }
+                    self.status_text = format!("Waiting to check: {busy}");
                     fx.push(ComponentEffect::ProbeBusy { after: self.intervals.busy });
                 }
-                None => fx.push(ComponentEffect::RunChecks { user_asked: self.check_user_asked }),
+                None => {
+                    self.status_text = CHECKING.into();
+                    fx.push(ComponentEffect::RunChecks { user_asked: self.check_user_asked });
+                }
             },
             ComponentEvent::Checked { updates, summary } if self.phase == P::Checking => {
                 self.status_text = summary;
@@ -302,22 +309,7 @@ impl ComponentUpdates {
             ComponentEvent::Downloaded { id, result }
                 if self.phase == P::Downloading && self.queue.first() == Some(&id) =>
             {
-                self.queue.remove(0);
-                if let Some(item) = self.item_mut(&id) {
-                    match result {
-                        Ok(path) => {
-                            item.bundle_path = Some(path);
-                            item.state = ItemState::Ready;
-                        }
-                        Err(why) => {
-                            let title = item.title();
-                            item.state = ItemState::Failed;
-                            item.error = format!("{}.", capitalize(&why));
-                            fx.push(ComponentEffect::Log(format!("Download of {title} failed: {why}")));
-                        }
-                    }
-                }
-                self.next_download(fx);
+                self.downloaded(&id, result, fx);
             }
             ComponentEvent::Install { id } => self.install(id, fx),
             ComponentEvent::BlockerProbed { purpose: ProbePurpose::Install { only }, blocker } => {
@@ -354,6 +346,9 @@ impl ComponentUpdates {
                 self.recheck = true;
                 self.next_install(fx);
             }
+            ComponentEvent::BundleLost { id } if self.phase == P::Installing && self.queue.first() == Some(&id) => {
+                self.bundle_lost(&id, fx);
+            }
             ComponentEvent::Later => self.later(),
             ComponentEvent::Dismiss => {
                 if self.phase == P::Installed {
@@ -365,8 +360,43 @@ impl ComponentUpdates {
             | ComponentEvent::Checked { .. }
             | ComponentEvent::Downloaded { .. }
             | ComponentEvent::Installed { .. }
-            | ComponentEvent::Changed { .. } => {}
+            | ComponentEvent::Changed { .. }
+            | ComponentEvent::BundleLost { .. } => {}
         }
+    }
+
+    fn downloaded(&mut self, id: &str, result: Result<PathBuf, String>, fx: &mut Vec<ComponentEffect>) {
+        self.queue.remove(0);
+        if let Some(item) = self.item_mut(id) {
+            match result {
+                Ok(path) => {
+                    item.bundle_path = Some(path);
+                    item.state = ItemState::Ready;
+                }
+                Err(why) => {
+                    let title = item.title();
+                    item.state = ItemState::Failed;
+                    item.error = format!("{}.", capitalize(&why));
+                    fx.push(ComponentEffect::Log(format!("Download of {title} failed: {why}")));
+                }
+            }
+        }
+        self.next_download(fx);
+    }
+
+    /// `id` can't be installed from its download any more: it's downloaded again when this round ends.
+    fn bundle_lost(&mut self, id: &str, fx: &mut Vec<ComponentEffect>) {
+        self.queue.remove(0);
+        if let Some(item) = self.item_mut(id) {
+            item.bundle_path = None;
+            item.progress = 0.0;
+            item.state = ItemState::Available;
+            fx.push(ComponentEffect::Log(format!(
+                "{} wasn't installed: its download is gone or was changed, so it's downloaded again.",
+                item.title()
+            )));
+        }
+        self.next_install(fx);
     }
 
     fn check(&mut self, user_asked: bool, enabled: bool, fx: &mut Vec<ComponentEffect>) {
@@ -386,7 +416,7 @@ impl ComponentUpdates {
         }
         self.phase = P::Checking;
         self.check_user_asked = user_asked;
-        self.status_text = if user_asked { "Checking for component updates…".into() } else { String::new() };
+        self.status_text = CHECKING.into();
         // Never while a build or link runs: the CLI would compete with it for the disk.
         fx.push(ComponentEffect::ProbeBusy { after: Duration::ZERO });
     }
@@ -525,9 +555,15 @@ impl ComponentUpdates {
             self.status_text = format!("{} {} installed.", join_and(&done), if done.len() == 1 { "is" } else { "are" });
             fx.push(ComponentEffect::NotifyInstalled);
         }
+        // Their downloads were lost; the install is the click after the new one.
+        let lost: Vec<String> =
+            self.items.iter().filter(|i| i.state == ItemState::Available).map(|i| i.id().to_string()).collect();
         if std::mem::take(&mut self.recheck) {
             self.phase = P::Idle;
             self.check(true, true, fx);
+        } else if !lost.is_empty() {
+            self.items.retain(|i| !i.is_installed());
+            self.download(lost, fx);
         } else if self.resting() == P::Failed {
             self.phase = P::Failed;
         } else if self.items.iter().any(|i| !i.is_installed()) {

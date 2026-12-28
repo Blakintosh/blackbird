@@ -101,6 +101,10 @@ impl Fixture {
         std::fs::read_to_string(self.bo3().join(relative)).ok()
     }
 
+    fn install(&self, item: &UpdateItem) -> Option<String> {
+        self.io.install(item, ComponentIo::open_bundle(item).unwrap())
+    }
+
     /// Runs the install effect on `item`, found by a check of the program that's there now.
     fn install_effect(&self, item: UpdateItem) -> Vec<ComponentEvent> {
         let replaces = feed::sha256_hex(&self.io.exe_of(item.spec)).unwrap();
@@ -344,7 +348,7 @@ fn bb_comp_09_install_swaps_verifies_and_cleans_up() {
     std::fs::write(&cache, "{}").unwrap();
     let item = installable(&fx, &[("bin/dragon.exe", b"new"), ("readme.txt", b"ignored")]);
 
-    assert_eq!(fx.io.install(&item), None);
+    assert_eq!(fx.install(&item), None);
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
     assert_eq!(fx.read("bin/dragon.exe.old"), None);
     assert_eq!(fx.read("readme.txt"), None);
@@ -373,7 +377,7 @@ fn bb_comp_09_an_install_that_worked_is_never_undone_later() {
     seen.lock().unwrap().0.clone_from(&backups);
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
-    assert_eq!(fx.io.install(&item), None);
+    assert_eq!(fx.install(&item), None);
     fx.io.clean_leftovers().unwrap();
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
     seen.lock().unwrap().2.clear();
@@ -384,7 +388,7 @@ fn bb_comp_09_an_install_that_worked_is_never_undone_later() {
     // When that can't be noted either, the install didn't work.
     seen.lock().unwrap().1 = true;
     fx.put("bin/dragon.exe", "old");
-    let error = fx.io.install(&item).unwrap();
+    let error = fx.install(&item).unwrap();
     assert!(error.starts_with("The new Dragon couldn't be kept, because its backup is in use"), "{error}");
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
     assert_eq!(std::fs::read_to_string(backups.join("bin/dragon.exe")).unwrap(), "old");
@@ -405,6 +409,27 @@ fn a_component_that_isnt_the_one_checked_is_left_alone() {
 }
 
 #[test]
+fn a_download_that_changed_or_is_gone_is_downloaded_again() {
+    let fx = fixture(Box::new(|_, _| said("{\"version\":\"1.0.1\"}")));
+    fx.put("bin/dragon.exe", "old");
+    let mut item = installable(&fx, &[("bin/dragon.exe", b"reviewed")]);
+    let cached = fx.io.download(&item, &mut |_| {}).unwrap();
+    item.bundle_path = Some(cached.clone());
+    let lost = [ComponentEvent::BundleLost { id: "dragon".into() }];
+
+    make_zip(&cached, &[("bin/dragon.exe", b"something else")]);
+    assert_eq!(fx.install_effect(item.clone()), lost);
+    std::fs::remove_file(&cached).unwrap();
+    assert_eq!(fx.install_effect(item.clone()), lost);
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
+    assert!(fx.runner.calls.lock().unwrap().is_empty(), "nothing was started");
+
+    fx.io.download(&item, &mut |_| {}).unwrap();
+    assert_eq!(fx.install_effect(item), [ComponentEvent::Installed { id: "dragon".into(), error: None }]);
+    assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("reviewed"));
+}
+
+#[test]
 fn bb_comp_09_failed_verify_puts_the_old_files_back() {
     // The new exe deletes its own .old when it starts, as the components do: the private backup still has it.
     let fx = fixture(Box::new(|exe, _| {
@@ -414,7 +439,7 @@ fn bb_comp_09_failed_verify_puts_the_old_files_back() {
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
     assert_eq!(
-        fx.io.install(&item).as_deref(),
+        fx.install(&item).as_deref(),
         Some("The new Dragon reports 1.0.0, not 1.0.1. The old version was put back.")
     );
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
@@ -433,7 +458,7 @@ fn bb_comp_09_failed_verify_puts_the_old_files_back() {
         let fx = fixture(Box::new(move |_, _| answer.clone()));
         fx.put("bin/dragon.exe", "old");
         let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
-        assert_eq!(fx.io.install(&item), Some(format!("The new Dragon {problem}. The old version was put back.")));
+        assert_eq!(fx.install(&item), Some(format!("The new Dragon {problem}. The old version was put back.")));
         assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
         assert_eq!(fx.read("bin/dragon.exe.new"), None);
     }
@@ -444,15 +469,12 @@ fn bb_comp_09_an_install_that_cant_start_changes_nothing() {
     let fx = fixture(Box::new(|_, _| said("{}")));
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/other.exe", b"x")]);
-    assert_eq!(
-        fx.io.install(&item).as_deref(),
-        Some("The update doesn't contain bin/dragon.exe. Nothing was changed.")
-    );
+    assert_eq!(fx.install(&item).as_deref(), Some("The update doesn't contain bin/dragon.exe. Nothing was changed."));
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
 
     // A folder where the .new file should go makes the staging fail.
     std::fs::create_dir_all(fx.bo3().join("bin/dragon.exe.new")).unwrap();
-    let error = fx.io.install(&installable(&fx, &[("bin/dragon.exe", b"new")])).unwrap();
+    let error = fx.install(&installable(&fx, &[("bin/dragon.exe", b"new")])).unwrap();
     assert!(error.ends_with("Nothing was changed."), "{error}");
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
 }
@@ -478,7 +500,7 @@ fn bb_comp_09_a_locked_file_rolls_everything_back() {
     let date = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     std::fs::OpenOptions::new().write(true).open(&exe).unwrap().set_modified(date).unwrap();
     let held = hold(&library);
-    let error = fx.io.install(&ultrasound_item(&fx)).unwrap();
+    let error = fx.install(&ultrasound_item(&fx)).unwrap();
     assert!(error.ends_with("Nothing was changed."), "{error}");
     drop(held);
     assert_ne!(std::fs::metadata(&exe).unwrap().modified().unwrap(), date, "the exe was never replaced");
@@ -501,9 +523,10 @@ fn an_update_that_couldnt_be_undone_is_undone_later() {
     // An install cut off with a replaced file still open in another program, and a file it added.
     let backups = fx.io.backups(&ULTRASOUND);
     let mut journal = super::super::journal::Journal::default();
-    journal.keep(&backups, "sound/libFLAC.dll", &library).unwrap();
+    let digest = |text: &str| feed::sha256_of(&mut text.as_bytes()).unwrap();
+    journal.keep(&backups, "sound/libFLAC.dll", &library, digest("new library")).unwrap();
     let added = fx.bo3().join("bin/added.dll");
-    journal.keep(&backups, "bin/added.dll", &added).unwrap();
+    journal.keep(&backups, "bin/added.dll", &added, digest("new")).unwrap();
     journal.write(&backups).unwrap();
     std::fs::write(&library, "new library").unwrap();
     std::fs::write(&added, "new").unwrap();
@@ -534,6 +557,42 @@ fn an_update_that_couldnt_be_undone_is_undone_later() {
     fx.io.clean_leftovers().unwrap();
     assert_eq!(fx.read("sound/libFLAC.dll").as_deref(), Some("old library"));
     assert!(!added.exists() && !backups.exists());
+}
+
+#[test]
+fn undoing_an_update_leaves_a_repaired_file_alone() {
+    let held = Arc::new(Mutex::new(None));
+    let holder = held.clone();
+    let fx = fixture(Box::new(move |exe, _| {
+        *holder.lock().unwrap() = Some(hold(exe));
+        said("{\"version\":\"1.0.0\"}")
+    }));
+    fx.put("sound/snd_convert.exe", "old Ultrasound");
+    let events = fx.install_effect(ultrasound_item(&fx));
+    assert!(
+        matches!(&events[..], [ComponentEvent::Installed { error: Some(why), .. }] if why.contains("couldn't be put back")),
+        "{events:?}"
+    );
+    drop(held.lock().unwrap().take());
+
+    // Steam's verify puts Treyarch's converter back. The library the update added is still the update's.
+    fx.put("sound/snd_convert.exe", "stock");
+    let check = || fx.run(ComponentEffect::RunChecks { user_asked: false });
+    let kept = fx.io.backups(&ULTRASOUND).with_file_name("kept-1");
+    let none = "No updatable components are installed.";
+    let summary = format!(
+        "{none} Some of Ultrasound's files were changed after an update that didn't finish, so Blackbird left them \
+         alone and kept the old versions in {}.",
+        kept.display()
+    );
+    assert_eq!(check(), [ComponentEvent::Checked { updates: vec![], summary }]);
+    assert_eq!(fx.read("sound/snd_convert.exe").as_deref(), Some("stock"));
+    assert_eq!(fx.read("sound/libFLAC.dll"), None);
+    assert_eq!(std::fs::read_to_string(kept.join("sound/snd_convert.exe")).unwrap(), "old Ultrasound");
+
+    // It is over: the next check has nothing to undo or say.
+    assert_eq!(check(), [ComponentEvent::Checked { updates: vec![], summary: none.into() }]);
+    assert_eq!(fx.read("sound/snd_convert.exe").as_deref(), Some("stock"));
 }
 
 /// This component runs.
@@ -586,7 +645,7 @@ fn bb_comp_06_stock_library_plugin_rules() {
     // Without MTPlugins the plugin isn't installed.
     let fx = fixture(Box::new(|_, _| said("{\"current\":\"1.0.1\"}")));
     fx.put("bin/stocklib/stocklib.exe", "old");
-    assert_eq!(fx.io.install(&make(&fx)), None);
+    assert_eq!(fx.install(&make(&fx)), None);
     assert_eq!(fx.read("bin/stocklib/stocklib.exe").as_deref(), Some("new"));
     assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll"), None);
 
@@ -595,7 +654,7 @@ fn bb_comp_06_stock_library_plugin_rules() {
     fx.put("bin/stocklib/stocklib.exe", "old");
     fx.put("bin/plugins/RadiantPlugins.dll", "host");
     fx.put("bin/plugins/StockLibrary/StockLibrary.ini", "mine");
-    assert_eq!(fx.io.install(&make(&fx)), None);
+    assert_eq!(fx.install(&make(&fx)), None);
     assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll").as_deref(), Some("plugin"));
     assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.ini").as_deref(), Some("mine"));
 }
@@ -617,16 +676,15 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
     assert!(fx.read("bin/keep.old").is_some());
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
 
-    // A swap cut off between its two renames, and one cut off between two files, are undone.
+    // Blackbird 1.0's swap, cut off between its two renames, is undone. A file that is there is never replaced.
     std::fs::rename(fx.bo3().join("bin/dragon.exe"), fx.bo3().join("bin/dragon.exe.old")).unwrap();
     fx.put("bin/stocklib/stocklib.exe", "new");
     fx.put("bin/stocklib/stocklib.exe.old", "old");
-    fx.put("bin/plugins/StockLibrary/StockLibrary.dll", "old plugin");
     fx.put("bin/plugins/StockLibrary/StockLibrary.dll.new", "new plugin");
     fx.io.clean_leftovers().unwrap();
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
-    assert_eq!(fx.read("bin/stocklib/stocklib.exe").as_deref(), Some("old"));
-    assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll").as_deref(), Some("old plugin"));
+    assert_eq!(fx.read("bin/stocklib/stocklib.exe").as_deref(), Some("new"));
+    assert_eq!(fx.read("bin/stocklib/stocklib.exe.old"), None);
     assert_eq!(fx.read("bin/plugins/StockLibrary/StockLibrary.dll.new"), None);
 }
 
