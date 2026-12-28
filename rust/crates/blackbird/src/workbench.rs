@@ -185,14 +185,14 @@ impl Workbench {
         }));
         // A damaged or locked settings file says so once, over the window (BB-SET-05).
         if let Some(message) = this.settings.read(cx).load_message.clone() {
-            window.defer(cx, move |window, cx| {
-                titanium::overlay::message(window, cx, "Blackbird's settings", message)
-            });
+            window.defer(cx, move |window, cx| titanium::overlay::message(window, cx, "Blackbird's settings", message));
         }
         if let Some(failures) = this.settings.update(cx, |s, _| s.failures.take()) {
             this.save_failures = Some(cx.spawn(async move |this, cx| {
                 while let Ok(error) = failures.recv().await {
-                    let said = this.update(cx, |b, cx| b.set_status(&format!("Couldn't save your settings: {error}. The next change tries again."), cx));
+                    let said = this.update(cx, |b, cx| {
+                        b.set_status(&format!("Couldn't save your settings: {error}. The next change tries again."), cx)
+                    });
                     if said.is_err() {
                         break;
                     }
@@ -252,7 +252,8 @@ impl Workbench {
         let key = self.projects.read(cx).active().map(|p| p.key().to_string());
         self.status = None;
         if let Some(key) = &key {
-            self.mode = BuildMode::from_index(self.settings.read(cx).snapshot.project_or_default(key).build_mode.index());
+            self.mode =
+                BuildMode::from_index(self.settings.read(cx).snapshot.project_or_default(key).build_mode.index());
         }
         if !self.session.read(cx).is_running() {
             self.log.update(cx, |log, cx| log.load_saved(key, cx));
@@ -289,7 +290,11 @@ impl Workbench {
         self.settings.update(cx, |s, cx| {
             s.update_project(key, cx, |p| {
                 p.is_compile_checked = steps.compile;
-                p.compile_mode = if steps.compile_full { bb_settings::CompileMode::Full } else { bb_settings::CompileMode::EntsOnly };
+                p.compile_mode = if steps.compile_full {
+                    bb_settings::CompileMode::Full
+                } else {
+                    bb_settings::CompileMode::EntsOnly
+                };
                 p.is_light_checked = steps.light;
                 p.light_quality = match steps.light_quality {
                     0 => bb_settings::LightQuality::Low,
@@ -310,7 +315,6 @@ impl Workbench {
         }
         cx.notify();
     }
-
 }
 
 impl Focusable for Workbench {
@@ -581,7 +585,9 @@ impl Workbench {
             };
             return crate::steps::batch_column(cx.entity(), batch, faces).into_any_element();
         }
-        let Some((key, kind, steps)) = self.active_steps(cx) else { return crate::steps::empty_column().into_any_element() };
+        let Some((key, kind, steps)) = self.active_steps(cx) else {
+            return crate::steps::empty_column().into_any_element();
+        };
         let menus = self.column_menus(cx);
         let run_map = self.mod_run_map(cx);
         let target = self.projects.read(cx).active().map(|p| crate::steps::Target {
@@ -595,11 +601,17 @@ impl Workbench {
         });
         let Some(target) = target else { return crate::steps::empty_column().into_any_element() };
         let ps = self.settings.read(cx).snapshot.project_or_default(&key);
-        let controls = self.launch_env.as_ref().map(|env| {
-            let mut modules = env.modules.clone();
-            if !self.settings.read(cx).snapshot.use_dragon { modules.capabilities.clear(); }
-            modules.controls(bb_services::modules::context(kind, &ps), true)
-        }).unwrap_or_default();
+        let controls = self
+            .launch_env
+            .as_ref()
+            .map(|env| {
+                let mut modules = env.modules.clone();
+                if !self.settings.read(cx).snapshot.use_dragon {
+                    modules.capabilities.clear();
+                }
+                modules.controls(bb_services::modules::context(kind, &ps), true)
+            })
+            .unwrap_or_default();
         crate::steps::column(cx.entity(), key, kind, target, steps, menus, faces, run_map, controls).into_any_element()
     }
 

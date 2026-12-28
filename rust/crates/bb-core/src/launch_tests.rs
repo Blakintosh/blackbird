@@ -16,7 +16,9 @@ fn bb_game_08_run_targets_round_trip_per_selection() {
 use crate::dvars::{Catalogue, LaunchConfig, build_command_args};
 
 fn offline() -> LaunchVia {
-    LaunchVia::Offline { game_path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black Ops III".into() }
+    LaunchVia::Offline {
+        game_path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black Ops III".into(),
+    }
 }
 
 #[test]
@@ -40,7 +42,10 @@ fn bb_game_02_online_through_steam() {
         game_command(&steam, run_args(&[], &target, "")).to_command_line(),
         "\"C:\\Program Files (x86)\\Steam\\steam.exe\" -applaunch 311210 +set fs_game castle_weapons"
     );
-    assert_eq!(game_command(&LaunchVia::Online { steam_exe: None }, vec![]).to_command_line(), "steam.exe -applaunch 311210");
+    assert_eq!(
+        game_command(&LaunchVia::Online { steam_exe: None }, vec![]).to_command_line(),
+        "steam.exe -applaunch 311210"
+    );
 }
 
 #[test]
@@ -55,7 +60,10 @@ fn bb_runmap_05_mod_and_map_run_commands() {
 
 #[test]
 fn bb_game_05_run_options_split_quote_aware() {
-    assert_eq!(split_run_options("  +set a 1   +set b \"two words\" "), vec!["+set", "a", "1", "+set", "b", "two words"]);
+    assert_eq!(
+        split_run_options("  +set a 1   +set b \"two words\" "),
+        vec!["+set", "a", "1", "+set", "b", "two words"]
+    );
     assert_eq!(split_run_options("x\"\"y \"\""), vec!["xy", ""]);
     assert_eq!(split_run_options(r#"+say \"hi\" "a \"b\" c""#), vec!["+say", "\"hi\"", "a \"b\" c"]);
     assert_eq!(split_run_options(r"a\b"), vec![r"a\b"]);
@@ -80,12 +88,18 @@ fn bb_game_01_launch_texts() {
     assert_eq!(executable_missing("C:\\G\\BlackOps3.exe"), "Launch executable wasn't found: C:\\G\\BlackOps3.exe");
     assert_eq!(
         launch_result_texts(true, &LaunchResult::HandedToSteam),
-        (Some("Launch handed to Steam.".into()), "[launcher] Steam handoff complete. Waiting for Black Ops III to start.\n".into())
+        (
+            Some("Launch handed to Steam.".into()),
+            "[launcher] Steam handoff complete. Waiting for Black Ops III to start.\n".into()
+        )
     );
     let failed = LaunchResult::Failed { why: "Windows couldn't start the program.".into(), message: "boom".into() };
     assert_eq!(
         launch_result_texts(false, &failed),
-        (Some("Couldn't start Black Ops III. Windows couldn't start the program.".into()), "[launcher] Launch failed: boom\n".into())
+        (
+            Some("Couldn't start Black Ops III. Windows couldn't start the program.".into()),
+            "[launcher] Launch failed: boom\n".into()
+        )
     );
     assert_eq!(launcher_missing_status(false), "BlackOps3.exe wasn't found. Open Setup Doctor to check the game path.");
 }
@@ -103,8 +117,14 @@ fn bb_runmap_01_run_tooltip() {
     assert_eq!(missing.tooltip(BuildMode::Build), "zm_gone wasn't found. Pick another map to run.");
     assert!(!missing.can_run());
     assert!(in_map.can_run());
-    assert_eq!(RunContext { game_running: true, ..base.clone() }.tooltip(BuildMode::Build), "Black Ops III is already running. Close it from the status bar.");
-    assert_eq!(RunContext { can_launch: false, launch_online: true, ..base }.tooltip(BuildMode::Build), "Steam.exe wasn't found. Switch Launch config to Offline, or install Steam.");
+    assert_eq!(
+        RunContext { game_running: true, ..base.clone() }.tooltip(BuildMode::Build),
+        "Black Ops III is already running. Close it from the status bar."
+    );
+    assert_eq!(
+        RunContext { can_launch: false, launch_online: true, ..base }.tooltip(BuildMode::Build),
+        "Steam.exe wasn't found. Switch Launch config to Offline, or install Steam."
+    );
 }
 
 #[test]
@@ -114,9 +134,16 @@ fn bb_game_08_run_targets_for_a_selection() {
     let one_map = run_targets(&[map("zm_a")]);
     assert_eq!(one_map, vec![("Map only", vec![RunTarget::Map { map: "zm_a".into() }])]);
     let one_mod = run_targets(&[mod_("m", "zm_castle")]);
-    assert_eq!(one_mod, vec![("Mod on its run map", vec![RunTarget::ModOnRunMap { mod_name: "m".into(), run_map: "zm_castle".into() }])]);
+    assert_eq!(
+        one_mod,
+        vec![(
+            "Mod on its run map",
+            vec![RunTarget::ModOnRunMap { mod_name: "m".into(), run_map: "zm_castle".into() }]
+        )]
+    );
     let mixed = run_targets(&[map("zm_a"), mod_("m1", ""), mod_("m2", "zm_b")]);
-    let groups: Vec<(&str, Vec<String>)> = mixed.iter().map(|(g, t)| (*g, t.iter().map(RunTarget::label).collect())).collect();
+    let groups: Vec<(&str, Vec<String>)> =
+        mixed.iter().map(|(g, t)| (*g, t.iter().map(RunTarget::label).collect())).collect();
     assert_eq!(
         groups,
         vec![

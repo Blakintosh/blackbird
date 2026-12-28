@@ -99,7 +99,12 @@ impl fmt::Display for ChangeError {
             Self::TargetExists(path) => write!(f, "A project folder already exists at {}.", path.display()),
             Self::MapSourceConflict(message) => f.write_str(message),
             Self::Io { path, source } => {
-                write!(f, "{} ({})", text::describe_io(source), path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+                write!(
+                    f,
+                    "{} ({})",
+                    text::describe_io(source),
+                    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy()
+                )
             }
             Self::Workshop(error) => error.fmt(f),
         }
@@ -225,7 +230,9 @@ pub fn rename_project(change: &ProjectChange<'_>) -> Result<RenameOutcome, Chang
         // The Workshop files hold nothing the project needs to build, and a damaged one mustn't keep the old name on
         // everything else: a failure here is reported, not undone.
         Ok(()) => update_renamed_workshop_identity(&target, change.kind, new_name, &change.display_name()),
-        Err(StepError::Io { path, source }) if undo.roll_back().is_ok() => return Err(ChangeError::Io { path, source }),
+        Err(StepError::Io { path, source }) if undo.roll_back().is_ok() => {
+            return Err(ChangeError::Io { path, source });
+        }
         Err(cause) => Err(cause),
     };
 

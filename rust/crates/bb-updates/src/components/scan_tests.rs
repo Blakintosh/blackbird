@@ -61,13 +61,28 @@ fn bb_comp_03_empty_install() {
     let ids: Vec<_> = report.rows.iter().map(|r| r.id).collect();
     assert_eq!(ids, ["blackbird", "apex", "dragon", "stocklib", "ultrasound", "radiant"]);
     assert_eq!(row(&report, "blackbird").state_text, "0.4.4 · this app");
-    for (id, label) in [("apex", "Get Apex"), ("dragon", "Get Dragon"), ("stocklib", "Get Stock Library"), ("ultrasound", "Get Ultrasound")] {
-        assert_eq!((row(&report, id).state, row(&report, id).state_text.as_str()), (RowState::Missing, "not installed"), "{id}");
+    for (id, label) in [
+        ("apex", "Get Apex"),
+        ("dragon", "Get Dragon"),
+        ("stocklib", "Get Stock Library"),
+        ("ultrasound", "Get Ultrasound"),
+    ] {
+        assert_eq!(
+            (row(&report, id).state, row(&report, id).state_text.as_str()),
+            (RowState::Missing, "not installed"),
+            "{id}"
+        );
         assert_eq!(row(&report, id).action.map(|a| a.0), Some(label));
     }
     let radiant = row(&report, "radiant");
-    assert_eq!((radiant.state, radiant.state_text.as_str(), radiant.action), (RowState::Attention, "MTPlugins not found", Some(("Get MTPlugins", MT_PLUGINS_URL))));
-    assert_eq!((report.use_directly, report.use_directly_reason.as_str()), (false, "Dragon isn't installed, so only the stock linker is available."));
+    assert_eq!(
+        (radiant.state, radiant.state_text.as_str(), radiant.action),
+        (RowState::Attention, "MTPlugins not found", Some(("Get MTPlugins", MT_PLUGINS_URL)))
+    );
+    assert_eq!(
+        (report.use_directly, report.use_directly_reason.as_str()),
+        (false, "Dragon isn't installed, so only the stock linker is available.")
+    );
 }
 
 #[test]
@@ -87,8 +102,14 @@ fn bb_comp_04_detection() {
     assert!(report.module_capabilities.iter().any(|c| c == "link.hotpatch@1"));
     assert_eq!(row(&report, "apex").state_text, "0.9.0 · installed");
     assert_eq!(row(&report, "dragon").state_text, "1.0.0 · installed · stock-carry");
-    assert_eq!(row(&report, "dragon").detail, "Blackbird links with Dragon, so stock assets can be used directly with no copies.");
-    assert_eq!((row(&report, "stocklib").state, row(&report, "stocklib").state_text.as_str()), (RowState::Attention, "installed · no index"));
+    assert_eq!(
+        row(&report, "dragon").detail,
+        "Blackbird links with Dragon, so stock assets can be used directly with no copies."
+    );
+    assert_eq!(
+        (row(&report, "stocklib").state, row(&report, "stocklib").state_text.as_str()),
+        (RowState::Attention, "installed · no index")
+    );
     // A plain file named snd_convert.exe isn't Ultrasound.
     assert_eq!(row(&report, "ultrasound").state, RowState::Missing);
     assert_eq!(row(&report, "radiant").state_text, "MTPlugins found · no StockLibrary plugin");
@@ -104,12 +125,25 @@ fn bb_comp_04_detection() {
     std::fs::write(&db, "").unwrap();
     put(dir.path(), "bin/plugins/StockLibrary/StockLibrary.dll");
     let report = io.scan(false, None, "0.4.4");
-    assert!(row(&report, "stocklib").state_text.starts_with("installed · index "), "{}", row(&report, "stocklib").state_text);
+    assert!(
+        row(&report, "stocklib").state_text.starts_with("installed · index "),
+        "{}",
+        row(&report, "stocklib").state_text
+    );
     assert_eq!(row(&report, "radiant").state, RowState::Ready);
-    assert_eq!(row(&report, "dragon").detail, "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools.");
-    assert_eq!(report.use_directly_reason, "Dragon isn't chosen as the linker in Tools. Projects that use stock assets won't build.");
+    assert_eq!(
+        row(&report, "dragon").detail,
+        "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools."
+    );
+    assert_eq!(
+        report.use_directly_reason,
+        "Dragon isn't chosen as the linker in Tools. Projects that use stock assets won't build."
+    );
     let report = io.scan(true, None, "0.4.4");
-    assert_eq!((report.use_directly, report.use_directly_reason.as_str()), (true, "Stock assets link by name; Dragon carries them, so there are no copies to make."));
+    assert_eq!(
+        (report.use_directly, report.use_directly_reason.as_str()),
+        (true, "Stock assets link by name; Dragon carries them, so there are no copies to make.")
+    );
 }
 
 #[test]
@@ -117,16 +151,29 @@ fn bb_comp_04_dragon_variants() {
     let dir = tempfile::tempdir().unwrap();
     let missing_dev = io(dir.path(), carrying, Some("C:\\dev\\dragon.exe".into())).scan(true, None, "1");
     assert_eq!(row(&missing_dev, "dragon").state_text, "dev build missing");
-    assert_eq!(row(&missing_dev, "dragon").detail, "BLACKBIRD_DRAGON names C:\\dev\\dragon.exe, which doesn't exist, so builds use the stock linker.");
+    assert_eq!(
+        row(&missing_dev, "dragon").detail,
+        "BLACKBIRD_DRAGON names C:\\dev\\dragon.exe, which doesn't exist, so builds use the stock linker."
+    );
 
     put(dir.path(), "bin/dragon.exe");
-    let old = io(dir.path(), |_, _| CliResult { started: true, exit_code: 1, stdout: "usage".into(), stderr: String::new() }, None).scan(true, None, "1");
+    let old = io(
+        dir.path(),
+        |_, _| CliResult { started: true, exit_code: 1, stdout: "usage".into(), stderr: String::new() },
+        None,
+    )
+    .scan(true, None, "1");
     assert_eq!(row(&old, "dragon").state_text, "installed · no stock-carry");
     assert_eq!(old.use_directly_reason, "This Dragon can't carry stock assets. Update it.");
 
     let other_contract = io(
         dir.path(),
-        |_, _| CliResult { started: true, exit_code: 0, stdout: "{\"version\":\"2.0.0\",\"capabilities\":[\"stock-carry\"],\"carry_contract\":2}".into(), stderr: String::new() },
+        |_, _| CliResult {
+            started: true,
+            exit_code: 0,
+            stdout: "{\"version\":\"2.0.0\",\"capabilities\":[\"stock-carry\"],\"carry_contract\":2}".into(),
+            stderr: String::new(),
+        },
         None,
     )
     .scan(true, None, "1");
@@ -140,10 +187,16 @@ fn bb_comp_04_dragon_variants() {
 #[test]
 fn bb_comp_05_stock_library_verdict_wins() {
     assert_eq!(
-        parse_stock_verdict(0, "{\"verdicts\":{\"use_directly\":{\"ok\":false,\"reason\":\"Dragon is too old.\",\"fix\":\"Update Dragon.\"}}}"),
+        parse_stock_verdict(
+            0,
+            "{\"verdicts\":{\"use_directly\":{\"ok\":false,\"reason\":\"Dragon is too old.\",\"fix\":\"Update Dragon.\"}}}"
+        ),
         Some((false, "Dragon is too old. Update Dragon.".to_string()))
     );
-    assert_eq!(parse_stock_verdict(0, "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Fine\",\"fix\":\"\"}}}"), Some((true, "Fine".into())));
+    assert_eq!(
+        parse_stock_verdict(0, "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Fine\",\"fix\":\"\"}}}"),
+        Some((true, "Fine".into()))
+    );
     assert_eq!(parse_stock_verdict(1, "{}"), None);
     assert_eq!(parse_stock_verdict(0, "{\"verdicts\":{}}"), None);
 
@@ -155,7 +208,8 @@ fn bb_comp_05_stock_library_verdict_wins() {
             "status" => CliResult {
                 started: true,
                 exit_code: 0,
-                stdout: "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Stock assets link by name.\"}}}".into(),
+                stdout: "{\"verdicts\":{\"use_directly\":{\"ok\":true,\"reason\":\"Stock assets link by name.\"}}}"
+                    .into(),
                 stderr: String::new(),
             },
             _ => CliResult::not_started(),
@@ -168,7 +222,13 @@ fn bb_comp_05_stock_library_verdict_wins() {
 
 #[test]
 fn bb_comp_05_local_rules() {
-    let carrying = DragonFacts { module_capabilities: Vec::new(), found: true, can_carry: true, dev_build: false, carry_contract: Some(1) };
+    let carrying = DragonFacts {
+        module_capabilities: Vec::new(),
+        found: true,
+        can_carry: true,
+        dev_build: false,
+        carry_contract: Some(1),
+    };
     let stock = StockFacts { installed: true, has_index: true, exe: None };
     assert_eq!(
         use_directly(&carrying, &StockFacts::default(), true).1,

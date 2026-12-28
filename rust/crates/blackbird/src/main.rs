@@ -1,10 +1,9 @@
 //! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/plan.md and architecture.md.
 
 mod analysis;
-mod boot;
 mod appearance;
+mod boot;
 mod build_session;
-mod game_run;
 mod builds;
 mod chrome;
 mod commands;
@@ -14,6 +13,7 @@ mod dvars_dialog;
 mod empty_states;
 mod export2rust;
 mod first_run;
+mod game_run;
 mod guard;
 mod handoff;
 mod keys;
@@ -29,8 +29,8 @@ mod presets;
 mod project_filter;
 mod project_ops;
 mod projects;
-mod run_map;
 mod publish;
+mod run_map;
 mod settings_model;
 mod setup_doctor;
 mod steps;
@@ -116,14 +116,21 @@ fn main() {
                             Ok(format!("{renders} workbench renders; focus: {:?}", window.focused(cx).is_some()))
                         }
                         "stats" => {
-                            let times = bench.update(cx, |b, cx| b.log.update(cx, |l, _| std::mem::take(&mut l.switch_ms)));
+                            let times =
+                                bench.update(cx, |b, cx| b.log.update(cx, |l, _| std::mem::take(&mut l.switch_ms)));
                             if times.is_empty() {
                                 return Ok("no switches yet".into());
                             }
                             let mut sorted = times.clone();
                             sorted.sort_unstable();
                             let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
-                            Ok(format!("{} switches · p50 {} ms · p95 {} ms · max {} ms", sorted.len(), at(0.5), at(0.95), at(1.0)))
+                            Ok(format!(
+                                "{} switches · p50 {} ms · p95 {} ms · max {} ms",
+                                sorted.len(),
+                                at(0.5),
+                                at(0.95),
+                                at(1.0)
+                            ))
                         }
                         "theme" => {
                             let id = ThemeId::from_name(value).ok_or_else(|| format!("no theme {value}"))?;

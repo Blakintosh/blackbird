@@ -22,9 +22,17 @@ fn disk() -> Disk {
 
 fn user_maps() -> Vec<UserMap> {
     vec![
-        UserMap { name: "zm_cascade".into(), display_name: "Cascade".into(), built: Some(Stamp { year: 2026, month: 5, day: 3, hour: 1, minute: 2 }) },
+        UserMap {
+            name: "zm_cascade".into(),
+            display_name: "Cascade".into(),
+            built: Some(Stamp { year: 2026, month: 5, day: 3, hour: 1, minute: 2 }),
+        },
         UserMap { name: "zm_alpha".into(), display_name: "zm_alpha".into(), built: None },
-        UserMap { name: "mp_yard".into(), display_name: "mp_yard".into(), built: Some(Stamp { year: 2026, month: 1, day: 9, hour: 0, minute: 0 }) },
+        UserMap {
+            name: "mp_yard".into(),
+            display_name: "mp_yard".into(),
+            built: Some(Stamp { year: 2026, month: 1, day: 9, hour: 0, minute: 0 }),
+        },
     ]
 }
 
@@ -39,14 +47,26 @@ fn bb_runmap_02_rows_for_a_zombies_mod() {
     assert_eq!(
         titles(&rows),
         vec![
-            "Main menu", "# Your maps", "Cascade", "zm_alpha", "# Zombies", "Der Eisendrache", "Gorod Krovi", "Revelations",
-            "Shadows of Evil", "The Giant", "Zetsubou No Shima",
+            "Main menu",
+            "# Your maps",
+            "Cascade",
+            "zm_alpha",
+            "# Zombies",
+            "Der Eisendrache",
+            "Gorod Krovi",
+            "Revelations",
+            "Shadows of Evil",
+            "The Giant",
+            "Zetsubou No Shima",
         ]
     );
     assert_eq!(rows[0].note, "Loads the mod, no map");
     assert_eq!(rows[0].code_name.as_deref(), Some(""));
     let cascade = &rows[2];
-    assert_eq!((cascade.code_line.as_str(), cascade.note.as_str(), cascade.note_text().as_str()), ("zm_cascade", "Built 3 May", "· Built 3 May"));
+    assert_eq!(
+        (cascade.code_line.as_str(), cascade.note.as_str(), cascade.note_text().as_str()),
+        ("zm_cascade", "Built 3 May", "· Built 3 May")
+    );
     assert!(!cascade.is_title_code && cascade.selectable);
     let alpha = &rows[3];
     assert!(alpha.is_title_code && !alpha.selectable);
@@ -67,8 +87,14 @@ fn bb_runmap_03_modes_from_scripts_and_zones() {
     assert_eq!(modes_of(false, false, &[]), vec![MapMode::Zombies, MapMode::Multiplayer]);
     assert_eq!(modes_of(true, true, &[]), vec![MapMode::Zombies, MapMode::Multiplayer]);
     assert_eq!(modes_of(false, false, &[zone("mp_guns", "")]), vec![MapMode::Multiplayer]);
-    assert_eq!(modes_of(false, false, &[zone("weapons", "scriptparsetree,SCRIPTS\\ZM\\_load.gsc")]), vec![MapMode::Zombies]);
-    assert_eq!(modes_of(false, false, &[zone("weapons", "scriptparsetree,scripts/mp/x.gsc")]), vec![MapMode::Multiplayer]);
+    assert_eq!(
+        modes_of(false, false, &[zone("weapons", "scriptparsetree,SCRIPTS\\ZM\\_load.gsc")]),
+        vec![MapMode::Zombies]
+    );
+    assert_eq!(
+        modes_of(false, false, &[zone("weapons", "scriptparsetree,scripts/mp/x.gsc")]),
+        vec![MapMode::Multiplayer]
+    );
     let both = Picker::load("C:\\BO3", vec![MapMode::Zombies, MapMode::Multiplayer], &user_maps(), "");
     assert_eq!(both.footer_text(), "Type to search maps");
     let mp = Picker::load("C:\\BO3", vec![MapMode::Multiplayer], &[], "");
@@ -108,14 +134,22 @@ fn bb_runmap_04_search() {
     assert_eq!(rows[best].title, "Cascade");
     assert_eq!(commit(Some(&rows[best])).as_deref(), Some("zm_cascade"));
     assert_eq!(commit(Some(&rows[0])), None);
-    assert!(looks_like_map_name("ZM_x1_2") && !looks_like_map_name("zm_") && !looks_like_map_name("zm-x") && !looks_like_map_name("cp_x"));
+    assert!(
+        looks_like_map_name("ZM_x1_2")
+            && !looks_like_map_name("zm_")
+            && !looks_like_map_name("zm-x")
+            && !looks_like_map_name("cp_x")
+    );
 }
 
 #[test]
 fn bb_runmap_01_06_run_map_state() {
     let files = disk();
     let main = RunMapState::check("C:\\BO3", "", &files);
-    assert_eq!((main.face(), main.tooltip().as_str()), ("Main menu", "Runs at the main menu. Pick a map to load straight into it."));
+    assert_eq!(
+        (main.face(), main.tooltip().as_str()),
+        ("Main menu", "Runs at the main menu. Pick a map to load straight into it.")
+    );
     assert_eq!(main.accessible_name(), "Map to run into: Main menu");
     let castle = RunMapState::check("C:\\BO3", "zm_castle", &files);
     assert_eq!(castle.tooltip(), "Runs in zm_castle (Der Eisendrache). Pick another map.");
@@ -130,4 +164,3 @@ fn bb_runmap_01_06_run_map_state() {
     assert!(exists("C:\\BO3", "MP_SPIRE", &files));
     assert_eq!(user_map_fastfile("C:\\BO3", "zm_x"), "C:\\BO3\\usermaps\\zm_x\\zone\\zm_x.ff");
 }
-

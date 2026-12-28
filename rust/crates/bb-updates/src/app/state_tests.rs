@@ -52,7 +52,8 @@ fn bb_upd_03_check_then_up_to_date() {
 
 #[test]
 fn bb_upd_03_failed_check_shows_only_when_asked() {
-    let error = UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer").cause("timed out");
+    let error =
+        UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer").cause("timed out");
     let (m, fx) = run(&updater(), [UpdateEvent::Check { user_asked: true }, UpdateEvent::Checked(Err(error.clone()))]);
     assert_eq!(m.state(), UpdateState::CheckFailed);
     assert_eq!(fx[1], UpdateEffect::Log("Check failed: GitHub didn't answer in time. (timed out)".into()));
@@ -63,17 +64,22 @@ fn bb_upd_03_failed_check_shows_only_when_asked() {
     assert!(m.menu_shows_warning());
 
     // Automatic: logged, and an earlier up to date stays.
-    let (up, _) = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.0.0")))]);
+    let (up, _) =
+        run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.0.0")))]);
     let (m, fx) = run(&up, [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Err(error))]);
     assert_eq!(m.state(), UpdateState::UpToDate);
     assert_eq!(fx[1], UpdateEffect::Log("Automatic check failed: GitHub didn't answer in time. (timed out)".into()));
-    let (m, _) = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Err(UpdateError::new(CHECK_TITLE, "x")))]);
+    let (m, _) = run(
+        &updater(),
+        [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Err(UpdateError::new(CHECK_TITLE, "x")))],
+    );
     assert_eq!(m.state(), UpdateState::Idle);
 }
 
 #[test]
 fn bb_upd_03_download_ready_install_on_close_and_exit() {
-    let (m, fx) = run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.3.0")))]);
+    let (m, fx) =
+        run(&updater(), [UpdateEvent::Check { user_asked: false }, UpdateEvent::Checked(Ok(release("1.3.0")))]);
     assert_eq!(m.state(), UpdateState::Downloading);
     assert_eq!(fx[1], UpdateEffect::Download(release("1.3.0")));
     assert_eq!((m.chip_text(), m.title().as_str()), ("Downloading…", "Downloading Blackbird 1.3.0…"));
@@ -84,7 +90,10 @@ fn bb_upd_03_download_ready_install_on_close_and_exit() {
 
     let (m, _) = run(&m, [UpdateEvent::Downloaded(Ok(PathBuf::from("C:\\t\\b.zip")))]);
     assert_eq!(m.state(), UpdateState::Ready);
-    assert_eq!((m.chip_text(), m.title().as_str(), m.detail().as_str()), ("Update ready", "Blackbird 1.3.0 is ready", "You have 1.2.0."));
+    assert_eq!(
+        (m.chip_text(), m.title().as_str(), m.detail().as_str()),
+        ("Update ready", "Blackbird 1.3.0 is ready", "You have 1.2.0.")
+    );
     assert_eq!(m.notes(), "• Faster");
     assert!(m.is_pending() && m.has_release_link() && m.has_actions() && !m.shows_check_now());
     // A check while it waits only shows it.
@@ -103,11 +112,14 @@ fn bb_upd_03_download_ready_install_on_close_and_exit() {
 
 #[test]
 fn bb_upd_03_install_now_installed_and_relaunch() {
-    let (m, _) = run(&updater(), [
-        UpdateEvent::Check { user_asked: false },
-        UpdateEvent::Checked(Ok(release("1.3.0"))),
-        UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
-    ]);
+    let (m, _) = run(
+        &updater(),
+        [
+            UpdateEvent::Check { user_asked: false },
+            UpdateEvent::Checked(Ok(release("1.3.0"))),
+            UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
+        ],
+    );
     let (m, fx) = run(&m, [UpdateEvent::InstallNow]);
     assert!(m.is_installing() && !m.install_enabled());
     assert_eq!(fx, vec![UpdateEffect::Swap(PathBuf::from("b.zip"))]);
@@ -123,29 +135,50 @@ fn bb_upd_03_install_now_installed_and_relaunch() {
 
 #[test]
 fn bb_upd_03_install_and_download_failures() {
-    let (ready, _) = run(&updater(), [
-        UpdateEvent::Check { user_asked: false },
-        UpdateEvent::Checked(Ok(release("1.3.0"))),
-        UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
-    ]);
-    let (m, _) = run(&ready, [UpdateEvent::InstallNow, UpdateEvent::Swapped(Some("A file was in use or couldn't be replaced. Nothing was changed.".into()))]);
+    let (ready, _) = run(
+        &updater(),
+        [
+            UpdateEvent::Check { user_asked: false },
+            UpdateEvent::Checked(Ok(release("1.3.0"))),
+            UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
+        ],
+    );
+    let (m, _) = run(
+        &ready,
+        [
+            UpdateEvent::InstallNow,
+            UpdateEvent::Swapped(Some("A file was in use or couldn't be replaced. Nothing was changed.".into())),
+        ],
+    );
     assert_eq!(m.state(), UpdateState::InstallFailed);
     assert_eq!((m.chip_text(), m.title().as_str()), ("Update failed", "Couldn't install the update"));
     assert_eq!(m.detail(), "A file was in use or couldn't be replaced. Nothing was changed.");
     assert_eq!(m.menu_status(), "Couldn't install Blackbird 1.3.0");
     assert!(m.has_installer_link() && !m.can_retry());
-    assert_eq!((m.installer_link_text(), m.installer_url()), ("Open the release page", Some("https://github.com/Blakintosh/blackbird/releases/tag/v1.3.0")));
+    assert_eq!(
+        (m.installer_link_text(), m.installer_url()),
+        ("Open the release page", Some("https://github.com/Blakintosh/blackbird/releases/tag/v1.3.0"))
+    );
     let (m, _) = run(&m, [UpdateEvent::Dismiss]);
     assert_eq!(m.state(), UpdateState::Idle);
 
-    let (m, fx) = run(&updater(), [
-        UpdateEvent::Check { user_asked: false },
-        UpdateEvent::Checked(Ok(release("1.3.0"))),
-        UpdateEvent::Downloaded(Err(download_error("The download didn't match its checksum, so it wasn't kept."))),
-    ]);
+    let (m, fx) = run(
+        &updater(),
+        [
+            UpdateEvent::Check { user_asked: false },
+            UpdateEvent::Checked(Ok(release("1.3.0"))),
+            UpdateEvent::Downloaded(Err(download_error("The download didn't match its checksum, so it wasn't kept."))),
+        ],
+    );
     assert_eq!(m.state(), UpdateState::DownloadFailed);
-    assert_eq!(fx.last(), Some(&UpdateEffect::Log("Download failed: The download didn't match its checksum, so it wasn't kept.".into())));
-    assert_eq!((m.title().as_str(), m.menu_status().as_str()), ("Couldn't download the update", "Couldn't download Blackbird 1.3.0"));
+    assert_eq!(
+        fx.last(),
+        Some(&UpdateEffect::Log("Download failed: The download didn't match its checksum, so it wasn't kept.".into()))
+    );
+    assert_eq!(
+        (m.title().as_str(), m.menu_status().as_str()),
+        ("Couldn't download the update", "Couldn't download Blackbird 1.3.0")
+    );
     assert!(m.can_retry());
     let (m, fx) = run(&m, [UpdateEvent::Retry]);
     assert_eq!((m.state(), fx), (UpdateState::Downloading, vec![UpdateEffect::Download(release("1.3.0"))]));
@@ -153,12 +186,19 @@ fn bb_upd_03_install_and_download_failures() {
 
 #[test]
 fn bb_upd_02_blocked_copy_never_installs() {
-    let blocked = AppUpdater::new("Blackbird", "1.2.0", Some("This copy isn't in a Black Ops III bin folder, so it can't update itself.".into()));
-    let (m, _) = run(&blocked, [
-        UpdateEvent::Check { user_asked: false },
-        UpdateEvent::Checked(Ok(release("1.3.0"))),
-        UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
-    ]);
+    let blocked = AppUpdater::new(
+        "Blackbird",
+        "1.2.0",
+        Some("This copy isn't in a Black Ops III bin folder, so it can't update itself.".into()),
+    );
+    let (m, _) = run(
+        &blocked,
+        [
+            UpdateEvent::Check { user_asked: false },
+            UpdateEvent::Checked(Ok(release("1.3.0"))),
+            UpdateEvent::Downloaded(Ok(PathBuf::from("b.zip"))),
+        ],
+    );
     assert!(m.is_install_blocked());
     let (m, fx) = run(&m, [UpdateEvent::InstallNow, UpdateEvent::InstallOnClose(true)]);
     assert_eq!((m.state(), fx.len()), (UpdateState::Ready, 0));
@@ -166,6 +206,7 @@ fn bb_upd_02_blocked_copy_never_installs() {
 
 #[test]
 fn stale_results_are_ignored() {
-    let (m, fx) = run(&updater(), [UpdateEvent::Checked(Ok(release("9.0.0"))), UpdateEvent::Swapped(None), UpdateEvent::Retry]);
+    let (m, fx) =
+        run(&updater(), [UpdateEvent::Checked(Ok(release("9.0.0"))), UpdateEvent::Swapped(None), UpdateEvent::Retry]);
     assert_eq!((m.state(), fx.len()), (UpdateState::Idle, 0));
 }

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use bb_services::writes::{self, Queued};
 use bb_workshop::bbcode::{self, PreviewLine};
 use bb_workshop::files::{self, MovedMedia};
 use bb_workshop::flow::{Event, PublishFlow};
@@ -14,7 +15,6 @@ use bb_workshop::form::{self, WORKSHOP_TAGS};
 use bb_workshop::model::{Profile, Profiles, RemoteItem, Visibility, WorkshopItem};
 use bb_workshop::preflight::{self, Check, Section};
 use bb_workshop::steam::Cancel;
-use bb_services::writes::{self, Queued};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
@@ -81,10 +81,17 @@ pub struct PublishModel {
 }
 
 impl PublishModel {
-    pub fn new(opened: Opened, steam: SteamHandle, bench: WeakEntity<Workbench>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        opened: Opened,
+        steam: SteamHandle,
+        bench: WeakEntity<Workbench>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Opened { project, name, mut profiles, checks, media_folder } = opened;
         profiles.normalize(None);
-        let active = profiles.profiles.iter().position(|p| p.id.eq_ignore_ascii_case(&profiles.active_profile_id)).unwrap_or(0);
+        let active =
+            profiles.profiles.iter().position(|p| p.id.eq_ignore_ascii_case(&profiles.active_profile_id)).unwrap_or(0);
         let title = cx.new(|cx| text_input("", window, cx));
         let thumbnail = cx.new(|cx| text_input("Image path", window, cx));
         let description = cx.new(|cx| text_area("", window, cx));
@@ -297,7 +304,11 @@ impl PublishModel {
         let description = self.description.read(cx).value().to_string();
         let changelog = self.changelog.read(cx).value().to_string();
         preflight::replace_section_check(&mut self.checks, Section::Title, preflight::title_check(&title));
-        preflight::replace_section_check(&mut self.checks, Section::Description, preflight::description_check(&description));
+        preflight::replace_section_check(
+            &mut self.checks,
+            Section::Description,
+            preflight::description_check(&description),
+        );
         preflight::replace_section_check(&mut self.checks, Section::Changelog, preflight::changelog_check(&changelog));
         self.checks_changed(cx);
     }
@@ -480,7 +491,11 @@ impl PublishModel {
     fn add_version(&mut self, name: &str, item: WorkshopItem, window: &mut Window, cx: &mut Context<Self>) {
         self.store_form(cx);
         let id = self.profiles.unique_profile_id(name);
-        self.profiles.profiles.push(Profile { id: id.clone(), name: name.trim().to_owned(), workshop_json: Some(item) });
+        self.profiles.profiles.push(Profile {
+            id: id.clone(),
+            name: name.trim().to_owned(),
+            workshop_json: Some(item),
+        });
         self.active = self.profiles.profiles.len() - 1;
         self.profiles.active_profile_id = id;
         self.load_form(window, cx);

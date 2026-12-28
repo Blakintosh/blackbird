@@ -25,9 +25,14 @@ pub enum UpdateState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateEvent {
     /// The automatic check, or Check now (`user_asked`).
-    Check { user_asked: bool },
+    Check {
+        user_asked: bool,
+    },
     Checked(Result<Release, UpdateError>),
-    Progress { received: u64, total: u64 },
+    Progress {
+        received: u64,
+        total: u64,
+    },
     Downloaded(Result<PathBuf, UpdateError>),
     /// The flyout's Retry: the same release again, without checking first.
     Retry,
@@ -147,7 +152,9 @@ impl AppUpdater {
                         next.state = self.settled;
                     }
                 }
-                Ok(release) if compare_versions(&release.version, &self.current_version).is_le() => next.state = S::UpToDate,
+                Ok(release) if compare_versions(&release.version, &self.current_version).is_le() => {
+                    next.state = S::UpToDate
+                }
                 Ok(release) => {
                     next.release = Some(release);
                     next.start_download(&mut effects);
@@ -226,7 +233,10 @@ impl AppUpdater {
     /// The title-bar control is shown only while there is an update for the user.
     pub fn is_shown(&self) -> bool {
         use UpdateState as S;
-        matches!(self.state, S::Downloading | S::DownloadFailed | S::Ready | S::InstallOnClose | S::Installed | S::InstallFailed)
+        matches!(
+            self.state,
+            S::Downloading | S::DownloadFailed | S::Ready | S::InstallOnClose | S::Installed | S::InstallFailed
+        )
     }
 
     /// An update waits on the user: the control takes the accent.
@@ -356,7 +366,10 @@ impl AppUpdater {
     }
 
     pub fn menu_shows_arrow(&self) -> bool {
-        matches!(self.state, UpdateState::Downloading | UpdateState::Ready | UpdateState::InstallOnClose | UpdateState::Installed)
+        matches!(
+            self.state,
+            UpdateState::Downloading | UpdateState::Ready | UpdateState::InstallOnClose | UpdateState::Installed
+        )
     }
 
     pub fn menu_shows_warning(&self) -> bool {

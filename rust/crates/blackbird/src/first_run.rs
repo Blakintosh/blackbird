@@ -52,7 +52,9 @@ pub fn detail(state: State) -> &'static str {
         State::ToolsMissing => {
             "In Steam, open Library > Tools and install Call of Duty: Black Ops III - Mod Tools, then check again."
         }
-        State::ToolsIncomplete => "In Steam, open the Mod Tools' properties and verify the installed files, then check again.",
+        State::ToolsIncomplete => {
+            "In Steam, open the Mod Tools' properties and verify the installed files, then check again."
+        }
         State::NotFound => "Choose the folder that contains BlackOps3.exe.",
         State::Ready | State::Searching => "",
     }

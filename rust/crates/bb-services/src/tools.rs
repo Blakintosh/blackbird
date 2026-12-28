@@ -12,8 +12,8 @@ pub fn find_vscode() -> Option<PathBuf> {
         .unwrap_or_default();
     let local = std::env::var_os("LOCALAPPDATA")
         .map(|d| PathBuf::from(d).join("Programs").join("Microsoft VS Code").join("bin").join("code.cmd"));
-    let machine =
-        std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join("Microsoft VS Code").join("bin").join("code.cmd"));
+    let machine = std::env::var_os("ProgramFiles")
+        .map(|d| PathBuf::from(d).join("Microsoft VS Code").join("bin").join("code.cmd"));
     on_path.into_iter().chain(local).chain(machine).find(|p| p.is_file())
 }
 

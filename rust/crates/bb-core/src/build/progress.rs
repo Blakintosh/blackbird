@@ -125,7 +125,14 @@ impl ProgressParser {
                     total: None,
                     eta_seconds: None,
                 });
-                let end = LinkerProgress { percent: 100.0, label: String::new(), done: 0, total: None, eta_seconds: None, ..base };
+                let end = LinkerProgress {
+                    percent: 100.0,
+                    label: String::new(),
+                    done: 0,
+                    total: None,
+                    eta_seconds: None,
+                    ..base
+                };
                 self.last = Some(end.clone());
                 Some(LinkerEvent::Progress(end))
             }
@@ -169,7 +176,12 @@ pub struct BatchPosition<'a> {
 /// The status line while a build runs: "Building · 41% · Converting assets 812 of 1,900 · zm_x (german) ·
 /// 17s left · 0:42", or "Cancelling · 0:42". A batch of more than one names its project:
 /// "Building 2 of 3 · zm_cascade · 41% · … · 0:42" (BB-BATCH-08).
-pub fn activity_text(cancelling: bool, progress: Option<&LinkerProgress>, elapsed_ms: u64, batch: Option<BatchPosition<'_>>) -> String {
+pub fn activity_text(
+    cancelling: bool,
+    progress: Option<&LinkerProgress>,
+    elapsed_ms: u64,
+    batch: Option<BatchPosition<'_>>,
+) -> String {
     let mut head = if cancelling { "Cancelling".to_string() } else { "Building".to_string() };
     if let Some(b) = batch.filter(|b| b.count > 1) {
         head = format!("{head} {} of {} · {}", b.index, b.count, b.project);
@@ -218,7 +230,10 @@ mod tests {
             activity_text(false, Some(p), 42_000, Some(batch)),
             "Building 2 of 3 · zm_cascade · 41% · Converting assets 812 of 1,900 · zm_x (german) · 17s left · 0:42"
         );
-        assert_eq!(activity_text(false, None, 5_000, Some(BatchPosition { index: 1, count: 1, project: "x" })), "Building · 0:05");
+        assert_eq!(
+            activity_text(false, None, 5_000, Some(BatchPosition { index: 1, count: 1, project: "x" })),
+            "Building · 0:05"
+        );
     }
 
     #[test]

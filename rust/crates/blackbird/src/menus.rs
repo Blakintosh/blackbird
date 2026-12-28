@@ -57,7 +57,9 @@ fn choice(
     let mut entries = vec![MenuEntry::Header(heading.into())];
     entries.extend(options.into_iter().enumerate().map(|(i, (label, current, missing))| {
         let bench = bench.clone();
-        MenuEntry::item(label, move |_, cx| bench.update(cx, |b, cx| set(b, i == 1, cx))).radio(current).disabled(missing)
+        MenuEntry::item(label, move |_, cx| bench.update(cx, |b, cx| set(b, i == 1, cx)))
+            .radio(current)
+            .disabled(missing)
     }));
     entries
 }
@@ -84,8 +86,12 @@ pub fn linker(this: &Workbench, bench: &Entity<Workbench>, cx: &App) -> Choice {
         None => Some("Checking the tools folder…".to_string()),
     };
     let on = missing.is_none() && this.settings.read(cx).snapshot.use_dragon;
-    let mut entries =
-        choice(bench, "Linker for all projects", [("Stock linker", !on, None), ("Dragon", on, missing)], Workbench::set_dragon);
+    let mut entries = choice(
+        bench,
+        "Linker for all projects",
+        [("Stock linker", !on, None), ("Dragon", on, missing)],
+        Workbench::set_dragon,
+    );
     entries.extend([
         MenuEntry::Separator,
         this.menu_item(bench, Command::Components, cx),
@@ -182,13 +188,25 @@ impl Workbench {
             extras.push(Extra { id: id.into(), title, detail: detail.into(), keywords: keywords.into(), priority: 39 });
         };
         if tools.is_some_and(|p| p.dragon_missing.is_none()) {
-            let (id, name) = if settings.use_dragon { ("linker-stock", "Stock linker") } else { ("linker-dragon", "Dragon") };
-            offer(id, format!("Linker: {name}"), "Link every project with it", "linker link dragon stock toolchain switch");
+            let (id, name) =
+                if settings.use_dragon { ("linker-stock", "Stock linker") } else { ("linker-dragon", "Dragon") };
+            offer(
+                id,
+                format!("Linker: {name}"),
+                "Link every project with it",
+                "linker link dragon stock toolchain switch",
+            );
         }
         if tools.is_some_and(|p| p.crucible_missing.is_none()) {
             let stock = bb_core::build::crucible::STOCK_NAME;
-            let (id, name) = if settings.use_crucible { ("compiler-stock", stock) } else { ("compiler-crucible", "Crucible") };
-            offer(id, format!("Compiler: {name}"), "Compile every map with it", "compiler compile crucible cod2map64 stock toolchain switch");
+            let (id, name) =
+                if settings.use_crucible { ("compiler-stock", stock) } else { ("compiler-crucible", "Crucible") };
+            offer(
+                id,
+                format!("Compiler: {name}"),
+                "Compile every map with it",
+                "compiler compile crucible cod2map64 stock toolchain switch",
+            );
         }
         if let Some(project) = self.projects.read(cx).active() {
             let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());

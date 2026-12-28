@@ -3,12 +3,12 @@
 //! answers back.
 
 use crate::guard::GuardedSpawn as _;
+use bb_workshop::files;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
 use bb_workshop::preflight::{ActionKind, Section};
 use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateRequest, UploadProgress};
 use bb_workshop::sync::{self, PullMessage};
-use bb_workshop::files;
 use titanium::prelude::*;
 
 use super::model::PublishModel;
@@ -28,9 +28,17 @@ impl PublishModel {
         };
         let this = cx.entity();
         window.defer(cx, move |window, cx| {
-            titanium::overlay::confirm(window, cx, ask.heading, ask.message.clone(), Verb::new(ask.button), false, move |_, cx| {
-                this.update(cx, |m, cx| m.start(cx));
-            });
+            titanium::overlay::confirm(
+                window,
+                cx,
+                ask.heading,
+                ask.message.clone(),
+                Verb::new(ask.button),
+                false,
+                move |_, cx| {
+                    this.update(cx, |m, cx| m.start(cx));
+                },
+            );
         });
     }
 
@@ -159,11 +167,15 @@ impl PublishModel {
         }));
     }
 
-    fn upload(&mut self, file_id: u64, steam: Option<std::sync::Arc<dyn bb_workshop::steam::SteamApi>>, cx: &mut Context<Self>) {
+    fn upload(
+        &mut self,
+        file_id: u64,
+        steam: Option<std::sync::Arc<dyn bb_workshop::steam::SteamApi>>,
+        cx: &mut Context<Self>,
+    ) {
         let item = self.form_item_from(cx);
-        let existing_image_indices = (self.opened_file_id == Some(file_id))
-            .then(|| self.remote.as_ref().map(image_indices))
-            .flatten();
+        let existing_image_indices =
+            (self.opened_file_id == Some(file_id)).then(|| self.remote.as_ref().map(image_indices)).flatten();
         let request = UpdateRequest {
             file_id,
             title: item.title.clone(),
@@ -214,7 +226,8 @@ impl PublishModel {
         self.sync_task = Some(cx.spawn(async move |this, cx| {
             let remote = steam.current_item(file_id, cancel).recv().await.ok().flatten();
             let thumbnail = local.thumbnail.clone();
-            let thumb_exists = cx.guarded_spawn(async move { bb_services::tools::is_file(std::path::Path::new(&thumbnail)) }).await;
+            let thumb_exists =
+                cx.guarded_spawn(async move { bb_services::tools::is_file(std::path::Path::new(&thumbnail)) }).await;
             this.update(cx, |m, cx| {
                 if m.draft_status == sync::SYNC_STATUS && m.error.is_none() {
                     m.draft_status.clear();
@@ -287,12 +300,17 @@ impl PublishModel {
     fn clean_xpaks(&mut self, cx: &mut Context<Self>) {
         let folder = self.project.path.clone();
         self.sync_task = Some(cx.spawn(async move |this, cx| {
-            let cleaned = cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) }).await;
+            let cleaned =
+                cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) }).await;
             this.update(cx, |m, cx| {
                 match cleaned {
                     Ok(Some(moved)) => {
                         m.checks.retain(|c| c.title != "XPak cleanup");
-                        m.show_status(format!("Moved {} XPak{} to the Recycle Bin", bb_workshop::n0(moved), if moved == 1 { "" } else { "s" }));
+                        m.show_status(format!(
+                            "Moved {} XPak{} to the Recycle Bin",
+                            bb_workshop::n0(moved),
+                            if moved == 1 { "" } else { "s" }
+                        ));
                     }
                     Ok(None) => m.show_status("Stopped cleaning. Nothing was deleted permanently."),
                     Err(error) => m.show_error("Couldn't move the XPaks to the Recycle Bin.", Some(error.to_string())),
@@ -311,14 +329,24 @@ impl PublishModel {
         let message = sync::pull_confirm_message(&self.active_profile().name);
         let this = cx.entity();
         window.defer(cx, move |window, cx| {
-            titanium::overlay::confirm(window, cx, sync::PULL_CONFIRM_TITLE, message.clone(), Verb::new(sync::PULL_CONFIRM_BUTTON), true, move |window, cx| {
-                this.update(cx, |m, cx| m.pull(window, cx));
-            });
+            titanium::overlay::confirm(
+                window,
+                cx,
+                sync::PULL_CONFIRM_TITLE,
+                message.clone(),
+                Verb::new(sync::PULL_CONFIRM_BUTTON),
+                true,
+                move |window, cx| {
+                    this.update(cx, |m, cx| m.pull(window, cx));
+                },
+            );
         });
     }
 
     fn pull(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(file_id), SteamHandle::Ready(steam)) = (self.form_item_from(cx).published_file_id(), self.steam.clone()) else {
+        let (Some(file_id), SteamHandle::Ready(steam)) =
+            (self.form_item_from(cx).published_file_id(), self.steam.clone())
+        else {
             return;
         };
         self.pulling = true;
@@ -336,7 +364,15 @@ impl PublishModel {
                     let media = cx
                         .guarded_spawn({
                             let remote = remote.clone();
-                            async move { sync::download_workshop_media(&remote, &media_folder, &thumb, &gallery, &sync::UreqHttp::default()) }
+                            async move {
+                                sync::download_workshop_media(
+                                    &remote,
+                                    &media_folder,
+                                    &thumb,
+                                    &gallery,
+                                    &sync::UreqHttp::default(),
+                                )
+                            }
                         })
                         .await;
                     Some((remote, media))

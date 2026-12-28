@@ -22,7 +22,8 @@ fn main() {
     let source = manifest.join("../../../Blackbird/native/win-x64/steam_api64.dll");
     println!("cargo:rerun-if-changed={}", source.display());
     // OUT_DIR is target\<profile>\build\blackbird-<hash>\out; the exe lands in target\<profile>.
-    let Some(profile_dir) = std::env::var_os("OUT_DIR").map(PathBuf::from).and_then(|out| out.ancestors().nth(3).map(PathBuf::from))
+    let Some(profile_dir) =
+        std::env::var_os("OUT_DIR").map(PathBuf::from).and_then(|out| out.ancestors().nth(3).map(PathBuf::from))
     else {
         return;
     };

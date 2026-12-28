@@ -7,9 +7,30 @@ use titanium::prelude::*;
 actions!(
     blackbird,
     [
-        Build, BuildByMode, Palette, ProjectPicker, FindInLog, NewItem, AssetEditor, Radiant, Publish, Dismiss, SelectPrevious,
-        SelectNext, ExtendPrevious, ExtendNext, SelectAll, SelectFirst, SelectLast, PagePrevious, PageNext, OpenFileMenu,
-        OpenEditMenu, OpenToolsMenu, OpenHelpMenu, Quit
+        Build,
+        BuildByMode,
+        Palette,
+        ProjectPicker,
+        FindInLog,
+        NewItem,
+        AssetEditor,
+        Radiant,
+        Publish,
+        Dismiss,
+        SelectPrevious,
+        SelectNext,
+        ExtendPrevious,
+        ExtendNext,
+        SelectAll,
+        SelectFirst,
+        SelectLast,
+        PagePrevious,
+        PageNext,
+        OpenFileMenu,
+        OpenEditMenu,
+        OpenToolsMenu,
+        OpenHelpMenu,
+        Quit
     ]
 );
 

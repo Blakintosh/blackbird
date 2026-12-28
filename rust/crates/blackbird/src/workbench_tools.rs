@@ -93,7 +93,14 @@ impl Workbench {
     }
 
     /// One of a project's module settings.
-    pub(crate) fn set_module(&mut self, key: &str, module: &str, setting: &str, value: serde_json::Value, cx: &mut Context<Self>) {
+    pub(crate) fn set_module(
+        &mut self,
+        key: &str,
+        module: &str,
+        setting: &str,
+        value: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
         self.settings.update(cx, |s, cx| {
             s.update_project(key, cx, |ps| {
                 ps.module_settings.entry(module.to_string()).or_default().insert(setting.to_string(), value);
@@ -109,7 +116,8 @@ impl Workbench {
     }
 
     pub(crate) fn about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let message: SharedString = format!("Version {APP_VERSION}\n\nA launcher for the Black Ops III Mod Tools.").into();
+        let message: SharedString =
+            format!("Version {APP_VERSION}\n\nA launcher for the Black Ops III Mod Tools.").into();
         window.defer(cx, move |window, cx| {
             titanium::overlay::open_dialog(window, cx, move |_, _| {
                 DialogSpec::message("Blackbird", text(Text::Body, message.clone()), "Close")

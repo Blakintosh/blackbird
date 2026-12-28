@@ -32,19 +32,28 @@ fn actions(bench: &Entity<Workbench>, faces: Faces) -> Stack {
     let mode = faces.mode;
     let on = |f: fn(&mut Workbench, &mut Window, &mut Context<Workbench>)| {
         let bench = bench.clone();
-        move |_: &titanium::actions::gpui::ClickEvent, window: &mut Window, cx: &mut App| bench.update(cx, |b, cx| f(b, window, cx))
+        move |_: &titanium::actions::gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+            bench.update(cx, |b, cx| f(b, window, cx))
+        }
     };
-    let primary = |label: String| Button::new("build", label).kind(ButtonKind::Primary).icon(Icon::Build).size(ControlSize::Large).full_width();
+    let primary = |label: String| {
+        Button::new("build", label).kind(ButtonKind::Primary).icon(Icon::Build).size(ControlSize::Large).full_width()
+    };
     let (side, build, building) = match faces.build {
         BuildFace::Building { cancelling } => {
-            let cancel = Button::new("cancel-build", "Cancel").icon(Icon::Stop).on_click(on(|b, _, cx| b.cancel_build(cx)));
+            let cancel =
+                Button::new("cancel-build", "Cancel").icon(Icon::Stop).on_click(on(|b, _, cx| b.cancel_build(cx)));
             let cancel = if cancelling { cancel.disabled("Stopping the build…") } else { cancel };
             (cancel, primary("Building…".into()).disabled("A build is running."), true)
         }
         BuildFace::Ready { label, blocked } => {
             let (can_run, tooltip) = faces.run;
-            let run = Button::new("run", "Run").icon(Icon::Play).tooltip(tooltip.clone()).on_click(on(|b, _, cx| b.run_game(cx)));
-            let build = primary(label).tooltip(mode.tooltip()).on_click(on(|b, window, cx| b.build(b.mode, window, cx)));
+            let run = Button::new("run", "Run")
+                .icon(Icon::Play)
+                .tooltip(tooltip.clone())
+                .on_click(on(|b, _, cx| b.run_game(cx)));
+            let build =
+                primary(label).tooltip(mode.tooltip()).on_click(on(|b, window, cx| b.build(b.mode, window, cx)));
             let build = match blocked {
                 Some(reason) => build.disabled(reason).show_reason(),
                 None => build,
@@ -101,8 +110,12 @@ pub fn column(
     controls: Vec<bb_modules::Control>,
 ) -> impl IntoElement {
     use bb_modules::Placement::*;
-    let slot = |placement| controls.iter().filter(move |c| c.placement == Some(placement))
-        .map(|control| module_control(&bench, &key, control));
+    let slot = |placement| {
+        controls
+            .iter()
+            .filter(move |c| c.placement == Some(placement))
+            .map(|control| module_control(&bench, &key, control))
+    };
     let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
     let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
         let bench = bench.clone();
@@ -179,7 +192,9 @@ pub fn column(
                     ),
             );
     }
-    if kind == ProjectKind::Mod { body = body.children(slot(AfterCompile)); }
+    if kind == ProjectKind::Mod {
+        body = body.children(slot(AfterCompile));
+    }
     body = body.children(slot(AfterLight)).child(
         row()
             .child(Checkbox::new("step-link", "Link", steps.link).on_toggle(check(|s, v| s.link = v, &bench, &key)))
@@ -189,11 +204,17 @@ pub fn column(
         body = body.child(zone_summary(&target.link_scope));
     }
     // They go in with the link, so they have nothing to do without it.
-    body = body.children(target.modules.filter(|_| steps.link).map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))));
-    body =
-        body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(row().child(run_after(&bench, faces.mode)).child(
+    body = body.children(
+        target
+            .modules
+            .filter(|_| steps.link)
+            .map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))),
+    );
+    body = body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(
+        row().child(run_after(&bench, faces.mode)).child(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
-        ));
+        ),
+    );
     if let Some(state) = run_map {
         let bench = bench.clone();
         let mut picker = Button::new("run-map", short_option(&state.title()))
@@ -213,15 +234,21 @@ pub fn column(
 pub fn empty_column() -> Card {
     Card::new().width(Width::StepsColumn).child(
         vstack().fill().pad(Space::S3).gap(Space::S1).child(text(Text::BodyStrong, "Build")).child(
-            text(Text::Body, "Select a map or mod to choose its steps. Ctrl+click or tick several to build them together.")
-                .fg(Fg::Muted),
+            text(
+                Text::Body,
+                "Select a map or mod to choose its steps. Ctrl+click or tick several to build them together.",
+            )
+            .fg(Fg::Muted),
         ),
     )
 }
 
 /// A choice of program for a step. It holds for every project, which the menu's header says.
 fn tool_menu(id: &'static str, what: &str, (face, entries): Choice) -> MenuButton {
-    MenuButton::new(id, face.clone(), entries).accessible_name(format!("{what}: {face}")).outlined().size(ControlSize::Compact)
+    MenuButton::new(id, face.clone(), entries)
+        .accessible_name(format!("{what}: {face}"))
+        .outlined()
+        .size(ControlSize::Compact)
 }
 
 fn labelled(label: &'static str, control: impl IntoElement) -> Stack {
@@ -240,13 +267,20 @@ fn module_control(bench: &Entity<Workbench>, key: &str, c: &bb_modules::Control)
     let id = SharedString::from(format!("module-{}-{}", c.module, c.id));
     if let Some(checked) = c.value.as_bool() {
         return Checkbox::new(id, c.setting.label.clone(), checked)
-            .on_toggle(move |v, _, cx| set(v.into(), cx)).into_any_element();
+            .on_toggle(move |v, _, cx| set(v.into(), cx))
+            .into_any_element();
     }
-    let items = c.setting.values.iter().map(|v| {
-        let (value, set) = (v.clone(), set.clone());
-        MenuEntry::item(v.clone(), move |_, cx| set(value.clone().into(), cx)).checked(c.value == *v)
-    }).collect();
-    row().child(text(Text::Body, c.setting.label.clone()))
+    let items = c
+        .setting
+        .values
+        .iter()
+        .map(|v| {
+            let (value, set) = (v.clone(), set.clone());
+            MenuEntry::item(v.clone(), move |_, cx| set(value.clone().into(), cx)).checked(c.value == *v)
+        })
+        .collect();
+    row()
+        .child(text(Text::Body, c.setting.label.clone()))
         .child(MenuButton::new(id, c.value.as_str().unwrap_or_default().to_string(), items).outlined())
         .into_any_element()
 }
@@ -289,7 +323,9 @@ fn rail(body: Stack, bench: &Entity<Workbench>, faces: Faces) -> Card {
     let note = match &faces.build {
         BuildFace::Building { .. } => None,
         BuildFace::Ready { blocked: Some(reason), .. } => Some(reason.clone()),
-        BuildFace::Ready { .. } => faces.mode.ignores_errors().then(|| "Runs the game even if the build reports errors.".to_string()),
+        BuildFace::Ready { .. } => {
+            faces.mode.ignores_errors().then(|| "Runs the game even if the build reports errors.".to_string())
+        }
     };
     Card::new().width(Width::StepsColumn).child(
         vstack()
@@ -365,7 +401,10 @@ pub fn batch_column(bench: Entity<Workbench>, batch: Batch, faces: Faces) -> imp
                 Some(why) => text(Text::Caption, why).intent(Intent::Caution),
                 None => text(Text::Caption, r.what).fg(Fg::Muted),
             };
-            vstack().gap(Space::S0_5).child(text(Text::Mono, middle_trim(&r.name)).truncate().tooltip(r.name)).child(what)
+            vstack()
+                .gap(Space::S0_5)
+                .child(text(Text::Mono, middle_trim(&r.name)).truncate().tooltip(r.name))
+                .child(what)
         })));
     rail(body, &bench, faces)
 }

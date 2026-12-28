@@ -19,4 +19,7 @@ pub mod watch;
 pub use contract::{CheckInfo, parse_check};
 pub use io::{BusyProbe, ChannelWait, ComponentIo, InUseProbe, ProcessInUse, Wait};
 pub use spec::{ComponentFile, ComponentSpec, specs};
-pub use watch::{ComponentEffect, ComponentEvent, ComponentPhase, ComponentUpdates, ItemState, PollIntervals, ProbePurpose, UpdateItem};
+pub use watch::{
+    ComponentEffect, ComponentEvent, ComponentPhase, ComponentUpdates, ItemState, PollIntervals, ProbePurpose,
+    UpdateItem,
+};

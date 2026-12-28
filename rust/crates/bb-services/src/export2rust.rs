@@ -56,7 +56,11 @@ pub fn convert_files(inputs: &[PathBuf]) -> Vec<Converted> {
                 handle.join().unwrap_or_else(|_| {
                     chunk
                         .iter()
-                        .map(|input| Converted { input: input.clone(), result: Err("The converter stopped unexpectedly.".into()), duration: Duration::ZERO })
+                        .map(|input| Converted {
+                            input: input.clone(),
+                            result: Err("The converter stopped unexpectedly.".into()),
+                            duration: Duration::ZERO,
+                        })
                         .collect()
                 })
             })

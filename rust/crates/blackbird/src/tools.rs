@@ -5,8 +5,8 @@
 use crate::guard::GuardedSpawn as _;
 use std::path::{Path, PathBuf};
 
-use bb_services::process::{Launch, LaunchError, launch_detached};
 use bb_services::launchers::{ToolsProbe, VsCodeError, asset_editor_exe, radiant_exe};
+use bb_services::process::{Launch, LaunchError, launch_detached};
 use bb_settings::ToolShortcut;
 use titanium::prelude::*;
 
@@ -64,7 +64,12 @@ impl Tools {
             .snapshot
             .tool_shortcuts
             .iter()
-            .map(|s| Pinned { name: s.name.clone(), exe: PathBuf::from(&s.exe_path), arguments: s.arguments.clone(), icon: None })
+            .map(|s| Pinned {
+                name: s.name.clone(),
+                exe: PathBuf::from(&s.exe_path),
+                arguments: s.arguments.clone(),
+                icon: None,
+            })
             .collect();
         let mut this = Tools {
             settings,
@@ -96,14 +101,20 @@ impl Tools {
         let task = cx.guarded_spawn(async move {
             let mut probe = bb_services::launchers::probe(&game, &tools);
             let ape_is_apex = probe.asset_editor.as_deref().is_some_and(|exe| {
-                bb_updates::win32::version_info(exe).and_then(|v| v.product_name).is_some_and(|n| n.to_lowercase().contains("apex"))
+                bb_updates::win32::version_info(exe)
+                    .and_then(|v| v.product_name)
+                    .is_some_and(|n| n.to_lowercase().contains("apex"))
             });
             if ape_is_apex && probe.apex.is_none() {
                 probe.apex.clone_from(&probe.asset_editor);
             }
             let dir = icons_dir();
             let icon = |p: &Option<PathBuf>| p.as_deref().and_then(|e| bb_services::launchers::tool_icon_png(&dir, e));
-            let found = ToolIcons { asset_editor: icon(&probe.asset_editor), radiant: icon(&probe.radiant), apex: icon(&probe.apex) };
+            let found = ToolIcons {
+                asset_editor: icon(&probe.asset_editor),
+                radiant: icon(&probe.radiant),
+                apex: icon(&probe.apex),
+            };
             (probe, found, ape_is_apex)
         });
         self.check = Some(cx.spawn(async move |this, cx| {
@@ -272,9 +283,13 @@ impl Tools {
                     .iter()
                     .map(|p| {
                         let exe = p.exe.to_string_lossy().into_owned();
-                        let mut shortcut = old.iter().find(|s| s.exe_path.eq_ignore_ascii_case(&exe)).cloned().unwrap_or_else(|| {
-                            ToolShortcut { icon_cache_path: p.icon.as_ref().map(|i| i.to_string_lossy().into_owned()), ..ToolShortcut::default() }
-                        });
+                        let mut shortcut =
+                            old.iter().find(|s| s.exe_path.eq_ignore_ascii_case(&exe)).cloned().unwrap_or_else(|| {
+                                ToolShortcut {
+                                    icon_cache_path: p.icon.as_ref().map(|i| i.to_string_lossy().into_owned()),
+                                    ..ToolShortcut::default()
+                                }
+                            });
                         shortcut.name.clone_from(&p.name);
                         shortcut.exe_path = exe;
                         shortcut.arguments.clone_from(&p.arguments);

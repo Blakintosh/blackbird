@@ -56,11 +56,22 @@ pub fn hand_to_steam(command: &Command) -> Result<(), String> {
 
 /// `folder`'s `BlackOps3.exe` when it starts at or after `requested`, looked for every second until `timeout` (90 s
 /// for a Steam launch). A game run from anywhere else isn't this launch's. `cancelled` is checked between looks.
-pub fn wait_for_steam_game(folder: &Path, requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+pub fn wait_for_steam_game(
+    folder: &Path,
+    requested: SystemTime,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Option<Game> {
     wait_for(GAME_PROCESS, folder, requested, timeout, cancelled)
 }
 
-fn wait_for(name: &str, folder: &Path, requested: SystemTime, timeout: Duration, cancelled: impl Fn() -> bool) -> Option<Game> {
+fn wait_for(
+    name: &str,
+    folder: &Path,
+    requested: SystemTime,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Option<Game> {
     let folder = folder.canonicalize().ok()?;
     let runs_here = |pid: u32| {
         let exe = winx::processes::exe_path(pid).ok().and_then(|p| p.canonicalize().ok());

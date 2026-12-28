@@ -74,9 +74,13 @@ impl Workbench {
                 return;
             }
             // GPUI opens the window asynchronously: it is registered and starts its analysis once it is open.
-            let opening = titanium::overlay::open_tool_window("Project analysis", (880., 560.), (640., 420.), cx, |window, cx| {
-                cx.new(|cx| AnalysisWindow::new(window, cx))
-            });
+            let opening = titanium::overlay::open_tool_window(
+                "Project analysis",
+                (880., 560.),
+                (640., 420.),
+                cx,
+                |window, cx| cx.new(|cx| AnalysisWindow::new(window, cx)),
+            );
             cx.spawn(async move |cx| {
                 let opened = opening.await;
                 cx.update(move |cx| match opened {
@@ -101,9 +105,10 @@ impl Workbench {
             {
                 return;
             }
-            let opening = titanium::overlay::open_tool_window("Export2Rust", (940., 620.), (720., 480.), cx, |window, cx| {
-                cx.new(|cx| Export2RustWindow::new(window, cx))
-            });
+            let opening =
+                titanium::overlay::open_tool_window("Export2Rust", (940., 620.), (720., 480.), cx, |window, cx| {
+                    cx.new(|cx| Export2RustWindow::new(window, cx))
+                });
             cx.spawn(async move |cx| {
                 let opened = opening.await;
                 cx.update(move |cx| match opened {

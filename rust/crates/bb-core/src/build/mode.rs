@@ -56,7 +56,9 @@ impl BuildMode {
     pub fn tooltip(self) -> &'static str {
         match self {
             BuildMode::Build => "Build (Ctrl+B)",
-            BuildMode::BuildAndRunIgnoringErrors => "Build, then run even if the build reports errors (F5). Ctrl+B builds without running.",
+            BuildMode::BuildAndRunIgnoringErrors => {
+                "Build, then run even if the build reports errors (F5). Ctrl+B builds without running."
+            }
             BuildMode::BuildAndRun => "Build, then run the game (F5). Ctrl+B builds without running.",
         }
     }

@@ -20,7 +20,8 @@ pub enum IssueFilter {
 }
 
 impl IssueFilter {
-    pub const ALL: [IssueFilter; 4] = [IssueFilter::All, IssueFilter::Blockers, IssueFilter::Warnings, IssueFilter::Info];
+    pub const ALL: [IssueFilter; 4] =
+        [IssueFilter::All, IssueFilter::Blockers, IssueFilter::Warnings, IssueFilter::Info];
 
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -98,7 +99,9 @@ pub fn relative_location(issue: &AnalysisIssue, project_folder: &Path) -> String
         return String::new();
     }
     let path = match issue.file.strip_prefix(project_folder) {
-        Ok(relative) if !project_folder.as_os_str().is_empty() && !relative.as_os_str().is_empty() => relative.display().to_string(),
+        Ok(relative) if !project_folder.as_os_str().is_empty() && !relative.as_os_str().is_empty() => {
+            relative.display().to_string()
+        }
         _ => issue.file.display().to_string(),
     };
     if issue.line > 0 { format!("{path}:{}", issue.line) } else { path }
@@ -115,9 +118,15 @@ pub fn matches(issue: &AnalysisIssue, filter: IssueFilter, query: &str) -> bool 
     if query.is_empty() {
         return true;
     }
-    [status_name(issue.status).to_owned(), issue.check.clone(), issue.detail.clone(), issue.file.display().to_string(), issue.location_label()]
-        .iter()
-        .any(|field| field.to_lowercase().contains(&query))
+    [
+        status_name(issue.status).to_owned(),
+        issue.check.clone(),
+        issue.detail.clone(),
+        issue.file.display().to_string(),
+        issue.location_label(),
+    ]
+    .iter()
+    .any(|field| field.to_lowercase().contains(&query))
 }
 
 /// "12 findings", "1 finding", or "3 of 12" when filtered.

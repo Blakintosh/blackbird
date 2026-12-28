@@ -85,7 +85,9 @@ impl Workbench {
     /// Run in map… (BB-RUNMAP-07) and the map half of a mod's Run: reads the mod's modes and the maps' build
     /// times off the UI thread, then opens the picker.
     pub(crate) fn open_run_map_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.projects.read(cx).active().cloned().filter(|p| p.kind == ProjectKind::Mod) else { return };
+        let Some(project) = self.projects.read(cx).active().cloned().filter(|p| p.kind == ProjectKind::Mod) else {
+            return;
+        };
         let Some(install) = self.install(cx) else { return };
         let settings = self.settings.read(cx).snapshot.clone();
         let maps: Vec<(String, String)> = self

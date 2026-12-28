@@ -93,7 +93,9 @@ mod imp {
         }
         pages.extend(["040904B0", "040904E4", "04090000"].map(String::from));
         let string = |key: &str| {
-            pages.iter().find_map(|page| query(&block, &format!("\\StringFileInfo\\{page}\\{key}")).map(|b| utf16_string(&b)))
+            pages
+                .iter()
+                .find_map(|page| query(&block, &format!("\\StringFileInfo\\{page}\\{key}")).map(|b| utf16_string(&b)))
         };
         Some(VersionInfo {
             product_name: string("ProductName"),
@@ -109,7 +111,8 @@ mod imp {
         let mut pointer: *mut c_void = std::ptr::null_mut();
         let mut length = 0u32;
         // SAFETY: `block` is the buffer GetFileVersionInfoW filled; the out-pointers are ours.
-        let found = unsafe { VerQueryValueW(block.as_ptr().cast(), PCWSTR(key.as_ptr()), &raw mut pointer, &raw mut length) };
+        let found =
+            unsafe { VerQueryValueW(block.as_ptr().cast(), PCWSTR(key.as_ptr()), &raw mut pointer, &raw mut length) };
         if !found.as_bool() || pointer.is_null() {
             return None;
         }
@@ -120,7 +123,8 @@ mod imp {
     }
 
     fn utf16_string(bytes: &[u8]) -> String {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        let units: Vec<u16> =
+            bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
         String::from_utf16_lossy(&units)
     }
 
@@ -135,7 +139,10 @@ mod imp {
         let mut buffer = vec![0u16; 32_768];
         let mut length = u32::try_from(buffer.len()).ok()?;
         // SAFETY: the handle has PROCESS_QUERY_LIMITED_INFORMATION; `length` is the buffer's size in characters.
-        unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut length) }.ok()?;
+        unsafe {
+            QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &raw mut length)
+        }
+        .ok()?;
         Some(String::from_utf16_lossy(&buffer[..length as usize]))
     }
 

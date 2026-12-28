@@ -6,7 +6,8 @@ use crate::text::join_and;
 impl ComponentUpdates {
     /// The chip shows while there is something for the user: downloaded, waiting, installing, done or failed.
     pub fn is_shown(&self) -> bool {
-        !self.snoozed && matches!(self.phase, P::Downloading | P::Ready | P::Waiting | P::Installing | P::Installed | P::Failed)
+        !self.snoozed
+            && matches!(self.phase, P::Downloading | P::Ready | P::Waiting | P::Installing | P::Installed | P::Failed)
     }
 
     pub fn is_pending(&self) -> bool {
@@ -71,8 +72,11 @@ impl ComponentUpdates {
     pub fn detail(&self) -> String {
         match self.phase {
             P::Ready if self.blocker.is_empty() => {
-                let have: Vec<String> =
-                    self.shown().iter().map(|i| format!("{} {}", i.name(), i.current.as_deref().unwrap_or("(unknown)"))).collect();
+                let have: Vec<String> = self
+                    .shown()
+                    .iter()
+                    .map(|i| format!("{} {}", i.name(), i.current.as_deref().unwrap_or("(unknown)")))
+                    .collect();
                 format!("You have {}.", join_and(&have))
             }
             P::Ready | P::Waiting => self.blocker.clone(),
@@ -90,7 +94,13 @@ impl ComponentUpdates {
         let sum: f64 = self
             .items
             .iter()
-            .map(|i| if matches!(i.state, ItemState::Ready | ItemState::Installing | ItemState::Installed) { 1.0 } else { i.progress })
+            .map(|i| {
+                if matches!(i.state, ItemState::Ready | ItemState::Installing | ItemState::Installed) {
+                    1.0
+                } else {
+                    i.progress
+                }
+            })
             .sum();
         #[allow(clippy::cast_precision_loss)]
         let count = self.items.len() as f64;

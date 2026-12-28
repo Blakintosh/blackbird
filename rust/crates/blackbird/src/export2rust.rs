@@ -86,7 +86,11 @@ impl Export2RustWindow {
         let text = self.selected.and_then(|i| self.queue.jobs.get(i)).map(|j| j.output.clone()).unwrap_or_default();
         self.output.update(cx, |pane, cx| {
             // Whole lines only: the store holds a last line without a break back as partial.
-            pane.store = if text.trim().is_empty() { LogStore::new() } else { LogStore::from_text(&format!("{}\n", text.trim_end())) };
+            pane.store = if text.trim().is_empty() {
+                LogStore::new()
+            } else {
+                LogStore::from_text(&format!("{}\n", text.trim_end()))
+            };
             cx.notify();
         });
         cx.notify();
@@ -170,7 +174,11 @@ impl Export2RustWindow {
                 let done = cx.guarded_spawn(async move { bb_services::export2rust::convert_files(&step) }).await;
                 this.update(cx, |this, cx| {
                     for file in &done {
-                        this.queue.file_done(&file.input, file.result.as_deref().map_err(String::as_str), file.duration);
+                        this.queue.file_done(
+                            &file.input,
+                            file.result.as_deref().map_err(String::as_str),
+                            file.duration,
+                        );
                     }
                     this.refresh_output(cx);
                 })
@@ -276,7 +284,11 @@ impl Render for Export2RustWindow {
 
         let mut remove = Button::new("remove", "Remove");
         remove = if running || self.selected.is_none() {
-            remove.disabled(if running { "Wait for the export to finish." } else { "Choose a file in the queue first." })
+            remove.disabled(if running {
+                "Wait for the export to finish."
+            } else {
+                "Choose a file in the queue first."
+            })
         } else {
             remove.on_click(on(Self::remove_selected))
         };
@@ -295,7 +307,8 @@ impl Render for Export2RustWindow {
 
         let (status, primary) = self.footer(&this);
         let close = this.clone();
-        let close = Button::new("close", "Close").on_click(move |_, window, cx| close.update(cx, |v, cx| v.dismiss(window, cx)));
+        let close = Button::new("close", "Close")
+            .on_click(move |_, window, cx| close.update(cx, |v, cx| v.dismiss(window, cx)));
         let (dismiss, remove_key) = (this.clone(), this.clone());
         key_scope("ToolWindow", &self.focus)
             .on_action(move |_: &CloseTool, window, cx| dismiss.update(cx, |v, cx| v.dismiss(window, cx)))

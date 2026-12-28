@@ -79,7 +79,8 @@ impl<'a> Plan<'a> {
         for layer in &state.gdts {
             let path = stored_gdt(tools, layer);
             let bytes = fs::read(&path).with_context(|| format!("The kept copy of {} is missing", layer.path))?;
-            let gdt = Gdt::parse(decode(&bytes)).with_context(|| format!("The kept copy of {} is damaged", layer.path))?;
+            let gdt =
+                Gdt::parse(decode(&bytes)).with_context(|| format!("The kept copy of {} is damaged", layer.path))?;
             sources.push(Source { layer: layer.clone(), gdt });
         }
         let expected = Merge::new(&sources, &state.elsewhere).files();
@@ -111,8 +112,12 @@ impl<'a> Plan<'a> {
         let ours: HashMap<Key, String> =
             Gdt::parse(expected.to_owned()).into_iter().flat_map(|g| g.blocks).map(|b| (b.key, b.content)).collect();
         let is_old = |s: &Source| s.is_edit() && s.layer.path.eq_ignore_ascii_case(path);
-        let before: HashSet<Key> =
-            self.sources.iter().filter(|s| is_old(s)).flat_map(|s| s.gdt.blocks.iter().map(|b| b.key.clone())).collect();
+        let before: HashSet<Key> = self
+            .sources
+            .iter()
+            .filter(|s| is_old(s))
+            .flat_map(|s| s.gdt.blocks.iter().map(|b| b.key.clone()))
+            .collect();
         let edited: HashSet<Key> = live
             .blocks
             .iter()
@@ -124,7 +129,12 @@ impl<'a> Plan<'a> {
         self.sources.retain(|s| !is_old(s));
         if let Some(gdt) = live.only(&edited) {
             let sha256 = hash_bytes(&encode(&gdt.text));
-            let layer = Layer { owner: Owner::Edit, path: path.to_owned(), sha256, modified: modified(&join(self.tools, path)) };
+            let layer = Layer {
+                owner: Owner::Edit,
+                path: path.to_owned(),
+                sha256,
+                modified: modified(&join(self.tools, path)),
+            };
             self.sources.push(Source { layer, gdt });
         }
         Ok(())
@@ -144,7 +154,12 @@ impl<'a> Plan<'a> {
         match &sha256 {
             Some(sha256) if last.as_ref() != Some(sha256) => {
                 let owner = if layers.is_empty() { Owner::User } else { Owner::Edit };
-                layers.push(Layer { owner, path: path.to_owned(), sha256: sha256.clone(), modified: modified(&target) });
+                layers.push(Layer {
+                    owner,
+                    path: path.to_owned(),
+                    sha256: sha256.clone(),
+                    modified: modified(&target),
+                });
             }
             Some(_) => {}
             None => layers.retain(|l| Some(&l.sha256) != last.as_ref()),
@@ -163,7 +178,8 @@ impl<'a> Plan<'a> {
             author: info.author,
             files: contents.files.iter().map(|f| f.path.clone()).collect(),
         };
-        let previous: Vec<u32> = self.state.packages.iter().filter(|p| p.is_named(&package.name)).map(|p| p.id).collect();
+        let previous: Vec<u32> =
+            self.state.packages.iter().filter(|p| p.is_named(&package.name)).map(|p| p.id).collect();
         let is_previous = |layer: &Layer| matches!(layer.owner, Owner::Package(id) if previous.contains(&id));
 
         let mut gdts = Vec::new();
@@ -248,9 +264,10 @@ impl<'a> Plan<'a> {
     fn insert(&mut self, source: Source, prefer: Prefer, floor: usize) {
         let edits = self.sources.iter().position(Source::is_edit).unwrap_or(self.sources.len());
         let at = match prefer {
-            Prefer::Newest => {
-                self.sources[..edits].iter().rposition(|s| s.layer.modified < source.layer.modified).map_or(0, |i| i + 1)
-            }
+            Prefer::Newest => self.sources[..edits]
+                .iter()
+                .rposition(|s| s.layer.modified < source.layer.modified)
+                .map_or(0, |i| i + 1),
             Prefer::Package => edits,
             Prefer::Installed => 0,
         };
@@ -305,7 +322,8 @@ impl<'a> Plan<'a> {
     }
 
     pub fn remove(&mut self, id: u32) -> Result<()> {
-        let index = self.state.packages.iter().position(|p| p.id == id).context("That package isn't installed any more")?;
+        let index =
+            self.state.packages.iter().position(|p| p.id == id).context("That package isn't installed any more")?;
         let package = self.state.packages.remove(index);
         for path in package.files {
             if self.gdts.contains_key(&path.to_lowercase()) {
@@ -372,7 +390,8 @@ impl<'a> Plan<'a> {
     }
 
     fn gdt_steps(&mut self, steps: &mut Vec<Step>, removal: &mut Removal) -> Result<()> {
-        let used: HashSet<String> = self.sources.iter().filter(|s| s.layer.is_package()).map(|s| s.layer.key()).collect();
+        let used: HashSet<String> =
+            self.sources.iter().filter(|s| s.layer.is_package()).map(|s| s.layer.key()).collect();
         let (kept, users): (Vec<_>, Vec<_>) = self.sources.drain(..).partition(|s| used.contains(&s.layer.key()));
         self.sources = kept;
         let mut files = Merge::new(&users, &BTreeSet::new()).files();

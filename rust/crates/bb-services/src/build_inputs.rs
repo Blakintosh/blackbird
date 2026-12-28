@@ -63,9 +63,14 @@ impl LaunchEnv {
             modules: modules::catalogue(install),
             dragon: dragon_exe(install),
             offline_exe: Path::new(&install.game).join(launch::GAME_EXE).is_file(),
-            steam_exe: bo3::steam::SteamLocations::from_system().executable(&probe).map(|p| p.to_string_lossy().into_owned()),
+            steam_exe: bo3::steam::SteamLocations::from_system()
+                .executable(&probe)
+                .map(|p| p.to_string_lossy().into_owned()),
             game_language: bo3::language::detect_game_language(&install.game, &probe).as_str().to_string(),
-            run_maps: mods.iter().map(|(key, map)| (key.clone(), RunMapState::check(&install.game, map, &DiskMapFiles))).collect(),
+            run_maps: mods
+                .iter()
+                .map(|(key, map)| (key.clone(), RunMapState::check(&install.game, map, &DiskMapFiles)))
+                .collect(),
         }
     }
 
@@ -77,7 +82,9 @@ impl LaunchEnv {
     /// Why this project's modules can't link, as far as what's installed and chosen can tell.
     pub fn modules_blocked(&self, kind: ProjectKind, ps: &ProjectSettings, use_dragon: bool) -> Option<String> {
         let context = modules::context(kind, ps);
-        self.modules.resolve(context).blocked(modules::dragon_setup(use_dragon, self.dragon.as_deref(), &self.modules), context.ship)
+        self.modules
+            .resolve(context)
+            .blocked(modules::dragon_setup(use_dragon, self.dragon.as_deref(), &self.modules), context.ship)
     }
 
     pub fn via(&self, install: &Install, online: bool) -> LaunchVia {
@@ -99,7 +106,8 @@ pub fn mod_modes(mod_path: &Path) -> Vec<bb_core::runmap::MapMode> {
                     let path = e.path();
                     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                     let bytes = std::fs::read(&path).unwrap_or_default();
-                    let head: String = String::from_utf8_lossy(&bytes).chars().take(bb_core::runmap::ZONE_HEAD_CHARS).collect();
+                    let head: String =
+                        String::from_utf8_lossy(&bytes).chars().take(bb_core::runmap::ZONE_HEAD_CHARS).collect();
                     bb_core::runmap::ZoneHead { name, head }
                 })
                 .collect()
@@ -165,7 +173,9 @@ pub fn effective_language(env: &LaunchEnv, ps: &ProjectSettings) -> String {
 pub fn default_target(project: &Project, ps: &ProjectSettings) -> RunTarget {
     match project.kind {
         ProjectKind::Map => RunTarget::Map { map: project.name.clone() },
-        ProjectKind::Mod => RunTarget::ModOnRunMap { mod_name: project.name.clone(), run_map: ps.quick_launch_map.clone() },
+        ProjectKind::Mod => {
+            RunTarget::ModOnRunMap { mod_name: project.name.clone(), run_map: ps.quick_launch_map.clone() }
+        }
     }
 }
 
@@ -225,7 +235,8 @@ fn decide(
     let steps = project_steps(project, &ps);
     let exe = dragon_exe(install);
     // Only a map's compile step asks which compiler runs.
-    let compiles = matches!(&steps, ProjectSteps::Map { steps, .. } if steps.compile) && purpose != Purpose::PreparePublish;
+    let compiles =
+        matches!(&steps, ProjectSteps::Map { steps, .. } if steps.compile) && purpose != Purpose::PreparePublish;
     let compiler = crate::crucible_probe::compiler(&install.tools, settings.use_crucible && compiles);
     let mut context = modules::context(project.kind, &ps);
     context.ship |= purpose == Purpose::PreparePublish;
@@ -301,16 +312,23 @@ pub fn plan_selection(install: &Install, env: &LaunchEnv, settings: &Settings, w
 
 /// Prepare for publish (BB-DRAG-04, BB-WS): link only, all languages, no launch, the stock linker unless the project
 /// needs Dragon.
-pub fn plan_publish(install: &Install, settings: &Settings, project: &Project, stock_anyway: &[String]) -> BatchDecision {
+pub fn plan_publish(
+    install: &Install,
+    settings: &Settings,
+    project: &Project,
+    stock_anyway: &[String],
+) -> BatchDecision {
     let catalogue = modules::catalogue(install);
     match decide(install, settings, &catalogue, project, Purpose::PreparePublish, stock_anyway) {
         PlanDecision::AskStockAnyway(question) => BatchDecision::Ask(question),
         PlanDecision::Refused(why) => BatchDecision::Refused(why),
-        PlanDecision::Ready(plan) if plan.steps.is_empty() => BatchDecision::Refused(if project.kind == ProjectKind::Mod {
-            "Select at least one mod zone before preparing for publish.".to_string()
-        } else {
-            "Couldn't create a publish-ready link command.".to_string()
-        }),
+        PlanDecision::Ready(plan) if plan.steps.is_empty() => {
+            BatchDecision::Refused(if project.kind == ProjectKind::Mod {
+                "Select at least one mod zone before preparing for publish.".to_string()
+            } else {
+                "Couldn't create a publish-ready link command.".to_string()
+            })
+        }
         PlanDecision::Ready(plan) => BatchDecision::Ready {
             plans: vec![ProjectPlan { key: project.key().to_string(), name: project.name.clone(), steps: plan.steps }],
             launch: None,

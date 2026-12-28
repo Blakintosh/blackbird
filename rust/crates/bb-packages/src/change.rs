@@ -43,10 +43,20 @@ pub(crate) struct Step {
 }
 
 /// Takes the Mod Tools folder from `old` to `new`. On an error everything is as it was.
-pub(crate) fn commit(tools: &Path, old: &State, new: &State, steps: Vec<Step>, last: impl FnOnce() -> Result<()>) -> Result<()> {
+pub(crate) fn commit(
+    tools: &Path,
+    old: &State,
+    new: &State,
+    steps: Vec<Step>,
+    last: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     for step in &steps {
         if let Some(to) = &step.to {
-            ensure!(stored(tools, &step.path, to).exists(), "The kept copy of {} is missing. Nothing was changed", step.path);
+            ensure!(
+                stored(tools, &step.path, to).exists(),
+                "The kept copy of {} is missing. Nothing was changed",
+                step.path
+            );
         }
         if let Some(from) = &step.from {
             fs::remove_file(stored(tools, &step.path, from)).ok();
@@ -55,7 +65,12 @@ pub(crate) fn commit(tools: &Path, old: &State, new: &State, steps: Vec<Step>, l
     let mut started = old.clone();
     started.change = steps;
     started.save(tools)?;
-    let done = started.change.iter().try_for_each(|step| apply(tools, step)).and_then(|()| last()).and_then(|()| new.save(tools));
+    let done = started
+        .change
+        .iter()
+        .try_for_each(|step| apply(tools, step))
+        .and_then(|()| last())
+        .and_then(|()| new.save(tools));
     let Err(error) = done else {
         for step in started.change.iter().filter(|s| s.to.is_none()) {
             prune(tools, &join(tools, &step.path));

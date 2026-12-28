@@ -63,7 +63,8 @@ impl Workbench {
         }
         let name = self.display_name(&project, cx);
         let ps = self.settings.read(cx).snapshot.project_or_default(project.key().as_str());
-        let last_prep = ps.last_publish_prep_timestamp.as_ref().and_then(|t| bb_workshop::form::local_time_of(t.as_str()));
+        let last_prep =
+            ps.last_publish_prep_timestamp.as_ref().and_then(|t| bb_workshop::form::local_time_of(t.as_str()));
         let ship = preflight::ship_build_language(ps.environment_build_languages.get("Ship").map(String::as_str));
         let selected_zones = ps.checked_zones.clone().unwrap_or_default();
         let (game, tools) = match &self.projects.read(cx).install {

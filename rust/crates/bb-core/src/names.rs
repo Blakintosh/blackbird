@@ -8,12 +8,46 @@ pub const MAP_PREFIXES: [&str; 2] = ["zm_", "mp_"];
 
 /// The built-in maps a project may not be named after.
 pub const BUILT_IN_MAPS: [&str; 40] = [
-    "mp_aerospace", "mp_apartments", "mp_arena", "mp_banzai", "mp_biodome", "mp_chinatown", "mp_city", "mp_conduit",
-    "mp_crucible", "mp_cryogen", "mp_ethiopia", "mp_freerun_01", "mp_freerun_02", "mp_freerun_03", "mp_freerun_04",
-    "mp_havoc", "mp_infection", "mp_kung_fu", "mp_metro", "mp_miniature", "mp_nuketown_x", "mp_redwood", "mp_rise",
-    "mp_rome", "mp_ruins", "mp_sector", "mp_shrine", "mp_skyjacked", "mp_spire", "mp_stronghold", "mp_veiled",
-    "mp_waterpark", "mp_western", "zm_castle", "zm_factory", "zm_genesis", "zm_island", "zm_levelcommon",
-    "zm_stalingrad", "zm_zod",
+    "mp_aerospace",
+    "mp_apartments",
+    "mp_arena",
+    "mp_banzai",
+    "mp_biodome",
+    "mp_chinatown",
+    "mp_city",
+    "mp_conduit",
+    "mp_crucible",
+    "mp_cryogen",
+    "mp_ethiopia",
+    "mp_freerun_01",
+    "mp_freerun_02",
+    "mp_freerun_03",
+    "mp_freerun_04",
+    "mp_havoc",
+    "mp_infection",
+    "mp_kung_fu",
+    "mp_metro",
+    "mp_miniature",
+    "mp_nuketown_x",
+    "mp_redwood",
+    "mp_rise",
+    "mp_rome",
+    "mp_ruins",
+    "mp_sector",
+    "mp_shrine",
+    "mp_skyjacked",
+    "mp_spire",
+    "mp_stronghold",
+    "mp_veiled",
+    "mp_waterpark",
+    "mp_western",
+    "zm_castle",
+    "zm_factory",
+    "zm_genesis",
+    "zm_island",
+    "zm_levelcommon",
+    "zm_stalingrad",
+    "zm_zod",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,7 +122,8 @@ pub fn validate<'a>(
         let is_self = *other_kind == kind && current.is_some_and(|c| c.eq_ignore_ascii_case(other));
         !is_self && other.eq_ignore_ascii_case(name)
     });
-    clash.map(|(k, other)| format!("A {} named {other} already exists.", if k == NameKind::Map { "map" } else { "mod" }))
+    clash
+        .map(|(k, other)| format!("A {} named {other} already exists.", if k == NameKind::Map { "map" } else { "mod" }))
 }
 
 /// Replaces a project name only where it stands on its own: renaming `zm_test` touches `zm_test.gsc` and
@@ -135,7 +170,11 @@ impl TokenReplacer {
             {
                 out.push_str(&value[last..i]);
                 let matched = &value[i..i + needle.len()];
-                out.push_str(if is_all_upper(matched) && !self.target_is_upper { &self.upper_target } else { &self.target });
+                out.push_str(if is_all_upper(matched) && !self.target_is_upper {
+                    &self.upper_target
+                } else {
+                    &self.target
+                });
                 i += needle.len();
                 last = i;
             } else {
@@ -175,19 +214,34 @@ mod tests {
             v("Zm_x", NameKind::Map, None).as_deref(),
             Some("Use lowercase letters, numbers and underscores, starting with a letter.")
         );
-        assert_eq!(v("1map", NameKind::Mod, None).as_deref(), Some("Use lowercase letters, numbers and underscores, starting with a letter."));
+        assert_eq!(
+            v("1map", NameKind::Mod, None).as_deref(),
+            Some("Use lowercase letters, numbers and underscores, starting with a letter.")
+        );
         assert_eq!(v("castle", NameKind::Map, None).as_deref(), Some("Map names start with “zm_” or “mp_”."));
-        assert_eq!(v("mp_castle2", NameKind::Map, Some("zm_")).as_deref(), Some("This map's name must start with “zm_”."));
+        assert_eq!(
+            v("mp_castle2", NameKind::Map, Some("zm_")).as_deref(),
+            Some("This map's name must start with “zm_”.")
+        );
         assert_eq!(v("zm_", NameKind::Map, None).as_deref(), Some("Add a name after “zm_”."));
         assert_eq!(v("zm_zod", NameKind::Map, None).as_deref(), Some("That name belongs to a built-in map."));
         assert_eq!(v("castle_weapons", NameKind::Map, None).as_deref(), Some("Map names start with “zm_” or “mp_”."));
-        assert_eq!(v("castle_weapons", NameKind::Mod, None).as_deref(), Some("A mod named castle_weapons already exists."));
-        assert_eq!(v("zm_castle_redux", NameKind::Map, None).as_deref(), Some("A map named zm_castle_redux already exists."));
+        assert_eq!(
+            v("castle_weapons", NameKind::Mod, None).as_deref(),
+            Some("A mod named castle_weapons already exists.")
+        );
+        assert_eq!(
+            v("zm_castle_redux", NameKind::Map, None).as_deref(),
+            Some("A map named zm_castle_redux already exists.")
+        );
         assert_eq!(v("zm_castle_ii", NameKind::Map, Some("zm_")), None);
         // Renaming a project to itself (or its own case) isn't a clash.
         assert_eq!(validate("zm_castle_redux", NameKind::Map, None, EXISTING, Some("zm_castle_redux")), None);
         // A mod and a map can't share a name either.
-        assert_eq!(validate("castle_weapons", NameKind::Mod, None, [(NameKind::Map, "castle_weapons")], None).as_deref(), Some("A map named castle_weapons already exists."));
+        assert_eq!(
+            validate("castle_weapons", NameKind::Mod, None, [(NameKind::Map, "castle_weapons")], None).as_deref(),
+            Some("A map named castle_weapons already exists.")
+        );
     }
 
     #[test]

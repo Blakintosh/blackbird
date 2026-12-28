@@ -91,8 +91,10 @@ impl Gdt {
                         depth = depth.checked_sub(1)?;
                         if depth == 1 {
                             let (start, (name, other, derived)) = open.take()?;
-                            let parent = derived.then(|| names.get(&other.to_lowercase()).map(|&b| &blocks[b])).flatten();
-                            let kind = parent.map_or_else(|| other.trim_end_matches(".gdf").to_owned(), |p| p.kind.clone());
+                            let parent =
+                                derived.then(|| names.get(&other.to_lowercase()).map(|&b| &blocks[b])).flatten();
+                            let kind =
+                                parent.map_or_else(|| other.trim_end_matches(".gdf").to_owned(), |p| p.kind.clone());
                             let key = (kind.to_lowercase(), name.to_lowercase());
                             let block = Block {
                                 root: parent.map_or_else(|| key.clone(), |p| p.root.clone()),
@@ -133,7 +135,8 @@ impl Gdt {
 
     /// Whether both have the same assets, however they are laid out.
     pub fn same_assets(&self, other: &Self) -> bool {
-        let contents = |gdt: &Self| gdt.blocks.iter().map(|b| (b.key.clone(), b.content.clone())).collect::<BTreeSet<_>>();
+        let contents =
+            |gdt: &Self| gdt.blocks.iter().map(|b| (b.key.clone(), b.content.clone())).collect::<BTreeSet<_>>();
         contents(self) == contents(other)
     }
 }
@@ -237,7 +240,14 @@ impl<'a> Merge<'a> {
     }
 
     /// Writes an asset, after the parents it needs, unless it's there already.
-    fn write(&self, key: &'a Key, ending: &str, homed: &HashSet<&Key>, written: &mut HashSet<&'a Key>, out: &mut String) {
+    fn write(
+        &self,
+        key: &'a Key,
+        ending: &str,
+        homed: &HashSet<&Key>,
+        written: &mut HashSet<&'a Key>,
+        out: &mut String,
+    ) {
         if !homed.contains(key) || !written.insert(key) {
             return;
         }

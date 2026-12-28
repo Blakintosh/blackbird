@@ -52,9 +52,15 @@ mod tests {
         assert_eq!(parse(args(&[&format!("--install-module={zip}")])), Some(PathBuf::from(zip)));
         assert_eq!(parse(args(&[&format!("--install-module=\"{zip}\"")])), Some(PathBuf::from(zip)));
         // Paths with spaces arrive as one argument.
-        assert_eq!(parse(args(&["--install-module", r"D:\Steam Library\x.zip"])), Some(PathBuf::from(r"D:\Steam Library\x.zip")));
+        assert_eq!(
+            parse(args(&["--install-module", r"D:\Steam Library\x.zip"])),
+            Some(PathBuf::from(r"D:\Steam Library\x.zip"))
+        );
         // Other flags around it are left alone; the last one wins.
-        assert_eq!(parse(args(&["--foo", "--install-module", "a.zip", "--install-module", "b.zip"])), Some(PathBuf::from("b.zip")));
+        assert_eq!(
+            parse(args(&["--foo", "--install-module", "a.zip", "--install-module", "b.zip"])),
+            Some(PathBuf::from("b.zip"))
+        );
     }
 
     #[test]

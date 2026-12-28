@@ -51,7 +51,10 @@ fn bb_drag_01_headers_name_the_linker() {
         built: Some("12 Oct 2026 21:04".into()),
         carry_contract: Some(1),
     };
-    assert_eq!(header("C:\\d\\dragon.exe", Some(&info), false, None), "^4Dragon 1.0.0 (a1b2c3d4e, built 12 Oct 2026 21:04)");
+    assert_eq!(
+        header("C:\\d\\dragon.exe", Some(&info), false, None),
+        "^4Dragon 1.0.0 (a1b2c3d4e, built 12 Oct 2026 21:04)"
+    );
     assert_eq!(
         header("C:\\d\\dragon.exe", Some(&info), true, None),
         "^4Dragon 1.0.0 (dev build: C:\\d\\dragon.exe, a1b2c3d4e, built 12 Oct 2026 21:04)"
@@ -59,7 +62,10 @@ fn bb_drag_01_headers_name_the_linker() {
     // A commit of 12 characters or fewer is shown whole (the C# rule: `Length > 12 ? [..9] : commit`).
     let short = DragonInfo { commit: Some("abcdef123456".into()), built: None, ..info.clone() };
     let written = Stamp { year: 2026, month: 10, day: 2, hour: 7, minute: 5 };
-    assert_eq!(header("x", Some(&short), false, Some(written)), "^4Dragon 1.0.0 (abcdef123456, built 2 Oct 2026 07:05)");
+    assert_eq!(
+        header("x", Some(&short), false, Some(written)),
+        "^4Dragon 1.0.0 (abcdef123456, built 2 Oct 2026 07:05)"
+    );
     assert_eq!(header("x", None, false, None), "^4Dragon (version unknown) ()");
     assert_eq!(
         stock_header("C:\\t\\bin\\linker_modtools.exe", None),
@@ -92,7 +98,10 @@ fn bb_drag_02_marker_counts_when_it_carries_anything() {
     assert_eq!(dep(0, 1).what(), "1 stock sound");
     assert_eq!(dep(-1, 3).what(), "stock assets");
     assert_eq!(dep(2, 0).capability(), "stock-carry");
-    assert_eq!(carry_marker_path("C:\\g\\usermaps\\zm_x", "zm_x"), "C:\\g\\usermaps\\zm_x\\zone_source\\zm_x.stockcarry.json");
+    assert_eq!(
+        carry_marker_path("C:\\g\\usermaps\\zm_x", "zm_x"),
+        "C:\\g\\usermaps\\zm_x\\zone_source\\zm_x.stockcarry.json"
+    );
 }
 
 #[test]
@@ -111,15 +120,21 @@ fn bb_drag_03_stock_anyway_texts() {
     );
     assert_eq!(
         carry_blocked_reason(true, false, true, true, None).as_deref(),
-        Some("This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.")
+        Some(
+            "This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker."
+        )
     );
     assert_eq!(
         carry_blocked_reason(true, true, false, true, Some(&dep(0, 2))).as_deref(),
-        Some("This project uses 2 stock sounds that only Dragon can link, and Dragon isn't installed, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker.")
+        Some(
+            "This project uses 2 stock sounds that only Dragon can link, and Dragon isn't installed, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker."
+        )
     );
     assert_eq!(
         carry_blocked_reason(true, true, true, false, Some(&dep(0, 2))).as_deref(),
-        Some("This project uses 2 stock sounds that only Dragon can link, and this Dragon can't carry stock sounds, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker.")
+        Some(
+            "This project uses 2 stock sounds that only Dragon can link, and this Dragon can't carry stock sounds, so the stock linker would drop them. Apex's Stock sounds view can make local copies of them, or choose Dragon as the linker."
+        )
     );
     assert_eq!(carry_blocked_reason(true, true, true, true, None), None);
     assert_eq!(carry_blocked_reason(false, false, false, false, None), None);
@@ -153,7 +168,9 @@ fn bb_build_08_dragon_location_and_environment() {
     assert_eq!(missing_reason(None, "C:\\tools\\bin\\dragon.exe", true), None);
     assert_eq!(
         missing_reason(None, "C:\\tools\\bin\\dragon.exe", false).as_deref(),
-        Some("Dragon isn't installed (Blackbird looks for C:\\tools\\bin\\dragon.exe). The stock linker links every build.")
+        Some(
+            "Dragon isn't installed (Blackbird looks for C:\\tools\\bin\\dragon.exe). The stock linker links every build."
+        )
     );
     assert_eq!(
         missing_reason(Some("D:\\d.exe"), "D:\\d.exe", false).as_deref(),
@@ -163,7 +180,10 @@ fn bb_build_08_dragon_location_and_environment() {
     assert!(!is_override(None, "d:\\dev\\dragon.exe"));
     assert_eq!(
         install_environment("C:\\Games\\BO3\\", "C:\\Games\\BO3"),
-        vec![("TA_GAME_PATH".to_string(), "C:\\Games\\BO3\\".to_string()), ("TA_TOOLS_PATH".to_string(), "C:\\Games\\BO3\\".to_string())]
+        vec![
+            ("TA_GAME_PATH".to_string(), "C:\\Games\\BO3\\".to_string()),
+            ("TA_TOOLS_PATH".to_string(), "C:\\Games\\BO3\\".to_string())
+        ]
     );
     assert_eq!(
         install_environment("C:\\G", " "),

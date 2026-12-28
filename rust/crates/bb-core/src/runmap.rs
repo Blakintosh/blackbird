@@ -127,7 +127,9 @@ pub fn user_map_fastfile(game_path: &str, map: &str) -> String {
 /// Whether the game can find the map (BB-RUNMAP-06): Treyarch's, a `usermaps\<map>` folder, or
 /// `<game>\zone\<map>.ff` (DLC and Chronicles maps).
 pub fn exists(game_path: &str, map: &str, files: &dyn MapFiles) -> bool {
-    is_built_in(map) || files.is_dir(&join(&[game_path, "usermaps", map])) || files.is_file(&join(&[game_path, "zone", &format!("{map}.ff")]))
+    is_built_in(map)
+        || files.is_dir(&join(&[game_path, "usermaps", map]))
+        || files.is_file(&join(&[game_path, "zone", &format!("{map}.ff")]))
 }
 
 /// A mod's run map (`ProjectSettings.QuickLaunchMap`; "" is the main menu; a map's is always "") and whether it
@@ -189,4 +191,3 @@ pub mod picker;
 #[cfg(test)]
 #[path = "runmap_tests.rs"]
 mod tests;
-

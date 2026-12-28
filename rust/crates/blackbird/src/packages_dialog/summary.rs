@@ -29,7 +29,10 @@ fn asset(duplicate: &Duplicate) -> String {
 }
 
 /// Shows or hides a banner's rows.
-fn flip(packages: &Entity<Packages>, shown: fn(&mut Packages) -> &mut bool) -> impl Fn(&mut Window, &mut App) + 'static {
+fn flip(
+    packages: &Entity<Packages>,
+    shown: fn(&mut Packages) -> &mut bool,
+) -> impl Fn(&mut Window, &mut App) + 'static {
     let packages = packages.clone();
     move |_, cx| {
         packages.update(cx, |s, cx| {
@@ -51,7 +54,10 @@ fn shared(package: &Inspection, state: &Packages, packages: &Entity<Packages>) -
     let count = package.shared.len();
     let from_package = package.shared.iter().filter(|s| uses_package(s.newer)).count();
     let title = if count == 1 { "1 shared item differs".into() } else { format!("{count} shared items differ") };
-    let message = format!("Uses {from_package} from this package and keeps {} installed. Removing the package undoes this.", count - from_package);
+    let message = format!(
+        "Uses {from_package} from this package and keeps {} installed. Removing the package undoes this.",
+        count - from_package
+    );
     let lines = package.shared.iter().map(|s| {
         let used = if uses_package(s.newer) { "this package" } else { "installed" };
         format!("{} · {used}", s.name)
@@ -68,14 +74,18 @@ fn shared(package: &Inspection, state: &Packages, packages: &Entity<Packages>) -
                 .toggle(state.show_shared, flip(packages, |s| &mut s.show_shared)),
         )
         .child(
-            hstack().gap(Space::S2).align(Align::Center).child(text(Text::Caption, "Versions to use").fg(Fg::Muted)).child(
-                Segmented::new("package-prefer", "Versions to use", options, selected).compact().on_pick(move |choice, _, cx| {
-                    pick.update(cx, |s, cx| {
-                        s.prefer = CHOICES[choice];
-                        cx.notify();
-                    });
-                }),
-            ),
+            hstack()
+                .gap(Space::S2)
+                .align(Align::Center)
+                .child(text(Text::Caption, "Versions to use").fg(Fg::Muted))
+                .child(Segmented::new("package-prefer", "Versions to use", options, selected).compact().on_pick(
+                    move |choice, _, cx| {
+                        pick.update(cx, |s, cx| {
+                            s.prefer = CHOICES[choice];
+                            cx.notify();
+                        });
+                    },
+                )),
         )
 }
 
@@ -109,7 +119,11 @@ pub(super) fn summary(ready: &Ready, state: &Packages, packages: &Entity<Package
     }
     let (left_out, duplicates): (Vec<_>, Vec<_>) = package.duplicates.iter().partition(|d| d.left_out);
     if !left_out.is_empty() {
-        let title = if left_out.len() == 1 { "Your GDTs have 1 of its assets".into() } else { format!("Your GDTs have {} of its assets", left_out.len()) };
+        let title = if left_out.len() == 1 {
+            "Your GDTs have 1 of its assets".into()
+        } else {
+            format!("Your GDTs have {} of its assets", left_out.len())
+        };
         body = body.child(
             Banner::new("package-left-out", Intent::Accent, Icon::Info, title)
                 .message("Yours are used, and the package's copies are left out.")
@@ -118,7 +132,11 @@ pub(super) fn summary(ready: &Ready, state: &Packages, packages: &Entity<Package
         );
     }
     if !duplicates.is_empty() {
-        let title = if duplicates.len() == 1 { "1 asset will be in two GDTs".into() } else { format!("{} assets will be in two GDTs", duplicates.len()) };
+        let title = if duplicates.len() == 1 {
+            "1 asset will be in two GDTs".into()
+        } else {
+            format!("{} assets will be in two GDTs", duplicates.len())
+        };
         body = body.child(
             Banner::new("package-duplicates", Intent::Caution, Icon::Warning, title)
                 .message("Other assets in the package derive from them. The Mod Tools report duplicates until your copies are deleted.")

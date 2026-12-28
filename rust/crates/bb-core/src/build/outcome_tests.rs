@@ -22,8 +22,14 @@ fn bb_build_13_done_line_turns_a_nonzero_exit_into_errors() {
 #[test]
 fn bb_build_13_exit_zero_with_error_lines_completes_with_errors() {
     assert_eq!(build_status(true, false, false), (BuildStatus::Succeeded, "\nBuild completed successfully.\n"));
-    assert_eq!(build_status(true, true, false), (BuildStatus::CompletedWithErrors, "\nBuild completed, but errors were reported in the log.\n"));
-    assert_eq!(build_status(false, false, true), (BuildStatus::CompletedWithErrors, "\nBuild finished, but at least one step failed.\n"));
+    assert_eq!(
+        build_status(true, true, false),
+        (BuildStatus::CompletedWithErrors, "\nBuild completed, but errors were reported in the log.\n")
+    );
+    assert_eq!(
+        build_status(false, false, true),
+        (BuildStatus::CompletedWithErrors, "\nBuild finished, but at least one step failed.\n")
+    );
     assert_eq!(build_status(false, false, false), (BuildStatus::Failed, "\nBuild failed.\n"));
     assert_eq!(publish_prep_status(true, true), BuildStatus::PublishPrepWithErrors);
     assert_eq!(publish_prep_status(false, false), BuildStatus::PublishPrepFailed);
@@ -44,7 +50,10 @@ fn bb_build_13_counts_error_and_warning_lines_across_chunks() {
 
 #[test]
 fn bb_build_13_status_lines() {
-    assert_eq!(status_line(Some(BuildStatus::Succeeded), Some("linked with Dragon")), (Outcome::Succeeded, "Build succeeded · linked with Dragon".to_string()));
+    assert_eq!(
+        status_line(Some(BuildStatus::Succeeded), Some("linked with Dragon")),
+        (Outcome::Succeeded, "Build succeeded · linked with Dragon".to_string())
+    );
     assert_eq!(status_line(Some(BuildStatus::PublishPrepCancelled), None).1, "Prepare for publish cancelled");
     assert_eq!(status_line(BuildStatus::from_stored("weird"), Some("x")), (Outcome::None, "Ready".to_string()));
     assert_eq!(BuildStatus::from_stored("completed with errors"), Some(BuildStatus::CompletedWithErrors));
@@ -67,7 +76,10 @@ fn bb_drag_06_linker_note() {
     assert_eq!(describe_linkers(&[]), None);
     assert_eq!(describe_linkers(&[link(Linker::Stock, false, false)]), None);
     assert_eq!(describe_linkers(&[link(Linker::Dragon, false, true)]), Some("linked with Dragon"));
-    assert_eq!(describe_linkers(&[link(Linker::Stock, true, true)]), Some("linked with the stock linker (Dragon fell back)"));
+    assert_eq!(
+        describe_linkers(&[link(Linker::Stock, true, true)]),
+        Some("linked with the stock linker (Dragon fell back)")
+    );
     assert_eq!(describe_linkers(&[link(Linker::Stock, false, true)]), Some("linked with the stock linker"));
     assert_eq!(
         describe_linkers(&[link(Linker::Dragon, false, true), link(Linker::Stock, true, true)]),

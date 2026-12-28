@@ -125,12 +125,16 @@ fn inspecting_says_what_would_change_and_changes_nothing() {
     f.put("texture_assets/same.png", "same");
     f.put("texture_assets/other.png", "mine");
     let before = f.files();
-    let files = [("texture_assets/same.png", "same"), ("texture_assets/other.png", "theirs"), ("share/raw/new.gsc", "new")];
+    let files =
+        [("texture_assets/same.png", "same"), ("texture_assets/other.png", "theirs"), ("share/raw/new.gsc", "new")];
     let found = inspect(&f.tools, &f.package("Lickers", "1.2", &files), &Activity::default()).unwrap();
     assert_eq!((found.info.name.as_str(), found.info.version.as_deref()), ("Lickers", Some("1.2")));
     assert_eq!(found.readme.as_deref(), Some("# Read me"));
     assert_eq!(found.license, None);
-    assert_eq!(found.files.iter().map(|x| x.state).collect::<Vec<_>>(), [FileState::Same, FileState::Differs, FileState::New]);
+    assert_eq!(
+        found.files.iter().map(|x| x.state).collect::<Vec<_>>(),
+        [FileState::Same, FileState::Differs, FileState::New]
+    );
     assert_eq!(found.shared, [Shared { name: "texture_assets/other.png".into(), newer: true }]);
     assert_eq!(found.installed, None);
     assert_eq!(f.files(), before);
@@ -140,11 +144,20 @@ fn inspecting_says_what_would_change_and_changes_nothing() {
 #[test]
 fn inspecting_lists_assets_another_gdt_defines() {
     let f = Fixture::new();
-    f.put("source_data/mine.gdt", "{\n\t\"mtl_blood\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"other\" ( \"material.gdf\" )\n\t{\n\t}\n}");
+    f.put(
+        "source_data/mine.gdt",
+        "{\n\t\"mtl_blood\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"other\" ( \"material.gdf\" )\n\t{\n\t}\n}",
+    );
     f.put("source_data/pack.gdt", "{\n\t\"mtl_own\" ( \"material.gdf\" )\n\t{\n\t}\n}");
     let gdt = "{\n\t\"MTL_blood\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"mtl_own\" ( \"material.gdf\" )\n\t{\n\t}\n\t\"mtl_blood\" ( \"image.gdf\" )\n\t{\n\t}\n}";
-    let found = inspect(&f.tools, &f.package("Pack", "1", &[("source_data/pack.gdt", gdt)]), &Activity::default()).unwrap();
-    let expected = Duplicate { kind: "material".into(), name: "MTL_blood".into(), file: "source_data/mine.gdt".into(), left_out: true };
+    let found =
+        inspect(&f.tools, &f.package("Pack", "1", &[("source_data/pack.gdt", gdt)]), &Activity::default()).unwrap();
+    let expected = Duplicate {
+        kind: "material".into(),
+        name: "MTL_blood".into(),
+        file: "source_data/mine.gdt".into(),
+        left_out: true,
+    };
     assert_eq!(found.duplicates, [expected]);
 }
 
@@ -154,7 +167,11 @@ fn removing_puts_back_what_was_there() {
     f.put("texture_assets/same.png", "same");
     f.put("texture_assets/other.png", "mine");
     let before = f.files();
-    let files = [("texture_assets/same.png", "same"), ("texture_assets/other.png", "theirs"), ("share/raw/deep/new.gsc", "new")];
+    let files = [
+        ("texture_assets/same.png", "same"),
+        ("texture_assets/other.png", "theirs"),
+        ("share/raw/deep/new.gsc", "new"),
+    ];
     let package = f.install(&f.package("Lickers", "1", &files));
     assert_eq!(f.get("texture_assets/other.png").as_deref(), Some("theirs"));
     assert_eq!(f.get("share/raw/deep/new.gsc").as_deref(), Some("new"));
@@ -202,8 +219,16 @@ fn packages_that_share_files_can_be_removed_in_any_order() {
         let f = Fixture::new();
         f.put("texture_assets/original.png", "mine");
         let before = f.files();
-        let one = f.install(&f.package("One", "1", &[("texture_assets/original.png", "shared"), ("texture_assets/x.png", "shared")]));
-        let two = f.install(&f.package("Two", "1", &[("texture_assets/original.png", second), ("texture_assets/x.png", second)]));
+        let one = f.install(&f.package(
+            "One",
+            "1",
+            &[("texture_assets/original.png", "shared"), ("texture_assets/x.png", "shared")],
+        ));
+        let two = f.install(&f.package(
+            "Two",
+            "1",
+            &[("texture_assets/original.png", second), ("texture_assets/x.png", second)],
+        ));
         let (out, stays) = if first_out == 0 { (&one, second) } else { (&two, "shared") };
         f.remove(out);
         assert_eq!(f.get("texture_assets/original.png").as_deref(), Some(stays));
@@ -219,7 +244,8 @@ fn packages_that_share_files_can_be_removed_in_any_order() {
 fn files_changed_since_are_kept_with_their_originals() {
     let f = Fixture::new();
     f.put("texture_assets/a.png", "mine");
-    let package = f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "theirs"), ("texture_assets/b.png", "theirs")]));
+    let package =
+        f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "theirs"), ("texture_assets/b.png", "theirs")]));
     f.put("texture_assets/a.png", "edited");
     f.put("texture_assets/b.png", "edited");
     let removal = f.remove(&package);
@@ -275,8 +301,13 @@ fn a_damaged_or_cancelled_package_changes_nothing() {
 fn packages_need_a_name_and_something_to_install() {
     let f = Fixture::new();
     assert!(f.error(&f.raw("a", &[("share/x.txt", "x")])).contains("no package.json"));
-    assert!(f.error(&f.raw("b", &[("package.json", "{\"version\": \"1\"}"), ("share/x.txt", "x")])).contains("no name"));
-    assert!(f.error(&f.raw("c", &[("package.json", "{\"name\": \"C\"}"), ("notes.txt", "x")])).contains("nothing to install"));
+    assert!(
+        f.error(&f.raw("b", &[("package.json", "{\"version\": \"1\"}"), ("share/x.txt", "x")])).contains("no name")
+    );
+    assert!(
+        f.error(&f.raw("c", &[("package.json", "{\"name\": \"C\"}"), ("notes.txt", "x")]))
+            .contains("nothing to install")
+    );
     let twice = [("package.json", "{\"name\": \"D\"}"), ("share/x.txt", "x"), ("share/X.txt", "x")];
     assert!(f.error(&f.raw("d", &twice)).contains("twice"));
     assert_eq!(f.leftovers(), 0);
@@ -288,9 +319,25 @@ fn only_paths_inside_the_asset_folders_are_allowed() {
         assert!(check_path(path).is_ok(), "{path}");
     }
     let bad = [
-        "../a.txt", "share/../../a.txt", "/share/a.txt", "C:/a.txt", "share/a.txt:x", "share\\a.txt", "share//a.txt", "share/./a",
-        "share/a.", "share/a ", "share/nul", "share/COM1.txt", "bin/a.txt", "BIN/a.txt", "gdtdb/gdt.db", ".blackbird/a.txt",
-        "share/raw/a.dll", "share/raw/a.EXE", "",
+        "../a.txt",
+        "share/../../a.txt",
+        "/share/a.txt",
+        "C:/a.txt",
+        "share/a.txt:x",
+        "share\\a.txt",
+        "share//a.txt",
+        "share/./a",
+        "share/a.",
+        "share/a ",
+        "share/nul",
+        "share/COM1.txt",
+        "bin/a.txt",
+        "BIN/a.txt",
+        "gdtdb/gdt.db",
+        ".blackbird/a.txt",
+        "share/raw/a.dll",
+        "share/raw/a.EXE",
+        "",
     ];
     for path in bad {
         assert!(check_path(path).is_err(), "{path}");

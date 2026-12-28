@@ -115,7 +115,11 @@ fn bb_set_04_many_updates_become_one_write() {
     let path = dir.path().join("settings.json");
     let spawn = |debounce| {
         let (events, heard) = mpsc::channel();
-        (SettingsWriter::spawn(path.clone(), None, debounce, Some(Box::new(move |event| drop(events.send(event))))).unwrap(), heard)
+        (
+            SettingsWriter::spawn(path.clone(), None, debounce, Some(Box::new(move |event| drop(events.send(event)))))
+                .unwrap(),
+            heard,
+        )
     };
     let (writer, heard) = spawn(Duration::from_secs(3600));
     for change in 0..50 {
@@ -138,7 +142,15 @@ fn bb_set_04_writes_happen_in_sequence_order() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     let (events, heard) = mpsc::channel();
-    let writer = Arc::new(SettingsWriter::spawn(path.clone(), None, Duration::ZERO, Some(Box::new(move |event| drop(events.send(event))))).unwrap());
+    let writer = Arc::new(
+        SettingsWriter::spawn(
+            path.clone(),
+            None,
+            Duration::ZERO,
+            Some(Box::new(move |event| drop(events.send(event)))),
+        )
+        .unwrap(),
+    );
 
     #[allow(clippy::needless_collect, reason = "every thread starts before any is joined")]
     let submitters: Vec<_> = (0..4)
@@ -196,7 +208,13 @@ fn bb_set_03_failed_write_is_reported_and_retried_by_the_next_flush() {
     fs::create_dir(&path).unwrap();
     fs::write(path.join("inside"), b"x").unwrap();
     let (events, heard) = mpsc::channel();
-    let writer = SettingsWriter::spawn(path.clone(), None, Duration::from_secs(3600), Some(Box::new(move |event| drop(events.send(event))))).unwrap();
+    let writer = SettingsWriter::spawn(
+        path.clone(),
+        None,
+        Duration::from_secs(3600),
+        Some(Box::new(move |event| drop(events.send(event)))),
+    )
+    .unwrap();
 
     let seq = writer.submit(Arc::new(with_game_path("pending")));
     assert!(matches!(writer.flush(), Err(SaveError::Io(_))));

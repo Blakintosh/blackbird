@@ -46,7 +46,13 @@ pub struct ComponentRow {
 }
 
 impl ComponentRow {
-    fn new(id: &'static str, name: &'static str, state: RowState, state_text: impl Into<String>, detail: impl Into<String>) -> Self {
+    fn new(
+        id: &'static str,
+        name: &'static str,
+        state: RowState,
+        state_text: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> Self {
         Self { id, name, state, state_text: state_text.into(), detail: detail.into(), action: None }
     }
 
@@ -130,7 +136,9 @@ pub fn use_directly(dragon: &DragonFacts, stock: &StockFacts, use_dragon: bool) 
     if dragon.dev_build {
         return (
             true,
-            format!("Stock assets link by name with the dev build of Dragon ({OVERRIDE_VARIABLE}); the Stock Library may judge the installed Dragon instead."),
+            format!(
+                "Stock assets link by name with the dev build of Dragon ({OVERRIDE_VARIABLE}); the Stock Library may judge the installed Dragon instead."
+            ),
         );
     }
     (true, "Stock assets link by name; Dragon carries them, so there are no copies to make.".into())
@@ -146,10 +154,13 @@ pub fn parse_stock_verdict(exit_code: i32, stdout: &str) -> Option<(bool, String
     let ok = verdict.get("ok")?.as_bool()?;
     let reason = verdict.get("reason")?.as_str()?;
     let fix = verdict.get("fix").and_then(Value::as_str).filter(|f| !f.is_empty());
-    Some((ok, match fix {
-        Some(fix) => format!("{}. {}.", reason.trim_end_matches('.'), fix.trim_end_matches('.')),
-        None => reason.to_string(),
-    }))
+    Some((
+        ok,
+        match fix {
+            Some(fix) => format!("{}. {}.", reason.trim_end_matches('.'), fix.trim_end_matches('.')),
+            None => reason.to_string(),
+        },
+    ))
 }
 
 fn product_name_contains(exe: &Path, word: &str) -> bool {
@@ -172,7 +183,13 @@ impl ComponentIo {
         let (dragon_row, dragon) = self.scan_dragon(&tools, use_dragon);
         let (stock_row, stock) = self.scan_stock(&bin);
         let mut rows = vec![
-            ComponentRow::new("blackbird", "Blackbird", RowState::Ready, format!("{app_version} · this app"), "Builds, runs and publishes your mods."),
+            ComponentRow::new(
+                "blackbird",
+                "Blackbird",
+                RowState::Ready,
+                format!("{app_version} · this app"),
+                "Builds, runs and publishes your mods.",
+            ),
             self.scan_apex(&bin),
         ];
         rows.extend(crucible.map(crucible_row));
@@ -183,7 +200,13 @@ impl ComponentIo {
             .as_deref()
             .and_then(|exe| self.stock_verdict(exe, &tools))
             .unwrap_or_else(|| use_directly(&dragon, &stock, use_dragon));
-        ComponentsReport { module_capabilities: dragon.module_capabilities, install_path: self.game_path.clone(), rows, use_directly: on, use_directly_reason: reason }
+        ComponentsReport {
+            module_capabilities: dragon.module_capabilities,
+            install_path: self.game_path.clone(),
+            rows,
+            use_directly: on,
+            use_directly_reason: reason,
+        }
     }
 
     fn stock_verdict(&self, exe: &Path, tools: &str) -> Option<(bool, String)> {
@@ -208,7 +231,8 @@ impl ComponentIo {
             None
         };
         let Some(exe) = exe else {
-            return ComponentRow::new("apex", "Apex", RowState::Missing, "not installed", DETAIL).get("Get Apex", APEX_URL);
+            return ComponentRow::new("apex", "Apex", RowState::Missing, "not installed", DETAIL)
+                .get("Get Apex", APEX_URL);
         };
         let version = self.registry.entry_text(&self.game_path, "apex", "version").or_else(|| product_version(&exe));
         let text = version.map_or_else(|| "installed".to_string(), |v| format!("{v} · installed"));
@@ -226,7 +250,9 @@ impl ComponentIo {
                 RowState::Missing,
                 if named.is_some() { "dev build missing" } else { "not installed" },
                 match named {
-                    Some(named) => format!("{OVERRIDE_VARIABLE} names {named}, which doesn't exist, so builds use the stock linker."),
+                    Some(named) => format!(
+                        "{OVERRIDE_VARIABLE} names {named}, which doesn't exist, so builds use the stock linker."
+                    ),
                     None => "A faster linker, and it links stock assets by name so you don't have to copy them.".into(),
                 },
             )
@@ -245,7 +271,9 @@ impl ComponentIo {
         let dev_note = if !dev {
             String::new()
         } else if Path::new(&installed).is_file() {
-            format!(" This is the dev build {exe} ({OVERRIDE_VARIABLE}); the installed Dragon at {installed} isn't used.")
+            format!(
+                " This is the dev build {exe} ({OVERRIDE_VARIABLE}); the installed Dragon at {installed} isn't used."
+            )
         } else {
             format!(" This is the dev build {exe} ({OVERRIDE_VARIABLE}), not an installed Dragon.")
         };
@@ -253,7 +281,10 @@ impl ComponentIo {
         let contract = info.as_ref().and_then(|i| i.carry_contract);
         let facts = |can_carry: bool, carry_contract: Option<i32>| DragonFacts {
             module_capabilities: info.iter().flat_map(module_capabilities).collect(),
-            found: true, can_carry, dev_build: dev, carry_contract
+            found: true,
+            can_carry,
+            dev_build: dev,
+            carry_contract,
         };
         if carries && contract == Some(CARRY_CONTRACT) {
             let detail = if use_dragon {
@@ -261,7 +292,13 @@ impl ComponentIo {
             } else {
                 "Stock assets can be used with no copies, but Dragon isn't chosen as the linker in Tools."
             };
-            let row = ComponentRow::new("dragon", "Dragon", RowState::Ready, format!("{prefix} · stock-carry"), format!("{detail}{dev_note}"));
+            let row = ComponentRow::new(
+                "dragon",
+                "Dragon",
+                RowState::Ready,
+                format!("{prefix} · stock-carry"),
+                format!("{detail}{dev_note}"),
+            );
             return (row, facts(true, contract));
         }
         if carries {
@@ -271,7 +308,9 @@ impl ComponentIo {
                 "Dragon",
                 RowState::Attention,
                 format!("{prefix} · carry contract {shown}"),
-                format!("This Dragon speaks a different stock-carry contract than Blackbird and the Stock Library ({CARRY_CONTRACT}). Update both to the same release.{dev_note}"),
+                format!(
+                    "This Dragon speaks a different stock-carry contract than Blackbird and the Stock Library ({CARRY_CONTRACT}). Update both to the same release.{dev_note}"
+                ),
             );
             return (row, facts(false, contract));
         }
@@ -280,7 +319,9 @@ impl ComponentIo {
             "Dragon",
             RowState::Attention,
             format!("{prefix} · no stock-carry"),
-            format!("This version links faster but can't use stock assets directly. Update it to carry them.{dev_note}"),
+            format!(
+                "This version links faster but can't use stock assets directly. Update it to carry them.{dev_note}"
+            ),
         );
         (row, facts(false, None))
     }
@@ -303,7 +344,8 @@ impl ComponentIo {
             .get("Get Stock Library", STOCK_LIBRARY_URL);
             return (row, StockFacts::default());
         };
-        let version = self.registry.entry_text(&self.game_path, "stocklib", "version").or_else(|| product_version(&exe));
+        let version =
+            self.registry.entry_text(&self.game_path, "stocklib", "version").or_else(|| product_version(&exe));
         let prefix = version.map_or_else(|| "installed".to_string(), |v| format!("{v} · installed"));
         let db = std::fs::metadata(self.registry.stock_db(&self.game_path)).ok().filter(std::fs::Metadata::is_file);
         let Some(db) = db else {
@@ -316,7 +358,10 @@ impl ComponentIo {
             );
             return (row, StockFacts { installed: true, has_index: false, exe: Some(found) });
         };
-        let date = db.modified().map(|m| chrono::DateTime::<chrono::Local>::from(m).format("%-d %b %Y").to_string()).unwrap_or_default();
+        let date = db
+            .modified()
+            .map(|m| chrono::DateTime::<chrono::Local>::from(m).format("%-d %b %Y").to_string())
+            .unwrap_or_default();
         let row = ComponentRow::new(
             "stocklib",
             "Stock Library",
@@ -331,11 +376,13 @@ impl ComponentIo {
         const DETAIL: &str = "Replaces the Mod Tools sound converter.";
         let converter = Path::new(&self.game_path).join("sound").join("snd_convert.exe");
         if converter.is_file() && self.is_installed(&ULTRASOUND, &converter) {
-            let version = product_version(&converter).or_else(|| read_text_field(&self.registry.entry(&self.game_path, "ultrasound"), "version"));
+            let version = product_version(&converter)
+                .or_else(|| read_text_field(&self.registry.entry(&self.game_path, "ultrasound"), "version"));
             let text = version.map_or_else(|| "installed".to_string(), |v| format!("{v} · installed"));
             return ComponentRow::new("ultrasound", "Ultrasound", RowState::Ready, text, DETAIL);
         }
-        ComponentRow::new("ultrasound", "Ultrasound", RowState::Missing, "not installed", DETAIL).get("Get Ultrasound", ULTRASOUND_URL)
+        ComponentRow::new("ultrasound", "Ultrasound", RowState::Missing, "not installed", DETAIL)
+            .get("Get Ultrasound", ULTRASOUND_URL)
     }
 }
 
@@ -344,7 +391,8 @@ pub fn radiant_row(bin: &Path, stock_installed: bool) -> ComponentRow {
     let plugins = bin.join("plugins");
     let host = plugins.join("RadiantPlugins.dll").is_file();
     let plugin = plugins.join("StockLibrary").join("StockLibrary.dll").is_file();
-    let row = |state, text: &str, detail: &str| ComponentRow::new("radiant", "Radiant integration", state, text, detail);
+    let row =
+        |state, text: &str, detail: &str| ComponentRow::new("radiant", "Radiant integration", state, text, detail);
     if host && plugin {
         return row(
             RowState::Ready,
@@ -363,8 +411,12 @@ pub fn radiant_row(bin: &Path, stock_installed: bool) -> ComponentRow {
             },
         );
     }
-    row(RowState::Attention, "MTPlugins not found", "Stock models in Radiant's model browser need MTPlugins, a free Radiant plugin host.")
-        .get("Get MTPlugins", MT_PLUGINS_URL)
+    row(
+        RowState::Attention,
+        "MTPlugins not found",
+        "Stock models in Radiant's model browser need MTPlugins, a free Radiant plugin host.",
+    )
+    .get("Get MTPlugins", MT_PLUGINS_URL)
 }
 
 #[cfg(test)]

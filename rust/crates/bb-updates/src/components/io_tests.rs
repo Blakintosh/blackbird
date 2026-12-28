@@ -18,7 +18,11 @@ struct FakeRunner {
 impl ToolRunner for FakeRunner {
     fn run(&self, exe: &Path, args: &[String], env: &[(String, String)], _timeout: Duration) -> CliResult {
         let feed = env.iter().find(|(k, _)| k == "GSCODE_UPDATE_FEED").map(|(_, v)| v.clone()).unwrap_or_default();
-        self.calls.lock().unwrap().push(format!("{} {} [{feed}]", exe.file_name().unwrap().to_string_lossy(), args.join(" ")));
+        self.calls.lock().unwrap().push(format!(
+            "{} {} [{feed}]",
+            exe.file_name().unwrap().to_string_lossy(),
+            args.join(" ")
+        ));
         (self.answer)(exe, args)
     }
 }
@@ -119,7 +123,9 @@ fn bb_comp_07_check_through_the_cli_then_download() {
         "{{\"current\":\"1.0.0\",\"latest\":\"1.0.1\",\"update_available\":true,\"bundle_url\":\"{}\",\"digest\":\"sha256:{digest}\",\"notes\":\"- Faster\"}}",
         file_url(&zip)
     );
-    let fx = fixture(Box::new(move |_, args| if args[0] == "-check-update" { said(&answer) } else { CliResult::not_started() }));
+    let fx = fixture(Box::new(
+        move |_, args| if args[0] == "-check-update" { said(&answer) } else { CliResult::not_started() },
+    ));
     fx.put("bin/dragon.exe", "old dragon");
     let (updates, summary) = fx.io.check_all(true);
     assert_eq!(summary, "Dragon 1.0.1 is available.");
@@ -155,11 +161,18 @@ fn bb_upd_04_component_feed_fallback_from_a_file_feed() {
     fx.put("bin/dragon.exe", "old");
     let (updates, summary) = fx.io.check_all(false);
     assert_eq!(summary, "Dragon 1.0.2 is available.");
-    assert_eq!((updates[0].latest.as_str(), updates[0].digest.as_str(), updates[0].bundle_size), ("1.0.2", digest.as_str(), 3));
+    assert_eq!(
+        (updates[0].latest.as_str(), updates[0].digest.as_str(), updates[0].bundle_size),
+        ("1.0.2", digest.as_str(), 3)
+    );
     assert_eq!(updates[0].notes.as_deref(), Some("• One"));
     let calls = fx.runner.calls.lock().unwrap().clone();
     assert!(calls[0].ends_with(&format!("[{}/dragon.json]", file_url(source.path()))), "{calls:?}");
-    assert!(fx.log().contains("] Components: Dragon has no update check (exit 0); reading the release feed."), "{}", fx.log());
+    assert!(
+        fx.log().contains("] Components: Dragon has no update check (exit 0); reading the release feed."),
+        "{}",
+        fx.log()
+    );
 }
 
 #[test]
@@ -194,8 +207,14 @@ fn bb_comp_07_summaries() {
     };
     assert_eq!(check_summary(&["Dragon", "Stock Library"], &[], &[]), "Dragon and Stock Library are up to date.");
     assert_eq!(check_summary(&["Dragon"], &[], &[]), "Dragon is up to date.");
-    assert_eq!(check_summary(&["Dragon", "Stock Library"], &["Dragon"], &[]), "Stock Library is up to date. Couldn't check Dragon.");
-    assert_eq!(check_summary(&["Dragon"], &[], &[item("1.0.1"), item("1.0.2")]), "Dragon 1.0.1 and Dragon 1.0.2 are available.");
+    assert_eq!(
+        check_summary(&["Dragon", "Stock Library"], &["Dragon"], &[]),
+        "Stock Library is up to date. Couldn't check Dragon."
+    );
+    assert_eq!(
+        check_summary(&["Dragon"], &[], &[item("1.0.1"), item("1.0.2")]),
+        "Dragon 1.0.1 and Dragon 1.0.2 are available."
+    );
 }
 
 #[test]
@@ -209,7 +228,10 @@ fn bb_comp_07_decisions() {
         ..CheckInfo::default()
     };
     let no_feed = || -> Result<FeedRelease, String> { Err("the feed isn't asked".into()) };
-    assert_eq!(decide_update(&DRAGON, "1.0.0", Some(info(None, false, Some("offline"))), no_feed), Err("offline".into()));
+    assert_eq!(
+        decide_update(&DRAGON, "1.0.0", Some(info(None, false, Some("offline"))), no_feed),
+        Err("offline".into())
+    );
     assert_eq!(decide_update(&DRAGON, "1.0.0", Some(info(None, false, None)), no_feed), Ok(None));
     assert_eq!(decide_update(&DRAGON, "1.0.0", Some(info(Some("1.0.0"), true, None)), no_feed), Ok(None));
     let found = decide_update(&DRAGON, "1.0.0", Some(info(Some("1.0.1"), true, None)), no_feed).unwrap().unwrap();
@@ -230,7 +252,10 @@ fn bb_comp_07_decisions() {
         decide_update(&DRAGON, "1.0.0", Some(info(Some("1.0.1"), false, None)), feed("1.0.2", "u", None)),
         Err("the feed offers 1.0.2, not 1.0.1".into())
     );
-    assert_eq!(decide_update(&DRAGON, "1.0.0", None, feed("1.0.2", "", None)), Err("release 1.0.2 has no dragon-1.0.2-win-x64.zip".into()));
+    assert_eq!(
+        decide_update(&DRAGON, "1.0.0", None, feed("1.0.2", "", None)),
+        Err("release 1.0.2 has no dragon-1.0.2-win-x64.zip".into())
+    );
     assert_eq!(
         decide_update(&DRAGON, "1.0.0", None, feed("1.0.2", "u", None)),
         Err("release 1.0.2 has no checksum, so it can't be installed".into())
@@ -252,13 +277,19 @@ fn bb_comp_08_download_rules() {
     assert_eq!(fx.io.download(&http, &mut |_| {}), Err("the download isn't offered over https".into()));
 
     let wrong = dragon_item(&good, &"00".repeat(32));
-    assert_eq!(fx.io.download(&wrong, &mut |_| {}), Err("the download didn't match its checksum, so it wasn't kept".into()));
+    assert_eq!(
+        fx.io.download(&wrong, &mut |_| {}),
+        Err("the download didn't match its checksum, so it wasn't kept".into())
+    );
     let folder = fx.root.join("downloads").join("dragon");
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "nothing kept, not even the .part");
 
     let outside = source.path().join("outside.zip");
     let d = make_zip(&outside, &[("bin/dragon.exe", b"x"), ("../evil.dll", b"x")]);
-    assert_eq!(fx.io.download(&dragon_item(&outside, &d), &mut |_| {}), Err("the download has files outside the Black Ops III folder".into()));
+    assert_eq!(
+        fx.io.download(&dragon_item(&outside, &d), &mut |_| {}),
+        Err("the download has files outside the Black Ops III folder".into())
+    );
     let missing = source.path().join("missing.zip");
     let d = make_zip(&missing, &[("bin/other.exe", b"x")]);
     let mut item = dragon_item(&missing, &d);
@@ -309,13 +340,19 @@ fn bb_comp_09_failed_verify_puts_the_old_files_back() {
     }));
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
-    assert_eq!(fx.io.install(&item).as_deref(), Some("The new Dragon reports 1.0.0, not 1.0.1. The old version was put back."));
+    assert_eq!(
+        fx.io.install(&item).as_deref(),
+        Some("The new Dragon reports 1.0.0, not 1.0.1. The old version was put back.")
+    );
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
-    assert!(fx.log().contains("Dragon 1.0.1 didn't verify after install: the new Dragon reports 1.0.0, not 1.0.1; the old files were put back"));
+    assert!(fx.log().contains(
+        "Dragon 1.0.1 didn't verify after install: the new Dragon reports 1.0.0, not 1.0.1; the old files were put back"
+    ));
 
     // Neither one that can't start nor one that hangs or crashes has proved it works.
     let hung = || CliResult { started: true, exit_code: -1, ..CliResult::default() };
-    for (answer, problem) in [(CliResult::not_started(), "didn't start"), (hung(), "didn't say its version (exit -1)")] {
+    for (answer, problem) in [(CliResult::not_started(), "didn't start"), (hung(), "didn't say its version (exit -1)")]
+    {
         let fx = fixture(Box::new(move |_, _| answer.clone()));
         fx.put("bin/dragon.exe", "old");
         let item = installable(&fx, &[("bin/dragon.exe", b"new")]);
@@ -330,7 +367,10 @@ fn bb_comp_09_refuses_a_bundle_without_the_exe() {
     let fx = fixture(Box::new(|_, _| said("{}")));
     fx.put("bin/dragon.exe", "old");
     let item = installable(&fx, &[("bin/other.exe", b"x")]);
-    assert_eq!(fx.io.install(&item).as_deref(), Some("The update doesn't contain bin/dragon.exe. Nothing was changed."));
+    assert_eq!(
+        fx.io.install(&item).as_deref(),
+        Some("The update doesn't contain bin/dragon.exe. Nothing was changed.")
+    );
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("old"));
 }
 
@@ -398,7 +438,10 @@ fn bb_comp_09_cleans_leftovers_before_a_check() {
     fx.put("sound/libFLAC.dll.old", "x");
     fx.put("bin/keep.old", "x");
     fx.io.check_all(false);
-    assert_eq!((fx.read("bin/dragon.exe.old"), fx.read("bin/stocklib/stocklib.exe.new"), fx.read("sound/libFLAC.dll.old")), (None, None, None));
+    assert_eq!(
+        (fx.read("bin/dragon.exe.old"), fx.read("bin/stocklib/stocklib.exe.new"), fx.read("sound/libFLAC.dll.old")),
+        (None, None, None)
+    );
     assert!(fx.read("bin/keep.old").is_some());
     assert_eq!(fx.read("bin/dragon.exe").as_deref(), Some("new"));
 
@@ -420,7 +463,10 @@ fn bb_comp_10_blockers() {
     let mut fx = fixture(Box::new(|_, _| CliResult::not_started()));
     assert_eq!(fx.io.blocker(&[]), None);
     fx.io.busy = Arc::new(|| Some("a build is running".to_string()));
-    assert_eq!(fx.io.blocker(&["dragon".into()]).as_deref(), Some("A build is running. It installs when that finishes."));
+    assert_eq!(
+        fx.io.blocker(&["dragon".into()]).as_deref(),
+        Some("A build is running. It installs when that finishes.")
+    );
 
     let root = fx.bo3();
     let runs = |names: &'static [&'static str]| move |name: &str, _: &Path| names.contains(&name);
@@ -436,7 +482,11 @@ fn bb_comp_10_blockers() {
         in_use_reason_with(&root, &[&STOCK_LIBRARY], &runs(&["stocklib"])).as_deref(),
         Some("Apex or Radiant has the Stock Library open. Close them to update it, or wait here.")
     );
-    assert_eq!(in_use_reason_with(&root, &[&STOCK_LIBRARY], &runs(&["radiant_modtools"])), None, "no plugin host, no plugin");
+    assert_eq!(
+        in_use_reason_with(&root, &[&STOCK_LIBRARY], &runs(&["radiant_modtools"])),
+        None,
+        "no plugin host, no plugin"
+    );
     fx.put("bin/plugins/RadiantPlugins.dll", "host");
     assert_eq!(
         in_use_reason_with(&root, &[&STOCK_LIBRARY], &runs(&["radiant_modtools"])).as_deref(),
@@ -458,7 +508,11 @@ fn bb_comp_04_ultrasound_rule() {
     };
     assert!(ultrasound_rule(&named("ULTRASOUND", ""), None, exe));
     assert!(!ultrasound_rule(&named("snd_convert", "Treyarch"), Some("C:\\BO3\\sound\\snd_convert.exe"), exe));
-    assert!(!ultrasound_rule(&VersionInfo { legal_copyright: Some("(c) Activision".into()), ..VersionInfo::default() }, None, exe));
+    assert!(!ultrasound_rule(
+        &VersionInfo { legal_copyright: Some("(c) Activision".into()), ..VersionInfo::default() },
+        None,
+        exe
+    ));
     assert!(ultrasound_rule(&VersionInfo::default(), Some("c:/bo3/sound/SND_CONVERT.exe"), exe));
     assert!(!ultrasound_rule(&VersionInfo::default(), Some("C:\\other\\snd_convert.exe"), exe));
     assert!(!ultrasound_rule(&VersionInfo::default(), None, exe));

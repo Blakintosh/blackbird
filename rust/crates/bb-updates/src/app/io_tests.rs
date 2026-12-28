@@ -95,7 +95,10 @@ fn bb_upd_02_only_from_a_bo3_bin_folder() {
 
     let mut elsewhere = fixture("1.0.0");
     elsewhere.io.options.exe_path = elsewhere.root.join("target").join("debug").join("modlauncher.exe");
-    assert_eq!(elsewhere.io.blocked_reason().as_deref(), Some("This copy isn't in a Black Ops III bin folder, so it can't update itself."));
+    assert_eq!(
+        elsewhere.io.blocked_reason().as_deref(),
+        Some("This copy isn't in a Black Ops III bin folder, so it can't update itself.")
+    );
 
     let mut not_bo3 = fixture("1.0.0");
     std::fs::remove_file(not_bo3.root.join("BO3").join("BlackOps3.exe")).unwrap();
@@ -103,7 +106,10 @@ fn bb_upd_02_only_from_a_bo3_bin_folder() {
     std::fs::create_dir_all(not_bo3.root.join("BO3").join("share")).unwrap();
     assert_eq!(not_bo3.io.blocked_reason(), None, "the Mod Tools' share folder counts");
     not_bo3.io.options.exe_path = PathBuf::new();
-    assert_eq!(not_bo3.io.blocked_reason().as_deref(), Some("Blackbird can't tell where it's running from, so it can't update itself."));
+    assert_eq!(
+        not_bo3.io.blocked_reason().as_deref(),
+        Some("Blackbird can't tell where it's running from, so it can't update itself.")
+    );
 }
 
 #[test]
@@ -131,21 +137,28 @@ fn bb_upd_01_check_download_install_now_from_a_file_feed() {
 fn bb_upd_01_up_to_date_and_failed_check() {
     let mut fx = fixture("1.3.0");
     fx.feed("1.3.0", &[("bin/modlauncher.exe", b"x")], None);
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.3.0", None), vec![UpdateEvent::Check { user_asked: false }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.3.0", None), vec![UpdateEvent::Check { user_asked: false }]);
     assert_eq!(model.state(), UpdateState::UpToDate);
 
     fx.io.options.feed_override = Some(file_url(&fx.root.join("missing.json")));
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.3.0", None), vec![UpdateEvent::Check { user_asked: true }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.3.0", None), vec![UpdateEvent::Check { user_asked: true }]);
     assert_eq!(model.state(), UpdateState::CheckFailed);
     assert_eq!(model.menu_status(), "Couldn't check · can't reach GitHub");
-    assert!(fx.log().contains("] Blackbird 1.3.0: Check failed: GitHub couldn't be reached. Check your connection. ("), "{}", fx.log());
+    assert!(
+        fx.log().contains("] Blackbird 1.3.0: Check failed: GitHub couldn't be reached. Check your connection. ("),
+        "{}",
+        fx.log()
+    );
 }
 
 #[test]
 fn bb_upd_01_digest_must_match() {
     let mut fx = fixture("1.0.0");
     fx.feed("1.1.0", &[("bin/modlauncher.exe", b"x")], Some(&"00".repeat(32)));
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
     assert_eq!(model.state(), UpdateState::DownloadFailed);
     assert_eq!(model.detail(), "The download didn't match its checksum, so it wasn't kept.");
     assert_eq!(std::fs::read_dir(fx.root.join("downloads")).unwrap().count(), 0);
@@ -156,12 +169,14 @@ fn bb_upd_01_digest_must_match() {
 fn bb_upd_01_bundle_rules() {
     let mut fx = fixture("1.0.0");
     fx.feed("1.1.0", &[("bin/other.exe", b"x")], None);
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
     assert_eq!(model.detail(), "The download doesn't contain bin/modlauncher.exe.");
 
     let mut fx = fixture("1.0.0");
     fx.feed("1.1.0", &[("bin/modlauncher.exe", b"x"), ("../../evil.dll", b"x")], None);
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
     assert_eq!(model.detail(), "The download has files outside the Black Ops III folder.");
 }
 
@@ -171,7 +186,10 @@ fn bb_upd_01_swap_refuses_files_it_didnt_install() {
     std::fs::write(fx.root.join("BO3").join("bin").join("other.dll"), "treyarch").unwrap();
     let zip = fx.root.join("b.zip");
     make_zip(&zip, &[("bin/modlauncher.exe", b"new"), ("bin/other.dll", b"mine")]);
-    assert_eq!(fx.io.swap(&zip).as_deref(), Some("The update would replace other.dll, which Blackbird didn't install. Nothing was changed."));
+    assert_eq!(
+        fx.io.swap(&zip).as_deref(),
+        Some("The update would replace other.dll, which Blackbird didn't install. Nothing was changed.")
+    );
     assert_eq!(fx.read("bin/modlauncher.exe").as_deref(), Some("old exe"));
     assert_eq!(fx.read("bin/modlauncher.exe.new"), None);
 }
@@ -181,10 +199,14 @@ fn bb_upd_01_swap_rolls_back_on_failure() {
     let fx = fixture("1.0.0");
     // A folder in the way of the second file's .new (Windows refuses it as access denied, as .NET does): the first
     // file must be put back.
-    std::fs::create_dir_all(fx.root.join("BO3").join("bin").join("steam").join("steam_api64.dll.new").join("x")).unwrap();
+    std::fs::create_dir_all(fx.root.join("BO3").join("bin").join("steam").join("steam_api64.dll.new").join("x"))
+        .unwrap();
     let zip = fx.root.join("b.zip");
     make_zip(&zip, &[("bin/modlauncher.exe", b"new"), ("bin/steam/steam_api64.dll", b"new dll")]);
-    assert_eq!(fx.io.swap(&zip).as_deref(), Some("Blackbird can't write to its folder in Black Ops III. Nothing was changed."));
+    assert_eq!(
+        fx.io.swap(&zip).as_deref(),
+        Some("Blackbird can't write to its folder in Black Ops III. Nothing was changed.")
+    );
     assert_eq!(fx.read("bin/modlauncher.exe").as_deref(), Some("old exe"));
     assert_eq!(fx.read("bin/modlauncher.exe.new"), None);
     assert_eq!(fx.read("bin/steam/steam_api64.dll").as_deref(), Some("old dll"));
@@ -195,7 +217,8 @@ fn bb_upd_01_swap_rolls_back_on_failure() {
 fn bb_upd_03_install_on_close_swaps_at_exit() {
     let mut fx = fixture("1.0.0");
     fx.feed("1.1.0", &[("bin/modlauncher.exe", b"new exe")], None);
-    let (model, _) = fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
+    let (model, _) =
+        fx.drive(AppUpdater::new("Blackbird", "1.0.0", None), vec![UpdateEvent::Check { user_asked: false }]);
     let (model, _) = fx.drive(model, vec![UpdateEvent::InstallOnClose(true)]);
     assert_eq!(model.state(), UpdateState::InstallOnClose);
     assert_eq!(fx.read("bin/modlauncher.exe").as_deref(), Some("old exe"));

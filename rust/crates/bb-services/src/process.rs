@@ -97,7 +97,9 @@ pub fn spawn(spec: &Spec, sink: impl OutputSink) -> Result<Running, String> {
         command.env(OsString::from(k), OsString::from(v));
     }
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut child = job.spawn(&mut command, CREATE_NO_WINDOW).map_err(|e| format!("couldn't start {}: {e}", spec.program.display()))?;
+    let mut child = job
+        .spawn(&mut command, CREATE_NO_WINDOW)
+        .map_err(|e| format!("couldn't start {}: {e}", spec.program.display()))?;
     let pid = child.id();
     let (raw_tx, raw_rx) = mpsc::sync_channel::<Option<String>>(READS_AHEAD);
     let mut readers = 0;
@@ -181,10 +183,8 @@ pub fn launch_detached(launch: &Launch) -> Result<u32, LaunchError> {
     }
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
-    let is_script = launch
-        .program
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    let is_script =
+        launch.program.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
     let mut command = if is_script {
         let mut c = Command::new("cmd.exe");
         c.raw_arg(format!("/d /c \"\"{}\" {}\"", launch.program.display(), launch.raw_args));
@@ -312,7 +312,11 @@ mod tests {
     #[test]
     fn bb_build_11_streams_output_and_exit_code() {
         let (tx, rx) = mpsc::channel();
-        let spec = Spec { program: "cmd".into(), args: vec!["/c".into(), "echo one&& echo two&& exit 3".into()], ..Spec::default() };
+        let spec = Spec {
+            program: "cmd".into(),
+            args: vec!["/c".into(), "echo one&& echo two&& exit 3".into()],
+            ..Spec::default()
+        };
         let _run = spawn(&spec, tx).unwrap();
         let (text, code) = collect(rx);
         assert!(text.contains("one") && text.contains("two"), "{text:?}");
@@ -322,7 +326,8 @@ mod tests {
     #[test]
     fn bb_build_12_kill_ends_the_tree_and_reports_exit() {
         let (tx, rx) = mpsc::channel();
-        let spec = Spec { program: "cmd".into(), args: vec!["/c".into(), "ping -n 30 127.0.0.1".into()], ..Spec::default() };
+        let spec =
+            Spec { program: "cmd".into(), args: vec!["/c".into(), "ping -n 30 127.0.0.1".into()], ..Spec::default() };
         let run = spawn(&spec, tx).unwrap();
         // cmd's child is running once ping speaks.
         assert!(matches!(rx.recv_timeout(Duration::from_secs(20)), Ok(Output::Text(_))));
@@ -341,12 +346,17 @@ mod tests {
         launch_detached(&Launch::in_own_folder(&script, "\"hello there\"")).unwrap();
         let out = dir.path().join("out.txt");
         let started = Instant::now();
-        while std::fs::read_to_string(&out).map_or(true, |t| t.trim().is_empty()) && started.elapsed() < Duration::from_secs(10) {
+        while std::fs::read_to_string(&out).map_or(true, |t| t.trim().is_empty())
+            && started.elapsed() < Duration::from_secs(10)
+        {
             let (_t, r) = mpsc::channel::<()>();
             r.recv_timeout(Duration::from_millis(50)).ok();
         }
         assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hello there");
-        assert_eq!(launch_detached(&Launch::in_own_folder(dir.path().join("missing.exe"), "")), Err(LaunchError::Missing));
+        assert_eq!(
+            launch_detached(&Launch::in_own_folder(dir.path().join("missing.exe"), "")),
+            Err(LaunchError::Missing)
+        );
     }
 
     #[test]
@@ -360,7 +370,10 @@ mod tests {
         assert!(started.elapsed() < DRAIN * 5);
         talker.join().unwrap();
         let updates = rx.try_iter().count() as u128;
-        assert!((2..=started.elapsed().as_millis() / BATCH_WINDOW.as_millis() + 2).contains(&updates), "{updates} updates");
+        assert!(
+            (2..=started.elapsed().as_millis() / BATCH_WINDOW.as_millis() + 2).contains(&updates),
+            "{updates} updates"
+        );
     }
 
     #[test]

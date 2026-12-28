@@ -73,7 +73,14 @@ mod tests {
         for _ in 0..8 {
             forward(data.path(), Path::new("one.zip")).unwrap();
             let got: Vec<_> = std::thread::scope(|s| {
-                let takers: Vec<_> = (0..4).map(|_| s.spawn(|| { start.wait(); take(data.path()).unwrap() })).collect();
+                let takers: Vec<_> = (0..4)
+                    .map(|_| {
+                        s.spawn(|| {
+                            start.wait();
+                            take(data.path()).unwrap()
+                        })
+                    })
+                    .collect();
                 takers.into_iter().filter_map(|t| t.join().unwrap()).collect()
             });
             assert_eq!(got, [PathBuf::from("one.zip")]);

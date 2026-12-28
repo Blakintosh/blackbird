@@ -25,7 +25,8 @@ fn pinned_tools(bench: &crate::workbench::Workbench, cx: &App) -> Vec<(std::path
         .map(|t| {
             let exe = t.exe.to_string_lossy();
             let detail = if t.arguments.trim().is_empty() { exe.to_string() } else { format!("{exe} {}", t.arguments) };
-            let keywords = format!("custom tool launch run open exe shortcut external {} {exe} {}", t.name, t.arguments);
+            let keywords =
+                format!("custom tool launch run open exe shortcut external {} {exe} {}", t.name, t.arguments);
             (t.exe.clone(), t.name.clone(), detail, keywords)
         })
         .collect()
@@ -46,7 +47,8 @@ impl PaletteSource for PaletteModel {
     fn items(&mut self, query: &str, cx: &mut App) -> Vec<PaletteItem> {
         let Some(bench) = self.bench.upgrade() else { return Vec::new() };
         let bench = bench.read(cx);
-        let commands: Vec<Command> = Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.blocked(*c, cx).is_none()).collect();
+        let commands: Vec<Command> =
+            Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.blocked(*c, cx).is_none()).collect();
         let projects: Vec<(String, String, &'static str)> = bench.palette_projects(cx);
         let extras = bench.palette_extras(cx);
         let tools = pinned_tools(bench, cx);
@@ -58,15 +60,21 @@ impl PaletteSource for PaletteModel {
             let settings = &bench.settings.read(cx).snapshot;
             let recent = |id: &str| settings.recent_command_actions.iter().position(|r| r.eq_ignore_ascii_case(id));
             let order = |id: &str, priority: u16| recent(id).map_or(priority + 100, |i| u16::try_from(i).unwrap_or(0));
-            let mut browse: Vec<(u16, String, Entry)> =
-                commands.into_iter().map(|c| (order(c.spec().id, c.spec().priority), c.spec().label.to_lowercase(), Entry::Command(c))).collect();
-            browse.extend(extras.iter().map(|e| (order(&e.id, e.priority), e.title.to_lowercase(), Entry::Extra(e.id.clone()))));
+            let mut browse: Vec<(u16, String, Entry)> = commands
+                .into_iter()
+                .map(|c| (order(c.spec().id, c.spec().priority), c.spec().label.to_lowercase(), Entry::Command(c)))
+                .collect();
+            browse.extend(
+                extras.iter().map(|e| (order(&e.id, e.priority), e.title.to_lowercase(), Entry::Extra(e.id.clone()))),
+            );
             browse.extend(tools.iter().map(|(exe, name, _, _)| (135, name.to_lowercase(), Entry::Tool(exe.clone()))));
             browse.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
             for (_, _, entry) in browse {
                 ranked.push((0, 0, String::new(), entry));
             }
-            let recent_project = |key: &str| settings.recent_projects.iter().position(|r| r.eq_ignore_ascii_case(key)).unwrap_or(usize::MAX);
+            let recent_project = |key: &str| {
+                settings.recent_projects.iter().position(|r| r.eq_ignore_ascii_case(key)).unwrap_or(usize::MAX)
+            };
             let mut listed: Vec<&(String, String, &'static str)> = projects.iter().collect();
             listed.sort_by_key(|(key, name, _)| (recent_project(key), name.to_lowercase()));
             for (key, name, _) in listed {
@@ -75,17 +83,23 @@ impl PaletteSource for PaletteModel {
         } else {
             for c in commands {
                 let s = c.spec();
-                if let Some(score) = best([name_score(s.label, query), text_score(s.detail, query), text_score(s.keywords, query)]) {
+                if let Some(score) =
+                    best([name_score(s.label, query), text_score(s.detail, query), text_score(s.keywords, query)])
+                {
                     ranked.push((score, 1, s.label.to_lowercase(), Entry::Command(c)));
                 }
             }
             for e in &extras {
-                if let Some(score) = best([name_score(&e.title, query), text_score(&e.detail, query), text_score(&e.keywords, query)]) {
+                if let Some(score) =
+                    best([name_score(&e.title, query), text_score(&e.detail, query), text_score(&e.keywords, query)])
+                {
                     ranked.push((score, 1, e.title.to_lowercase(), Entry::Extra(e.id.clone())));
                 }
             }
             for (exe, name, detail, keywords) in &tools {
-                if let Some(score) = best([name_score(name, query), text_score(detail, query), text_score(keywords, query)]) {
+                if let Some(score) =
+                    best([name_score(name, query), text_score(detail, query), text_score(keywords, query)])
+                {
                     ranked.push((score, 1, name.to_lowercase(), Entry::Tool(exe.clone())));
                 }
             }
@@ -122,11 +136,23 @@ impl PaletteSource for PaletteModel {
                 }
                 Entry::Project(key) => {
                     let (_, name, kind) = projects.iter().find(|(k, _, _)| k == key).cloned().unwrap_or_default();
-                    PaletteItem { title: name.into(), detail: key.clone().into(), badge: Some(kind.into()), shortcut: None, ..Default::default() }
+                    PaletteItem {
+                        title: name.into(),
+                        detail: key.clone().into(),
+                        badge: Some(kind.into()),
+                        shortcut: None,
+                        ..Default::default()
+                    }
                 }
                 Entry::Tool(exe) => {
                     let (_, name, detail, _) = tools.iter().find(|(e, _, _, _)| e == exe).cloned().unwrap_or_default();
-                    PaletteItem { title: name.into(), detail: detail.into(), badge: Some("TOOL".into()), shortcut: None, ..Default::default() }
+                    PaletteItem {
+                        title: name.into(),
+                        detail: detail.into(),
+                        badge: Some("TOOL".into()),
+                        shortcut: None,
+                        ..Default::default()
+                    }
                 }
             };
             items.push(item);
@@ -165,5 +191,7 @@ impl PaletteSource for PaletteModel {
 fn record_recent(bench: &Entity<Workbench>, id: &str, cx: &mut App) {
     let settings = bench.read(cx).settings.clone();
     let id = id.to_string();
-    settings.update(cx, |s, cx| s.update(cx, |s| s.recent_command_actions = bb_settings::push_recent_command(&s.recent_command_actions, &id)));
+    settings.update(cx, |s, cx| {
+        s.update(cx, |s| s.recent_command_actions = bb_settings::push_recent_command(&s.recent_command_actions, &id))
+    });
 }

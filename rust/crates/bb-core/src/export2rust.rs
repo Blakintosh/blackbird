@@ -69,7 +69,11 @@ impl Job {
             return format!("{} B", group(usize::try_from(length).unwrap_or(usize::MAX)));
         }
         let length = length as f64;
-        if length < 1024.0 * 1024.0 { format!("{} KB", one_decimal(length / 1024.0)) } else { format!("{} MB", one_decimal(length / (1024.0 * 1024.0))) }
+        if length < 1024.0 * 1024.0 {
+            format!("{} KB", one_decimal(length / 1024.0))
+        } else {
+            format!("{} MB", one_decimal(length / (1024.0 * 1024.0)))
+        }
     }
 
     /// "1.2 s" once the file has run.
@@ -209,7 +213,8 @@ impl Queue {
         if self.batch.is_empty() {
             return 0.0;
         }
-        let done = self.batch.iter().filter(|&&i| self.jobs.get(i).is_some_and(|j| j.status != JobStatus::Running)).count();
+        let done =
+            self.batch.iter().filter(|&&i| self.jobs.get(i).is_some_and(|j| j.status != JobStatus::Running)).count();
         done as f32 / self.batch.len() as f32
     }
 

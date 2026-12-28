@@ -87,7 +87,9 @@ impl GateState {
     pub fn parse(text: &str) -> Option<Self> {
         let lines = super::text::read_lines(text);
         match lines.as_slice() {
-            [inputs, database, ..] => Some(GateState { inputs: (*inputs).to_string(), database: (*database).to_string() }),
+            [inputs, database, ..] => {
+                Some(GateState { inputs: (*inputs).to_string(), database: (*database).to_string() })
+            }
             _ => None,
         }
     }

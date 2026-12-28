@@ -36,7 +36,11 @@ impl Row {
 
     /// The second line's note follows the code name after a middle dot.
     pub fn note_text(&self) -> String {
-        if !self.code_line.is_empty() && !self.note.is_empty() { format!("· {}", self.note) } else { self.note.clone() }
+        if !self.code_line.is_empty() && !self.note.is_empty() {
+            format!("· {}", self.note)
+        } else {
+            self.note.clone()
+        }
     }
 
     fn header(title: String) -> Row {
@@ -90,9 +94,19 @@ impl Picker {
                 let title = (m.display_name != m.name).then(|| m.display_name.clone());
                 let (note, disabled_reason) = match m.built {
                     Some(stamp) => (format!("Built {}", stamp.day_month()), None),
-                    None => ("Not built".to_string(), Some(format!("{} hasn't been built. Build it once to run into it.", m.name))),
+                    None => (
+                        "Not built".to_string(),
+                        Some(format!("{} hasn't been built. Build it once to run into it.", m.name)),
+                    ),
                 };
-                Candidate { code_name: m.name.clone(), title, mode: mode_of(&m.name), is_user_map: true, note, disabled_reason }
+                Candidate {
+                    code_name: m.name.clone(),
+                    title,
+                    mode: mode_of(&m.name),
+                    is_user_map: true,
+                    note,
+                    disabled_reason,
+                }
             })
             .collect();
         maps.extend(super::built_in().map(|name| Candidate {
@@ -103,7 +117,9 @@ impl Picker {
             note: String::new(),
             disabled_reason: None,
         }));
-        maps.sort_by(|a, b| cmp_ignore_case(a.title.as_deref().unwrap_or(&a.code_name), b.title.as_deref().unwrap_or(&b.code_name)));
+        maps.sort_by(|a, b| {
+            cmp_ignore_case(a.title.as_deref().unwrap_or(&a.code_name), b.title.as_deref().unwrap_or(&b.code_name))
+        });
         Picker { maps, modes, current: current.to_string(), game_path: game_path.to_string() }
     }
 
@@ -142,9 +158,17 @@ impl Picker {
                 is_current: self.current.is_empty(),
             });
         }
-        self.add_group(&mut rows, "Your maps".into(), self.maps.iter().filter(|m| m.is_user_map && in_mode(m) && matches(m)));
+        self.add_group(
+            &mut rows,
+            "Your maps".into(),
+            self.maps.iter().filter(|m| m.is_user_map && in_mode(m) && matches(m)),
+        );
         for mode in &self.modes {
-            self.add_group(&mut rows, mode.label().into(), self.maps.iter().filter(|m| !m.is_user_map && m.mode == Some(*mode) && matches(m)));
+            self.add_group(
+                &mut rows,
+                mode.label().into(),
+                self.maps.iter().filter(|m| !m.is_user_map && m.mode == Some(*mode) && matches(m)),
+            );
         }
         if !query.is_empty() {
             for mode in [MapMode::Zombies, MapMode::Multiplayer].into_iter().filter(|m| !self.modes.contains(m)) {
@@ -161,7 +185,12 @@ impl Picker {
                     is_title_code: false,
                     code_line: String::new(),
                     // The C# note says "zone folder" even when the map was found in usermaps.
-                    note: if found { "Found in the game's zone folder" } else { "Not in usermaps or the game's zone folder" }.into(),
+                    note: if found {
+                        "Found in the game's zone folder"
+                    } else {
+                        "Not in usermaps or the game's zone folder"
+                    }
+                    .into(),
                     selectable: found,
                     disabled_reason: (!found).then(|| format!("The game has no map named {name}.")),
                     is_current: eq_ignore_case(&name, &self.current),

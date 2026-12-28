@@ -127,7 +127,9 @@ impl BuildStatus {
             BuildStatus::Failed => "\nBuild failed.\n",
             BuildStatus::Cancelled => "\nBuild cancelled.\n",
             BuildStatus::PublishPrepSucceeded => "\nPrepare for publish completed successfully.\n",
-            BuildStatus::PublishPrepWithErrors => "\nPrepare for publish completed, but errors were reported in the log.\n",
+            BuildStatus::PublishPrepWithErrors => {
+                "\nPrepare for publish completed, but errors were reported in the log.\n"
+            }
             BuildStatus::PublishPrepFailed => "\nPrepare for publish failed.\n",
             BuildStatus::PublishPrepCancelled => "\nPrepare for publish cancelled.\n",
         }

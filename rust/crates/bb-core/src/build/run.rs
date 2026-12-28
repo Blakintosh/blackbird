@@ -38,9 +38,13 @@ pub struct ProjectPlan {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildKind {
-    Build { ignore_errors: bool },
+    Build {
+        ignore_errors: bool,
+    },
     /// Prepare for publish: never ignores errors, never runs the game. `moved_xpaks` went to the Recycle Bin first.
-    PreparePublish { moved_xpaks: usize },
+    PreparePublish {
+        moved_xpaks: usize,
+    },
 }
 
 /// What Dragon's probe found (`ProbeAsync`, the exe's write time, `SupportsAsync("-progress")`).
@@ -56,21 +60,50 @@ pub struct DragonProbe {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum BuildEvent {
-    Start { run: RunId, kind: BuildKind, projects: Vec<ProjectPlan>, launch: Option<Command>, at_ms: u64 },
+    Start {
+        run: RunId,
+        kind: BuildKind,
+        projects: Vec<ProjectPlan>,
+        launch: Option<Command>,
+        at_ms: u64,
+    },
     /// The game started or stopped; read when the build ends, not when it started.
     GameRunning(bool),
-    DragonProbed { key: StepKey, probe: DragonProbe },
-    GateChecked { key: StepKey, up_to_date: bool },
+    DragonProbed {
+        key: StepKey,
+        probe: DragonProbe,
+    },
+    GateChecked {
+        key: StepKey,
+        up_to_date: bool,
+    },
     /// Output lines from the running step, in order.
-    Output { key: StepKey, lines: Vec<String> },
-    Progress { key: StepKey, event: LinkerEvent },
+    Output {
+        key: StepKey,
+        lines: Vec<String>,
+    },
+    Progress {
+        key: StepKey,
+        event: LinkerEvent,
+    },
     /// The step's process exited and its pipes drained.
-    StepExited { key: StepKey, exit_code: i32, at_ms: u64 },
+    StepExited {
+        key: StepKey,
+        exit_code: i32,
+        at_ms: u64,
+    },
     /// The step's process couldn't start (missing exe, access denied).
-    StepFailedToStart { key: StepKey, message: String, at_ms: u64 },
+    StepFailedToStart {
+        key: StepKey,
+        message: String,
+        at_ms: u64,
+    },
     Cancel,
     /// After [`BuildEffect::KillRun`] when there was no process left to report an exit.
-    ProcessesGone { run: RunId, at_ms: u64 },
+    ProcessesGone {
+        run: RunId,
+        at_ms: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,14 +111,28 @@ pub enum BuildEffect {
     /// A transient status line ("No build steps selected, and the game is already running.").
     Status(String),
     /// Clear this project's log; a batch of more than one also starts a section "1 of 3 · zm_x" (BB-BATCH-07).
-    BeginLog { project: String, section: Option<String> },
-    Log { project: String, text: String },
+    BeginLog {
+        project: String,
+        section: Option<String>,
+    },
+    Log {
+        project: String,
+        text: String,
+    },
     /// Run `-capabilities`, read the exe's write time and check `-progress` (cached per exe build).
-    ProbeDragon { key: StepKey, exe: String, env: Vec<(String, String)> },
+    ProbeDragon {
+        key: StepKey,
+        exe: String,
+        env: Vec<(String, String)>,
+    },
     /// Fingerprint the gdtdb inputs and compare with the saved state (BB-BUILD-06).
-    CheckGate { key: StepKey },
+    CheckGate {
+        key: StepKey,
+    },
     /// After gdtdb ran: record the clean update, or forget the state when it failed.
-    RecordGate { clean: bool },
+    RecordGate {
+        clean: bool,
+    },
     /// Write `input`, then start the step. `args` are final except for the progress pipe, which `progress` adds.
     Spawn {
         key: StepKey,
@@ -97,14 +144,25 @@ pub enum BuildEffect {
         progress: Option<ProgressFlag>,
     },
     /// Kill the run's whole process tree (its job object).
-    KillRun { run: RunId },
+    KillRun {
+        run: RunId,
+    },
     /// The component registry's last builds (BB-DRAG-06).
-    RecordLink { project: String, outcome: LinkOutcome },
+    RecordLink {
+        project: String,
+        outcome: LinkOutcome,
+    },
     /// Save the project's result and log. A Prepare-for-publish success sets the prep timestamp; anything
     /// else clears it.
-    PersistResult { project: String, result: ProjectResult },
+    PersistResult {
+        project: String,
+        result: ProjectResult,
+    },
     /// Start the game after the build; the launch writes its lines to `log_to`'s log.
-    Launch { command: Command, log_to: Option<String> },
+    Launch {
+        command: Command,
+        log_to: Option<String>,
+    },
 }
 
 /// How one project of a batch ended.
@@ -197,7 +255,9 @@ pub fn reduce(state: &BuildState, event: BuildEvent) -> (BuildState, Vec<BuildEf
     let mut fx = Vec::new();
     match event {
         BuildEvent::GameRunning(running) => next.game_running = running,
-        BuildEvent::Start { run, kind, projects, launch, at_ms } => start(&mut next, &mut fx, run, kind, projects, launch, at_ms),
+        BuildEvent::Start { run, kind, projects, launch, at_ms } => {
+            start(&mut next, &mut fx, run, kind, projects, launch, at_ms)
+        }
         BuildEvent::Cancel => {
             if let Some(batch) = next.batch.as_mut().filter(|b| !b.cancelling) {
                 batch.cancelling = true;
@@ -307,7 +367,9 @@ fn start(
     if projects.is_empty() {
         match launch {
             None => fx.push(BuildEffect::Status(super::mode::NOTHING_TO_BUILD.to_string())),
-            Some(_) if state.game_running => fx.push(BuildEffect::Status(super::mode::NO_STEPS_GAME_RUNNING.to_string())),
+            Some(_) if state.game_running => {
+                fx.push(BuildEffect::Status(super::mode::NO_STEPS_GAME_RUNNING.to_string()))
+            }
             Some(command) => fx.push(BuildEffect::Launch { command, log_to: None }),
         }
         return;
@@ -321,7 +383,8 @@ fn start(
         step: 0,
         phase: Phase::Running,
         all_succeeded: true,
-        exited_with_errors: false, failed_step: None,
+        exited_with_errors: false,
+        failed_step: None,
         errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
@@ -346,7 +409,8 @@ fn start_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize
         step: 0,
         phase: Phase::Preflight(0),
         all_succeeded: true,
-        exited_with_errors: false, failed_step: None,
+        exited_with_errors: false,
+        failed_step: None,
         errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
@@ -357,10 +421,14 @@ fn start_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize
     };
     if let BuildKind::PreparePublish { moved_xpaks } = batch.kind {
         log(state, fx, "Prepare for publish\n".to_string());
-        log(state, fx, match moved_xpaks {
-            0 => "No generated XPaks needed cleanup.\n".to_string(),
-            n => format!("Moved {n} generated XPak file{} to the Recycle Bin.\n", if n == 1 { "" } else { "s" }),
-        });
+        log(
+            state,
+            fx,
+            match moved_xpaks {
+                0 => "No generated XPaks needed cleanup.\n".to_string(),
+                n => format!("Moved {n} generated XPak file{} to the Recycle Bin.\n", if n == 1 { "" } else { "s" }),
+            },
+        );
         log(state, fx, "Linking all languages without launching the game.\n".to_string());
     }
     preflight(state, fx, 0, at_ms);
@@ -391,7 +459,12 @@ fn refuse(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize, reaso
     let Some(batch) = state.batch.as_ref() else { return };
     let Some(step) = batch.current.queue.get(index) else { return };
     let text = format!("\n[launcher] {}: {reason}\n", step.command.description);
-    let outcome = step.link().map(|l| LinkOutcome { linker: l.linker, fell_back: false, exit_code: dragon::EXIT_STOCK_CARRY, ran: false });
+    let outcome = step.link().map(|l| LinkOutcome {
+        linker: l.linker,
+        fell_back: false,
+        exit_code: dragon::EXIT_STOCK_CARRY,
+        ran: false,
+    });
     log(state, fx, text);
     if let Some(outcome) = outcome {
         record_link(state, fx, outcome);
@@ -402,7 +475,8 @@ fn refuse(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize, reaso
 fn record_link(state: &mut BuildState, fx: &mut Vec<BuildEffect>, outcome: LinkOutcome) {
     let Some(batch) = state.batch.as_mut() else { return };
     batch.current.links.push(outcome);
-    let project = batch.current.queue.get(batch.current.step).and_then(Step::link).map(|l| l.project.clone()).unwrap_or_default();
+    let project =
+        batch.current.queue.get(batch.current.step).and_then(Step::link).map(|l| l.project.clone()).unwrap_or_default();
     fx.push(BuildEffect::RecordLink { project, outcome });
 }
 
@@ -451,7 +525,11 @@ fn begin_process(state: &mut BuildState, fx: &mut Vec<BuildEffect>) {
     let Some(step) = batch.current.queue.get(batch.current.step) else { return };
     if step.is_dragon() {
         batch.current.phase = Phase::Probing;
-        fx.push(BuildEffect::ProbeDragon { key: current_key(batch), exe: step.command.exe.clone(), env: step.environment() });
+        fx.push(BuildEffect::ProbeDragon {
+            key: current_key(batch),
+            exe: step.command.exe.clone(),
+            env: step.environment(),
+        });
         return;
     }
     let compiler = step.compiler();
@@ -527,7 +605,10 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
         fx.push(BuildEffect::RecordGate { clean: exit_code == 0 && !printed });
     }
     if let (Next::UseStockLinker, Some(fallback)) = (next, link.and_then(|l| l.fallback.clone())) {
-        let text = format!("\n[launcher] Dragon can't link this yet (exit {}), so the stock linker is linking it.\n", dragon::hex_exit(exit_code));
+        let text = format!(
+            "\n[launcher] Dragon can't link this yet (exit {}), so the stock linker is linking it.\n",
+            dragon::hex_exit(exit_code)
+        );
         log(state, fx, text);
         if let Some(batch) = state.batch.as_mut() {
             batch.current.queue.insert(index + 1, *fallback);

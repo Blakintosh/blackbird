@@ -52,9 +52,11 @@ impl Catalogue {
         for (repo, result) in found {
             match result {
                 Ok(package) => {
-                    let taken = package.manifest.components.iter().any(|c| {
-                        catalogue.releases.iter().any(|p| p.manifest.component(&c.id).is_some())
-                    });
+                    let taken = package
+                        .manifest
+                        .components
+                        .iter()
+                        .any(|c| catalogue.releases.iter().any(|p| p.manifest.component(&c.id).is_some()));
                     if taken {
                         catalogue.skipped.push(format!("{repo}: offers a module another repository already does"));
                     } else {
@@ -91,8 +93,10 @@ pub(crate) fn release_package(repo: &str, feed_url: &str) -> Result<Package> {
         })
         .collect();
     let short = repo.rsplit('/').next().unwrap_or(repo).to_ascii_lowercase();
-    let zips: Vec<_> =
-        assets.iter().filter_map(|a| gsi_engine::parse_name(&a.name).map(|(release, version)| (a, release, version))).collect();
+    let zips: Vec<_> = assets
+        .iter()
+        .filter_map(|a| gsi_engine::parse_name(&a.name).map(|(release, version)| (a, release, version)))
+        .collect();
     let (zip, release, version) = match zips.iter().find(|(_, r, _)| *r == short) {
         Some(z) => z,
         None if zips.len() == 1 => &zips[0],

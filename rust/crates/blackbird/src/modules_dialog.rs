@@ -80,7 +80,8 @@ struct Modules {
 }
 
 fn manager(install: &Install, catalogue: bb_modules::Catalogue) -> anyhow::Result<Manager> {
-    let local = bb_services::modules::local_dir().ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA isn't set, so modules can't be managed."))?;
+    let local = bb_services::modules::local_dir()
+        .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA isn't set, so modules can't be managed."))?;
     let contributions = bb_services::modules::catalogue_for_setup(install);
     Ok(Manager::new(install.tools.clone().into(), local, contributions, catalogue))
 }
@@ -203,7 +204,9 @@ impl Modules {
     fn install_zip(&mut self, cx: &mut Context<Self>) {
         let Some(ZipState::Ready(summary)) = self.zip.clone() else { return };
         let label = format!("{} {}", summary.release, summary.version);
-        self.change(format!("Installing {label}…"), format!("Installed {label}."), cx, move |m| m.install_zip(&summary));
+        self.change(format!("Installing {label}…"), format!("Installed {label}."), cx, move |m| {
+            m.install_zip(&summary)
+        });
     }
 
     /// Changes what's installed. The work holds the lease itself, so it finishes even if the dialog closes.
@@ -307,16 +310,19 @@ fn module_row(row: &ModuleRow, state: &Modules, modules: &Entity<Modules>) -> St
             let (doing, done) = match label {
                 "Repair" => (format!("Repairing {name}…"), format!("Repaired {name}.")),
                 "Update" => (format!("Updating {name}…"), format!("Updated {name}.")),
-                _ => (format!("Installing {name}…"), format!("Installed {name}. Turn it on under Link in the build steps.")),
+                _ => (
+                    format!("Installing {name}…"),
+                    format!("Installed {name}. Turn it on under Link in the build steps."),
+                ),
             };
             modules.update(cx, |s, cx| s.change(doing, done, cx, move |m| m.apply(&id, false)));
         })
     });
     let remove = row.installed.is_some().then(|| {
         let (modules, id, name) = (modules.clone(), row.id.clone(), row.name.clone());
-        button("remove", "Remove").kind(ButtonKind::Ghost).on_click(move |_, window, cx| {
-            confirm_remove(&modules, id.clone(), name.clone(), window, cx)
-        })
+        button("remove", "Remove")
+            .kind(ButtonKind::Ghost)
+            .on_click(move |_, window, cx| confirm_remove(&modules, id.clone(), name.clone(), window, cx))
     });
     hstack()
         .id(SharedString::from(format!("module-{}", row.id)))
@@ -339,26 +345,37 @@ fn module_row(row: &ModuleRow, state: &Modules, modules: &Entity<Modules>) -> St
 fn confirm_remove(modules: &Entity<Modules>, id: String, name: String, window: &mut Window, cx: &mut App) {
     let modules = modules.clone();
     let message = "Maps and mods that use it can't link until you turn it off for them or install it again.";
-    titanium::overlay::confirm(window, cx, format!("Remove {name}?"), message, Verb::new("Remove"), true, move |_, cx| {
-        let (id, name) = (id.clone(), name.clone());
-        modules.update(cx, |s, cx| {
-            s.change(format!("Removing {name}…"), format!("Removed {name}."), cx, move |m| m.apply(&id, true))
-        });
-    });
+    titanium::overlay::confirm(
+        window,
+        cx,
+        format!("Remove {name}?"),
+        message,
+        Verb::new("Remove"),
+        true,
+        move |_, cx| {
+            let (id, name) = (id.clone(), name.clone());
+            modules.update(cx, |s, cx| {
+                s.change(format!("Removing {name}…"), format!("Removed {name}."), cx, move |m| m.apply(&id, true))
+            });
+        },
+    );
 }
 
 /// The ZIP's panel: reading it, why it was refused, or what it holds with Install and Cancel.
 fn zip_panel(zip: &ZipState, state: &Modules, modules: &Entity<Modules>) -> Stack {
-    let file = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+    let file =
+        |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
     let dismiss = |label: &'static str| {
         let modules = modules.clone();
-        Button::new("module-zip-cancel", label).kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(move |_, _, cx| {
-            modules.update(cx, |s, cx| {
-                s.zip = None;
-                s.zip_task = None;
-                cx.notify();
-            })
-        })
+        Button::new("module-zip-cancel", label).kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(
+            move |_, _, cx| {
+                modules.update(cx, |s, cx| {
+                    s.zip = None;
+                    s.zip_task = None;
+                    cx.notify();
+                })
+            },
+        )
     };
     let panel = vstack().gap(Space::S2).pad_x(Space::S3).pad_y(Space::S2);
     match zip {
@@ -367,8 +384,13 @@ fn zip_panel(zip: &ZipState, state: &Modules, modules: &Entity<Modules>) -> Stac
             .child(ProgressLine::new(None)),
         ZipState::Failed(path, error) => panel
             .child(
-                Banner::new("module-zip-error", Intent::Danger, Icon::Error, format!("{} can't be installed", file(path)))
-                    .message(error.clone()),
+                Banner::new(
+                    "module-zip-error",
+                    Intent::Danger,
+                    Icon::Error,
+                    format!("{} can't be installed", file(path)),
+                )
+                .message(error.clone()),
             )
             .child(hstack().child(dismiss("Dismiss"))),
         ZipState::Ready(summary) => {
@@ -394,7 +416,8 @@ fn zip_panel(zip: &ZipState, state: &Modules, modules: &Entity<Modules>) -> Stac
                         .message(summary.problems.join("\n")),
                 );
             }
-            let install = Button::new("module-zip-install", "Install").kind(ButtonKind::Primary).size(ControlSize::Compact);
+            let install =
+                Button::new("module-zip-install", "Install").kind(ButtonKind::Primary).size(ControlSize::Compact);
             let install = match state.blocked() {
                 Some(reason) => install.disabled(reason),
                 None if !summary.can_install() => install.disabled("Resolve the problem above first."),
@@ -409,11 +432,14 @@ fn zip_panel(zip: &ZipState, state: &Modules, modules: &Entity<Modules>) -> Stac
 }
 
 fn body(state: &Modules, modules: &Entity<Modules>) -> Stack {
-    let mut body = vstack().gap(Space::S3).children(state.zip.as_ref().map(|zip| Card::new().child(zip_panel(zip, state, modules))));
+    let mut body = vstack()
+        .gap(Space::S3)
+        .children(state.zip.as_ref().map(|zip| Card::new().child(zip_panel(zip, state, modules))));
     if state.rows.is_empty() {
         return match state.doing {
             Doing::Nothing => body.child(
-                text(Text::Body, "No modules are installed. Install one from a ZIP, or drop the ZIP on Blackbird.").fg(Fg::Muted),
+                text(Text::Body, "No modules are installed. Install one from a ZIP, or drop the ZIP on Blackbird.")
+                    .fg(Fg::Muted),
             ),
             _ if state.zip.is_some() => body,
             _ => body.child(

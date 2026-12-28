@@ -210,7 +210,8 @@ impl ComponentRegistry {
         if let Some(Value::Object(old)) = root.get("last_builds") {
             for (project, record) in old {
                 if record.is_object() {
-                    let stored = serde_json::from_value(record.clone()).map_or_else(|_| Stored::Other(record.clone()), Stored::Record);
+                    let stored = serde_json::from_value(record.clone())
+                        .map_or_else(|_| Stored::Other(record.clone()), Stored::Record);
                     self.builds.push((project.clone(), stored));
                 }
             }

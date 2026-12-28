@@ -199,7 +199,11 @@ impl LogStore {
         if let Some(c) = color
             && self.text.len() > span_start
         {
-            self.runs.push(Run { start: span_start as u32 - text_start, end: self.text.len() as u32 - text_start, color: c });
+            self.runs.push(Run {
+                start: span_start as u32 - text_start,
+                end: self.text.len() as u32 - text_start,
+                color: c,
+            });
         }
         let index = self.lines.len() as u32;
         self.lines.push(Line {
@@ -280,7 +284,8 @@ impl LogStore {
             Severity::Errors => err,
             Severity::Warnings => warn,
         };
-        let visible = severity_ok && (self.query_lower.is_empty() || contains_ignore_case(&strip(raw), &self.query_lower));
+        let visible =
+            severity_ok && (self.query_lower.is_empty() || contains_ignore_case(&strip(raw), &self.query_lower));
         (err, warn, visible)
     }
 

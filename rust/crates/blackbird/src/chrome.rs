@@ -2,8 +2,8 @@
 
 use titanium::prelude::*;
 
-use crate::game_run::GameState;
 use crate::commands::Command;
+use crate::game_run::GameState;
 use crate::workbench::Workbench;
 
 /// A handler that runs `command` on the workbench.

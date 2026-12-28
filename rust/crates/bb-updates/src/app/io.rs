@@ -5,7 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::state::download_error;
-use super::{AppUpdateOptions, CHECK_TITLE, PARENT_VARIABLE, Release, UpdateEffect, UpdateError, UpdateEvent, parse_release};
+use super::{
+    AppUpdateOptions, CHECK_TITLE, PARENT_VARIABLE, Release, UpdateEffect, UpdateError, UpdateEvent, parse_release,
+};
 use crate::feed::{self, BundleProblem, FEED_TIMEOUT, FetchError, Location};
 use crate::text::normalize_bundle_path;
 
@@ -29,7 +31,8 @@ impl AppUpdateIo {
         match effect {
             UpdateEffect::Fetch => send(UpdateEvent::Checked(self.fetch_latest())),
             UpdateEffect::Download(release) => {
-                let result = self.download(&release, &mut |received, total| send(UpdateEvent::Progress { received, total }));
+                let result =
+                    self.download(&release, &mut |received, total| send(UpdateEvent::Progress { received, total }));
                 send(UpdateEvent::Downloaded(result));
             }
             UpdateEffect::Swap(bundle) => send(UpdateEvent::Swapped(self.swap(&bundle))),
@@ -56,19 +59,27 @@ impl AppUpdateIo {
 
     /// The latest release, or why it couldn't be read.
     pub fn fetch_latest(&self) -> Result<Release, UpdateError> {
-        let json = feed::read_feed(&self.options.feed_url(), &self.user_agent(), FEED_TIMEOUT).map_err(|e| match e {
-            FetchError::Status(404) => UpdateError::new(CHECK_TITLE, "No release has been published yet.").brief("no release published yet"),
-            FetchError::Status(403 | 429) => UpdateError::new(CHECK_TITLE, "GitHub is limiting requests. Try again in a while.")
-                .brief("GitHub is limiting requests"),
-            FetchError::Status(code) => UpdateError::new(CHECK_TITLE, format!("GitHub answered {code}. Try again in a while."))
-                .brief(format!("GitHub answered {code}")),
-            FetchError::Timeout => {
-                UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.").brief("GitHub didn't answer").cause("timed out")
-            }
-            FetchError::BadUrl | FetchError::Io(_) => {
-                UpdateError::new(CHECK_TITLE, "GitHub couldn't be reached. Check your connection.").brief("can't reach GitHub").cause(e)
-            }
-        })?;
+        let json =
+            feed::read_feed(&self.options.feed_url(), &self.user_agent(), FEED_TIMEOUT).map_err(|e| match e {
+                FetchError::Status(404) => UpdateError::new(CHECK_TITLE, "No release has been published yet.")
+                    .brief("no release published yet"),
+                FetchError::Status(403 | 429) => {
+                    UpdateError::new(CHECK_TITLE, "GitHub is limiting requests. Try again in a while.")
+                        .brief("GitHub is limiting requests")
+                }
+                FetchError::Status(code) => {
+                    UpdateError::new(CHECK_TITLE, format!("GitHub answered {code}. Try again in a while."))
+                        .brief(format!("GitHub answered {code}"))
+                }
+                FetchError::Timeout => UpdateError::new(CHECK_TITLE, "GitHub didn't answer in time.")
+                    .brief("GitHub didn't answer")
+                    .cause("timed out"),
+                FetchError::BadUrl | FetchError::Io(_) => {
+                    UpdateError::new(CHECK_TITLE, "GitHub couldn't be reached. Check your connection.")
+                        .brief("can't reach GitHub")
+                        .cause(e)
+                }
+            })?;
         parse_release(&json, &self.options)
     }
 
@@ -88,9 +99,8 @@ impl AppUpdateIo {
 
         let part = PathBuf::from(format!("{}.part", path.display()));
         let result = self.download_part(release, &part, digest, progress).and_then(|()| {
-            std::fs::rename(&part, &path).map_err(|e| {
-                download_error("The download stopped. Check your connection and try again.").cause(e)
-            })
+            std::fs::rename(&part, &path)
+                .map_err(|e| download_error("The download stopped. Check your connection and try again.").cause(e))
         });
         feed::try_delete(&part);
         result?;
@@ -112,11 +122,14 @@ impl AppUpdateIo {
         let location = Location::parse(&release.bundle_url).ok_or_else(|| stopped(&"not a URL"))?;
         {
             let mut out = std::fs::File::create(part).map_err(|e| stopped(&e))?;
-            feed::download_to(&location, &mut out, &self.user_agent(), release.bundle_size, progress)
-                .map_err(|e| match e {
-                    FetchError::Status(code) => download_error(&format!("GitHub answered {code}. Try again in a while.")),
+            feed::download_to(&location, &mut out, &self.user_agent(), release.bundle_size, progress).map_err(|e| {
+                match e {
+                    FetchError::Status(code) => {
+                        download_error(&format!("GitHub answered {code}. Try again in a while."))
+                    }
                     other => stopped(&other),
-                })?;
+                }
+            })?;
         }
         if feed::sha256_hex(part).map_err(|e| stopped(&e))? != digest {
             return Err(download_error("The download didn't match its checksum, so it wasn't kept."));
@@ -128,7 +141,9 @@ impl AppUpdateIo {
         feed::validate_bundle(zip, &self.options.exe_bundle_path).map_err(|problem| match problem {
             BundleProblem::NotAZip => download_error("The download isn't a readable zip."),
             BundleProblem::OutsideFolder => download_error("The download has files outside the Black Ops III folder."),
-            BundleProblem::MissingExe => download_error(&format!("The download doesn't contain {}.", self.options.exe_bundle_path)),
+            BundleProblem::MissingExe => {
+                download_error(&format!("The download doesn't contain {}.", self.options.exe_bundle_path))
+            }
         })
     }
 
@@ -155,7 +170,8 @@ impl AppUpdateIo {
             return Some(format!("{} can't tell where it's running from, so it can't update itself.", o.display_name));
         }
         let exe = std::path::absolute(&o.exe_path).unwrap_or_else(|_| o.exe_path.clone());
-        let exe_folder = exe.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let exe_folder =
+            exe.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let bundle_path = normalize_bundle_path(&o.exe_bundle_path);
         let bundle_folder = bundle_path.split('/').next().unwrap_or("");
         let root = self.bo3_root();
@@ -193,9 +209,15 @@ impl AppUpdateIo {
                     if rolled_back { "" } else { " (some files couldn't be put back)" }
                 ));
                 Some(if !rolled_back {
-                    format!("Some files couldn't be put back. Reinstall {} from the release page.", self.options.display_name)
+                    format!(
+                        "Some files couldn't be put back. Reinstall {} from the release page.",
+                        self.options.display_name
+                    )
                 } else if error.kind() == io::ErrorKind::PermissionDenied {
-                    format!("{} can't write to its folder in Black Ops III. Nothing was changed.", self.options.display_name)
+                    format!(
+                        "{} can't write to its folder in Black Ops III. Nothing was changed.",
+                        self.options.display_name
+                    )
                 } else {
                     "A file was in use or couldn't be replaced. Nothing was changed.".to_string()
                 })
@@ -219,7 +241,8 @@ impl AppUpdateIo {
                 return Ok(Some("The update has files outside the Black Ops III folder. Nothing was changed.".into()));
             }
             let normalized = normalize_bundle_path(name);
-            let known = self.options.bundle_files.iter().any(|f| normalize_bundle_path(f).eq_ignore_ascii_case(&normalized));
+            let known =
+                self.options.bundle_files.iter().any(|f| normalize_bundle_path(f).eq_ignore_ascii_case(&normalized));
             if !known && target.is_file() {
                 let file = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 return Ok(Some(format!(

@@ -93,13 +93,19 @@ impl ProjectModules {
             let left = (ship && !ready).then(|| self.deployed.dev_only.first()).flatten()?;
             return Some(format!(
                 "{left} from a development build is still in this project, and only Dragon can take it out. {}",
-                if dragon.exe.is_some() { "Choose Dragon as the linker." } else { "Install Dragon from Tools > Components." }
+                if dragon.exe.is_some() {
+                    "Choose Dragon as the linker."
+                } else {
+                    "Install Dragon from Tools > Components."
+                }
             ));
         }
         let names = join_names(&self.need_dragon);
         let (need, them) = if self.need_dragon.len() == 1 { ("needs", "it") } else { ("need", "them") };
         if dragon.exe.is_none() {
-            Some(format!("{names} {need} Dragon, which isn't installed. Install it from Tools > Components, or turn {them} off."))
+            Some(format!(
+                "{names} {need} Dragon, which isn't installed. Install it from Tools > Components, or turn {them} off."
+            ))
         } else if !dragon.use_dragon {
             Some(format!("{names} {need} Dragon. Choose Dragon as the linker, or turn {them} off."))
         } else if !dragon.runtime_modules && !self.modules.is_empty() {
@@ -123,7 +129,8 @@ pub fn join_names(names: &[String]) -> String {
 mod tests {
     use super::*;
 
-    const READY: DragonSetup<'static> = DragonSetup { use_dragon: true, exe: Some("dragon.exe"), runtime_modules: true };
+    const READY: DragonSetup<'static> =
+        DragonSetup { use_dragon: true, exe: Some("dragon.exe"), runtime_modules: true };
 
     fn on(names: &[&str]) -> ProjectModules {
         let module = |name: &&str| LinkModule {
@@ -150,7 +157,9 @@ mod tests {
             "Livewire and Weapon Tech need Dragon. Choose Dragon as the linker, or turn them off."
         );
         assert!(why(DragonSetup { exe: None, ..READY }).contains("isn't installed"));
-        assert!(why(DragonSetup { runtime_modules: false, ..READY }).starts_with("This Dragon is too old for Livewire"));
+        assert!(
+            why(DragonSetup { runtime_modules: false, ..READY }).starts_with("This Dragon is too old for Livewire")
+        );
     }
 
     #[test]

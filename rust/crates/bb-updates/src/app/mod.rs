@@ -163,13 +163,13 @@ fn text(element: &Value, name: &str) -> Option<String> {
 /// Reads GitHub's release JSON (`Release.Parse`): the tag, the page, `<id>-X.Y.Z-win-x64.zip` and its digest,
 /// `<id>-setup.exe`. A newer release without its bundle is an error; an older one doesn't need one.
 pub fn parse_release(json: &str, options: &AppUpdateOptions) -> Result<Release, UpdateError> {
-    let unreadable = || {
-        UpdateError::new(CHECK_TITLE, "GitHub's answer couldn't be read.").brief("GitHub's answer couldn't be read")
-    };
+    let unreadable =
+        || UpdateError::new(CHECK_TITLE, "GitHub's answer couldn't be read.").brief("GitHub's answer couldn't be read");
     let root: Value = serde_json::from_str(json).map_err(|e| unreadable().cause(e))?;
     let tag = root.get("tag_name").and_then(Value::as_str).ok_or_else(unreadable)?;
     let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
-    let page = text(&root, "html_url").unwrap_or_else(|| format!("https://github.com/{}/releases/latest", options.repository));
+    let page =
+        text(&root, "html_url").unwrap_or_else(|| format!("https://github.com/{}/releases/latest", options.repository));
     let bundle_name = format!("{}-{version}-win-x64.zip", options.product_id);
     let setup_name = format!("{}-setup.exe", options.product_id);
     let mut bundle = None;
@@ -247,7 +247,10 @@ mod tests {
         assert!(!is_check_due(Some(hours(23)), now));
         assert!(is_check_due(Some(hours(24)), now));
         assert!(is_check_due(Some(now + chrono::Duration::hours(1)), now), "a clock that went back checks");
-        assert_eq!(boot_checks(Some(hours(25)), now, false), BootChecks { app: true, components: false, record: Some(now) });
+        assert_eq!(
+            boot_checks(Some(hours(25)), now, false),
+            BootChecks { app: true, components: false, record: Some(now) }
+        );
         assert_eq!(boot_checks(None, now, true), BootChecks { app: true, components: true, record: Some(now) });
         assert_eq!(boot_checks(Some(hours(1)), now, true), BootChecks { app: false, components: false, record: None });
     }
@@ -280,7 +283,10 @@ mod tests {
         assert_eq!(err.message, "Release 1.2.0 has no blackbird-1.2.0-win-x64.zip to install.");
         assert_eq!(err.brief, "release 1.2.0 has nothing to install");
         let bad = parse_release("{}", &options("1.0.0")).unwrap_err();
-        assert_eq!((bad.message.as_str(), bad.brief.as_str()), ("GitHub's answer couldn't be read.", "GitHub's answer couldn't be read"));
+        assert_eq!(
+            (bad.message.as_str(), bad.brief.as_str()),
+            ("GitHub's answer couldn't be read.", "GitHub's answer couldn't be read")
+        );
     }
 
     #[test]

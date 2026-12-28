@@ -90,21 +90,27 @@ impl BatchReport {
             result.failed_step.map(|step| format!("{name} · {step} failed"))
         };
         if let [(key, Some(only))] = self.results.as_slice() {
-            return failure(key, only).unwrap_or_else(|| outcome::status_line(Some(only.status), only.linker_note.as_deref()).1);
+            return failure(key, only)
+                .unwrap_or_else(|| outcome::status_line(Some(only.status), only.linker_note.as_deref()).1);
         }
         let count = |pred: &dyn Fn(Option<BuildStatus>) -> bool| {
             self.results.iter().filter(|(_, r)| pred(r.as_ref().map(|r| r.status))).count()
         };
         let succeeded = count(&|s| matches!(s, Some(BuildStatus::Succeeded | BuildStatus::PublishPrepSucceeded)));
-        let with_errors = count(&|s| matches!(s, Some(BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors)));
+        let with_errors =
+            count(&|s| matches!(s, Some(BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors)));
         let failed = count(&|s| matches!(s, Some(BuildStatus::Failed | BuildStatus::PublishPrepFailed)));
         let cancelled = count(&|s| matches!(s, Some(BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled)));
         let not_built = count(&|s| s.is_none());
         let n = self.results.len();
         let mut parts = vec![format!("Built {n} project{}", if n == 1 { "" } else { "s" })];
-        for (count, what) in
-            [(succeeded, "succeeded"), (with_errors, "with errors"), (failed, "failed"), (cancelled, "cancelled"), (not_built, "not built")]
-        {
+        for (count, what) in [
+            (succeeded, "succeeded"),
+            (with_errors, "with errors"),
+            (failed, "failed"),
+            (cancelled, "cancelled"),
+            (not_built, "not built"),
+        ] {
             if count > 0 {
                 parts.push(format!("{count} {what}"));
             }

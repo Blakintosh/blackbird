@@ -37,8 +37,19 @@ fn bb_game_06_argument_rules() {
     assert_eq!(
         build_command_args(&manual, &saved),
         vec![
-            "+connect", "1.2.3.4", "+set_gametype", "zclassic", "+set", "ai_disableSpawn", "1", "+set", "g_password", "pw d",
-            "+set", "splitscreen_playerCount", "2",
+            "+connect",
+            "1.2.3.4",
+            "+set_gametype",
+            "zclassic",
+            "+set",
+            "ai_disableSpawn",
+            "1",
+            "+set",
+            "g_password",
+            "pw d",
+            "+set",
+            "splitscreen_playerCount",
+            "2",
         ]
     );
     assert!(needs_full_catalogue(&values(&[("cg_draw2d", "1")])));
@@ -74,7 +85,10 @@ fn bb_game_06_embedded_catalogue_loads() {
     names.dedup();
     assert_eq!(names.len(), full.len());
     // Full catalogue and manual give the same args for manual names.
-    assert_eq!(build_command_args(&full, &LaunchConfig::Dev.preset()), build_command_args(&Catalogue::manual(), &LaunchConfig::Dev.preset()));
+    assert_eq!(
+        build_command_args(&full, &LaunchConfig::Dev.preset()),
+        build_command_args(&Catalogue::manual(), &LaunchConfig::Dev.preset())
+    );
 }
 
 #[test]
@@ -96,7 +110,12 @@ fn bb_game_06_dialog_values() {
     assert_eq!(def.parse_value("x"), DvarValue::Text(String::new()));
     assert_eq!(def.value_hint(), "0–2");
     assert!(!def.is_set(&DvarValue::Int(0)));
-    let mut sheet = DvarSheet::load(&manual, &LaunchConfig::Ship.preset(), LaunchConfig::Ship.preset(), Some(LaunchConfig::Ship.reset_label()));
+    let mut sheet = DvarSheet::load(
+        &manual,
+        &LaunchConfig::Ship.preset(),
+        LaunchConfig::Ship.preset(),
+        Some(LaunchConfig::Ship.reset_label()),
+    );
     assert!(sheet.values(&manual).is_empty());
     assert_eq!(sheet.visible(&manual, ""), Vec::<usize>::new());
     sheet.set_text(&manual, developer, "1");

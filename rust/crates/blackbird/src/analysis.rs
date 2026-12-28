@@ -19,7 +19,10 @@ use crate::tool_windows::CloseTool;
 enum Work {
     Idle,
     /// Analyzing or cleaning, with its progress line.
-    Running { cleaning: bool, label: String },
+    Running {
+        cleaning: bool,
+        label: String,
+    },
     /// The last run failed; the list is empty and "Analyze again" is offered.
     Failed(String),
 }
@@ -102,7 +105,10 @@ impl AnalysisWindow {
         if self.cleaning() {
             return;
         }
-        let switching = self.project.as_ref().is_none_or(|(p, ..)| !p.path.as_os_str().eq_ignore_ascii_case(project.path.as_os_str()));
+        let switching = self
+            .project
+            .as_ref()
+            .is_none_or(|(p, ..)| !p.path.as_os_str().eq_ignore_ascii_case(project.path.as_os_str()));
         if switching {
             // Another project's findings under this name would be wrong, even briefly.
             self.subtitle = name.clone();
@@ -130,7 +136,8 @@ impl AnalysisWindow {
         self.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel = cancel.clone();
-        let label = if cleaning { "Removing duplicate GDT assets…".to_string() } else { format!("Analyzing {name}…") };
+        let label =
+            if cleaning { "Removing duplicate GDT assets…".to_string() } else { format!("Analyzing {name}…") };
         self.work = Work::Running { cleaning, label };
         self.footer.clear();
         self.progress_visible = false;
@@ -187,7 +194,8 @@ impl AnalysisWindow {
         self.work = Work::Idle;
         self.progress_visible = false;
         self.reveal = None;
-        self.subtitle = if result.issues.is_empty() { name } else { format!("{name} \u{00B7} {}", report::summarize(&result)) };
+        self.subtitle =
+            if result.issues.is_empty() { name } else { format!("{name} \u{00B7} {}", report::summarize(&result)) };
         self.set_issues(report::sorted(&result.issues));
         if cleaning && self.close_after_cleanup {
             let window = self.handle;
@@ -319,7 +327,8 @@ impl Render for AnalysisWindow {
             .into_iter()
             .map(|f| {
                 let this = this.clone();
-                MenuEntry::item(f.label(), move |_, cx| this.update(cx, |v, cx| v.set_filter(f, cx))).checked(f == self.filter)
+                MenuEntry::item(f.label(), move |_, cx| this.update(cx, |v, cx| v.set_filter(f, cx)))
+                    .checked(f == self.filter)
             })
             .collect();
         let toolbar = hstack()
@@ -329,7 +338,11 @@ impl Render for AnalysisWindow {
             .child(vstack().grow().child(SearchField::new(&self.search)))
             .child(text(Text::Caption, report::filter_summary(self.shown.len(), self.issues.len())).fg(Fg::Muted));
         // Nothing to filter or search when there's nothing.
-        let body = vstack().gap(Space::S3).fill().children((!self.issues.is_empty()).then_some(toolbar)).child(self.render_main(cx));
+        let body = vstack()
+            .gap(Space::S3)
+            .fill()
+            .children((!self.issues.is_empty()).then_some(toolbar))
+            .child(self.render_main(cx));
 
         let clean_reason = match &self.work {
             Work::Running { cleaning: true, .. } => Some("Cleaning…"),
@@ -379,7 +392,9 @@ impl Render for AnalysisWindow {
 impl AnalysisWindow {
     fn render_main(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity();
-        let centred = |child: AnyElement| vstack().fill().align(Align::Center).justify(Justify::Center).gap(Space::S3).child(child);
+        let centred = |child: AnyElement| {
+            vstack().fill().align(Align::Center).justify(Justify::Center).gap(Space::S3).child(child)
+        };
         match &self.work {
             Work::Running { label, .. } if self.progress_visible => {
                 return centred(text(Text::Body, label.clone()).fg(Fg::Muted).into_any_element()).into_any_element();
@@ -387,7 +402,10 @@ impl AnalysisWindow {
             Work::Failed(error) => {
                 let retry = this.clone();
                 return centred(text(Text::Body, error.clone()).fg(Fg::Default).into_any_element())
-                    .child(Button::new("retry", "Analyze again").on_click(move |_, _, cx| retry.update(cx, |v, cx| v.retry(cx))))
+                    .child(
+                        Button::new("retry", "Analyze again")
+                            .on_click(move |_, _, cx| retry.update(cx, |v, cx| v.retry(cx))),
+                    )
                     .into_any_element();
             }
             _ => {}
@@ -395,38 +413,55 @@ impl AnalysisWindow {
         if !self.issues.is_empty() && self.shown.is_empty() {
             let clear = this.clone();
             return centred(text(Text::Body, "No findings match the filter.").fg(Fg::Muted).into_any_element())
-                .child(Button::new("show-all", "Show all findings").on_click(move |_, window, cx| clear.update(cx, |v, cx| v.clear_filters(window, cx))))
+                .child(
+                    Button::new("show-all", "Show all findings")
+                        .on_click(move |_, window, cx| clear.update(cx, |v, cx| v.clear_filters(window, cx))),
+                )
                 .into_any_element();
         }
         if self.issues.is_empty() && !self.busy() && self.project.is_some() {
             return centred(Glyph::new(Icon::Check, Some(Intent::Positive), "No issues found.").into_any_element())
-                .child(text(Text::Body, "No issues found. Zone files, script references and GDT assets look consistent.").fg(Fg::Muted))
+                .child(
+                    text(Text::Body, "No issues found. Zone files, script references and GDT assets look consistent.")
+                        .fg(Fg::Muted),
+                )
                 .into_any_element();
         }
         let rows = self.shown.clone();
         let count = rows.len();
         Card::new()
             .grow()
-            .child(VirtualList::new("findings", count, &self.scroll, move |range, _, _| {
-                range
-                    .filter_map(|n| rows.get(n))
-                    .map(|(index, issue, location)| {
-                        let mut row = ListRow::new(("finding", *index), issue.check.clone()).detail(issue.detail.clone()).leading(glyph(issue.status));
-                        if issue.has_location() {
-                            let this = this.clone();
-                            let index = *index;
-                            row = row.trailing(vstack().width(Width::FieldMedium).align(Align::End).child(text(Text::MonoSmall, location.clone()).fg(Fg::Muted).truncate())).trailing(
-                                Button::new(("open", index), "Open")
-                                    .size(ControlSize::Compact)
-                                    .on_click(move |_, _, cx| this.update(cx, |v, cx| v.open_issue(index, cx))),
-                            );
-                        }
-                        row.into_any_element()
-                    })
-                    .collect()
-            })
-            .label("Findings")
-            .row_height(RowHeight::Double))
+            .child(
+                VirtualList::new("findings", count, &self.scroll, move |range, _, _| {
+                    range
+                        .filter_map(|n| rows.get(n))
+                        .map(|(index, issue, location)| {
+                            let mut row = ListRow::new(("finding", *index), issue.check.clone())
+                                .detail(issue.detail.clone())
+                                .leading(glyph(issue.status));
+                            if issue.has_location() {
+                                let this = this.clone();
+                                let index = *index;
+                                row = row
+                                    .trailing(
+                                        vstack()
+                                            .width(Width::FieldMedium)
+                                            .align(Align::End)
+                                            .child(text(Text::MonoSmall, location.clone()).fg(Fg::Muted).truncate()),
+                                    )
+                                    .trailing(
+                                        Button::new(("open", index), "Open")
+                                            .size(ControlSize::Compact)
+                                            .on_click(move |_, _, cx| this.update(cx, |v, cx| v.open_issue(index, cx))),
+                                    );
+                            }
+                            row.into_any_element()
+                        })
+                        .collect()
+                })
+                .label("Findings")
+                .row_height(RowHeight::Double),
+            )
             .into_any_element()
     }
 }

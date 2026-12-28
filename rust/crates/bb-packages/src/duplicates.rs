@@ -9,8 +9,17 @@ use crate::gdt::{Gdt, Key, decode, header_name};
 
 /// The folders gdtdb reads GDTs from.
 const GDT_FOLDERS: [&str; 11] = [
-    "_custom", "aitype", "archetypes", "model_export", "source_data", "temp_assets", "texture_assets", "xanim_export",
-    "art_assets", "usermaps", "mods",
+    "_custom",
+    "aitype",
+    "archetypes",
+    "model_export",
+    "source_data",
+    "temp_assets",
+    "texture_assets",
+    "xanim_export",
+    "art_assets",
+    "usermaps",
+    "mods",
 ];
 
 /// The assets in `wanted` that a GDT under `tools` defines, each with that GDT, leaving out the GDTs in `managed`
@@ -45,7 +54,8 @@ pub(crate) fn find(tools: &Path, wanted: &HashSet<Key>, managed: &HashSet<String
                         continue;
                     }
                     let assets = Gdt::parse(text).map(|gdt| gdt.blocks).unwrap_or_default();
-                    let matches = assets.into_iter().filter(|b| wanted.contains(&b.key)).map(|b| (b.key, relative.clone()));
+                    let matches =
+                        assets.into_iter().filter(|b| wanted.contains(&b.key)).map(|b| (b.key, relative.clone()));
                     if let Ok(mut found) = found.lock() {
                         found.extend(matches);
                     }

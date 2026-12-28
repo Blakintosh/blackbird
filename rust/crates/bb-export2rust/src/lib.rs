@@ -16,12 +16,21 @@ const MAGIC: &[u8; 5] = b"*LZ4*";
 #[derive(Debug)]
 pub enum Error {
     InvalidHeader,
-    LengthMismatch { expected: usize, actual: usize },
+    LengthMismatch {
+        expected: usize,
+        actual: usize,
+    },
     Lz4(String),
     /// A line of EXPORT text that doesn't parse (1-based).
-    Parse { line: usize, message: String },
+    Parse {
+        line: usize,
+        message: String,
+    },
     /// A BIN payload that doesn't decode, at a byte offset.
-    Binary { offset: usize, message: String },
+    Binary {
+        offset: usize,
+        message: String,
+    },
     UnsupportedExtension(PathBuf),
 }
 
@@ -73,8 +82,12 @@ impl Direction {
     /// The file a conversion writes: the same name with the matching extension, beside the input.
     pub fn output_path(self, input: &Path) -> Result<PathBuf> {
         match self {
-            Direction::Encode => replace_known_extension(input, &[("xmodel_export", "XMODEL_BIN"), ("xanim_export", "XANIM_BIN")]),
-            Direction::Decode => replace_known_extension(input, &[("xmodel_bin", "XMODEL_EXPORT"), ("xanim_bin", "XANIM_EXPORT")]),
+            Direction::Encode => {
+                replace_known_extension(input, &[("xmodel_export", "XMODEL_BIN"), ("xanim_export", "XANIM_BIN")])
+            }
+            Direction::Decode => {
+                replace_known_extension(input, &[("xmodel_bin", "XMODEL_EXPORT"), ("xanim_bin", "XANIM_EXPORT")])
+            }
         }
     }
 
@@ -118,7 +131,8 @@ pub fn bin_to_payload(bin: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn replace_known_extension(input: &Path, mappings: &[(&str, &str)]) -> Result<PathBuf> {
-    let name = input.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::UnsupportedExtension(input.to_path_buf()))?;
+    let name =
+        input.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::UnsupportedExtension(input.to_path_buf()))?;
     let lower = name.to_ascii_lowercase();
     for (from, to) in mappings {
         if lower.ends_with(from) {

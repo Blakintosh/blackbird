@@ -18,7 +18,13 @@ pub const CHOICES: [(Choice, &str, &str, &str, &str); 7] = [
     (Choice::Slate, "Slate", "Slate theme", "Blue-black dark", "blue navy"),
     (Choice::Midnight, "Midnight", "Midnight theme", "High-contrast dark", "black contrast oled"),
     (Choice::Treyarch, "Treyarch", "Treyarch theme", "Neutral dark with orange accent", "orange classic bo3"),
-    (Choice::TreyarchLight, "Treyarch Light", "Treyarch Light theme", "Light neutrals with an orange accent", "orange classic bo3 day"),
+    (
+        Choice::TreyarchLight,
+        "Treyarch Light",
+        "Treyarch Light theme",
+        "Light neutrals with an orange accent",
+        "orange classic bo3 day",
+    ),
     (Choice::Light, "Light", "Light theme", "White cards on a pale window", "white day"),
 ];
 

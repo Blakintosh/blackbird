@@ -344,9 +344,14 @@ fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor) -> impl IntoElement {
                 .filter_map(|i| m.checks.get(i))
                 .map(|c| {
                     let (status, meaning) = check_status(c);
-                    let row = CheckRow::new(SharedString::from(c.kind.label()), Glyph::status(status).label(meaning), c.kind.label(), short_path(c, &m.shown))
-                        .tooltip(Some(c.detail()))
-                        .mono();
+                    let row = CheckRow::new(
+                        SharedString::from(c.kind.label()),
+                        Glyph::status(status).label(meaning),
+                        c.kind.label(),
+                        short_path(c, &m.shown),
+                    )
+                    .tooltip(Some(c.detail()))
+                    .mono();
                     hstack().pad_x(Space::S3).child(vstack().grow().child(row)).into_any_element()
                 })
                 .collect()

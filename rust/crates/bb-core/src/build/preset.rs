@@ -179,7 +179,13 @@ mod tests {
     fn map(compile: bool, light: bool, link: bool) -> ProjectSteps {
         ProjectSteps::Map {
             name: "zm_x".into(),
-            steps: MapSteps { compile, light, link, compile_mode: CompileMode::Full, light_quality: LightQuality::High },
+            steps: MapSteps {
+                compile,
+                light,
+                link,
+                compile_mode: CompileMode::Full,
+                light_quality: LightQuality::High,
+            },
         }
     }
 

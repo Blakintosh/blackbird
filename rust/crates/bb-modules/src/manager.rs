@@ -74,11 +74,7 @@ impl Package {
 pub fn check_zip_path(path: &Path) -> Result<()> {
     let meta = fs::metadata(path).with_context(|| format!("{} isn't there", path.display()))?;
     ensure!(meta.is_file(), "{} isn't a file", path.display());
-    ensure!(
-        path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")),
-        "{} isn't a .zip",
-        path.display()
-    );
+    ensure!(path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")), "{} isn't a .zip", path.display());
     Ok(())
 }
 
@@ -121,7 +117,9 @@ pub fn load_zip(path: &Path) -> Result<(Release, String)> {
             inner = root_manifest(&mut entry);
         }
     }
-    let Some(manifest) = inner else { bail!("This ZIP has no bo3mt.components manifest, so it isn't a module release") };
+    let Some(manifest) = inner else {
+        bail!("This ZIP has no bo3mt.components manifest, so it isn't a module release")
+    };
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let name = match (&manifest.version, gsi_engine::parse_name(file_name)) {
         (_, Some(_)) => file_name.to_string(),
@@ -222,7 +220,9 @@ fn explain(conflicts: &[Conflict]) -> String {
             let whose = owner.as_ref().or(what.as_ref()).map(|w| format!(" from {w}")).unwrap_or_default();
             format!("another {path}{whose} is in the way")
         }
-        Reason::MissingExternal { component, external, .. } => format!("{component} needs {external}, which isn't installed"),
+        Reason::MissingExternal { component, external, .. } => {
+            format!("{component} needs {external}, which isn't installed")
+        }
         Reason::Unsatisfied { component, need } => format!("{component} needs {}", needs(need)),
         Reason::WouldDowngrade { component, installed, needed, .. } => {
             format!("the installed {component} {installed} doesn't provide {needed}")
@@ -342,9 +342,9 @@ impl Manager {
             for c in &p.manifest.components {
                 let request = InstallRequest { explicit: BTreeSet::from([c.id.clone()]), ..Default::default() };
                 let conflict = match &preview {
-                    Ok((facts, offers)) => {
-                        Some(resolve_install(offers, facts, &request).conflicts).filter(|c| !c.is_empty()).map(|c| explain(&c))
-                    }
+                    Ok((facts, offers)) => Some(resolve_install(offers, facts, &request).conflicts)
+                        .filter(|c| !c.is_empty())
+                        .map(|c| explain(&c)),
                     Err(e) => Some(e.to_string()),
                 };
                 let row = rows.entry(c.id.to_string()).or_insert_with(|| ModuleRow {
@@ -368,7 +368,9 @@ impl Manager {
             }
         }
         let mut rows: Vec<_> = rows.into_values().collect();
-        rows.sort_by_key(|r| (matches!(r.status, ModuleStatus::Available | ModuleStatus::Incompatible), r.name.to_lowercase()));
+        rows.sort_by_key(|r| {
+            (matches!(r.status, ModuleStatus::Available | ModuleStatus::Incompatible), r.name.to_lowercase())
+        });
         rows
     }
 
@@ -380,7 +382,8 @@ impl Manager {
             .is_some_and(|r| {
                 r.is_complete()
                     && r.files.iter().filter(|f| !f.user_file).all(|f| {
-                        gsi_facts::sha256_file(&self.root.join(f.path.as_str())).is_ok_and(|v| v.eq_ignore_ascii_case(&f.sha256))
+                        gsi_facts::sha256_file(&self.root.join(f.path.as_str()))
+                            .is_ok_and(|v| v.eq_ignore_ascii_case(&f.sha256))
                     })
             })
     }
@@ -440,7 +443,11 @@ impl Manager {
 
     pub fn apply(&self, id: &str, remove: bool) -> Result<Vec<String>> {
         let id = ComponentId::new(id).map_err(anyhow::Error::msg)?;
-        if remove { self.run(BTreeSet::from([id]), Vec::new(), true) } else { self.install(BTreeSet::from([id]), Vec::new()) }
+        if remove {
+            self.run(BTreeSet::from([id]), Vec::new(), true)
+        } else {
+            self.install(BTreeSet::from([id]), Vec::new())
+        }
     }
 
     fn install(&self, ids: BTreeSet<ComponentId>, mut releases: Vec<Release>) -> Result<Vec<String>> {

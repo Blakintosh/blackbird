@@ -1,8 +1,8 @@
 //! Settings files as C# wrote them, read and written back.
 
 use bb_settings::{
-    BuildMode, BuildStatus, CompileMode, LaunchConfig, LightQuality, ProjectType, ProjectTypeTag, Settings,
-    Theme, migrate_name_only_keys, parse, to_json,
+    BuildMode, BuildStatus, CompileMode, LaunchConfig, LightQuality, ProjectType, ProjectTypeTag, Settings, Theme,
+    migrate_name_only_keys, parse, to_json,
 };
 use serde_json::Value;
 

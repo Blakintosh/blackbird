@@ -119,16 +119,28 @@ mod tests {
     #[test]
     fn bb_comp_06_specs() {
         let ids: Vec<_> = specs().iter().map(|s| (s.id, s.repository, s.exe_path)).collect();
-        assert_eq!(ids, vec![
-            ("dragon", "Blakintosh/dragon-releases", "bin/dragon.exe"),
-            ("stocklib", "Blakintosh/stocklib-releases", "bin/stocklib/stocklib.exe"),
-            ("ultrasound", "Blakintosh/ultrasound", "sound/snd_convert.exe"),
-        ]);
-        assert_eq!((DRAGON.check_args, DRAGON.verify_args, DRAGON.verify_field), (&["-check-update", "-json"][..], &["-capabilities"][..], "version"));
-        assert_eq!((STOCK_LIBRARY.check_args, STOCK_LIBRARY.verify_field), (&["update-check", "--json"][..], "current"));
+        assert_eq!(
+            ids,
+            vec![
+                ("dragon", "Blakintosh/dragon-releases", "bin/dragon.exe"),
+                ("stocklib", "Blakintosh/stocklib-releases", "bin/stocklib/stocklib.exe"),
+                ("ultrasound", "Blakintosh/ultrasound", "sound/snd_convert.exe"),
+            ]
+        );
+        assert_eq!(
+            (DRAGON.check_args, DRAGON.verify_args, DRAGON.verify_field),
+            (&["-check-update", "-json"][..], &["-capabilities"][..], "version")
+        );
+        assert_eq!(
+            (STOCK_LIBRARY.check_args, STOCK_LIBRARY.verify_field),
+            (&["update-check", "--json"][..], "current")
+        );
         assert_eq!(STOCK_LIBRARY.plugin().map(|p| p.path), Some("bin/plugins/StockLibrary/StockLibrary.dll"));
         assert_eq!(STOCK_LIBRARY.plugin_process, Some("radiant_modtools"));
-        assert_eq!((ULTRASOUND.check_args, ULTRASOUND.verify_args), (&["--check-update", "--json"][..], &["--capabilities"][..]));
+        assert_eq!(
+            (ULTRASOUND.check_args, ULTRASOUND.verify_args),
+            (&["--check-update", "--json"][..], &["--capabilities"][..])
+        );
         assert!(ULTRASOUND.uses_game_folder && ULTRASOUND.plugin().is_none());
         assert_eq!(DRAGON.bundle_name("1.0.1"), "dragon-1.0.1-win-x64.zip");
         assert_eq!(DRAGON.release_page("1.0.1"), "https://github.com/Blakintosh/dragon-releases/releases/tag/v1.0.1");

@@ -20,10 +20,10 @@ use bb_services::settings::{Clock, SystemClock};
 use bb_services::writes;
 use titanium::prelude::*;
 
-use bb_services::build_inputs::Install;
 use crate::game_run::GameRun;
 use crate::log_model::LogModel;
 use crate::settings_model::SettingsModel;
+use bb_services::build_inputs::Install;
 
 pub enum SessionEvent {
     /// A status line for the status bar.
@@ -338,7 +338,9 @@ impl BuildSession {
                     Some(Ok(Output::Text(text))) => {
                         carry.push_str(&text);
                         let lines = take_lines(&mut carry);
-                        if !lines.is_empty() && this.update(cx, |this, cx| this.dispatch(BuildEvent::Output { key, lines }, cx)).is_err() {
+                        if !lines.is_empty()
+                            && this.update(cx, |this, cx| this.dispatch(BuildEvent::Output { key, lines }, cx)).is_err()
+                        {
                             return;
                         }
                     }
@@ -346,7 +348,10 @@ impl BuildSession {
                         let rest = std::mem::take(&mut carry);
                         this.update(cx, |this, cx| {
                             if !rest.is_empty() {
-                                this.dispatch(BuildEvent::Output { key, lines: vec![rest.trim_end_matches('\r').to_string()] }, cx);
+                                this.dispatch(
+                                    BuildEvent::Output { key, lines: vec![rest.trim_end_matches('\r').to_string()] },
+                                    cx,
+                                );
                             }
                             let at_ms = this.now_ms();
                             this.dispatch(BuildEvent::StepExited { key, exit_code: code.unwrap_or(1), at_ms }, cx);
@@ -375,7 +380,8 @@ impl BuildSession {
         let stamp = bb_settings::Timestamp::from_unix_ticks(ticks, Some(offset));
         let status = bb_settings::BuildStatus::from_text(result.status.stored());
         let prep = matches!(result.status, BuildStatus::PublishPrepSucceeded | BuildStatus::PublishPrepWithErrors);
-        let (errors, warnings) = (i32::try_from(result.errors).unwrap_or(i32::MAX), i32::try_from(result.warnings).unwrap_or(i32::MAX));
+        let (errors, warnings) =
+            (i32::try_from(result.errors).unwrap_or(i32::MAX), i32::try_from(result.warnings).unwrap_or(i32::MAX));
         let requested = self.requested_steps.remove(project);
         let duration = i64::try_from(result.duration_ms).unwrap_or(i64::MAX);
         self.settings.update(cx, |s, cx| {

@@ -176,7 +176,14 @@ pub fn manual_defaults() -> Vec<DvarDef> {
         DvarDef::manual("set_gametype", "Set a gametype to load with map", Str, 0, 0, true),
         DvarDef::manual("com_clientfieldsDebug", "Enable client fields debug output", Bool, 0, 0, false),
         DvarDef::manual("splitscreen", "Enable splitscreen", Bool, 0, 0, false),
-        DvarDef::manual("splitscreen_playerCount", "Allocate the number of instances for splitscreen", Int, 0, 2, false),
+        DvarDef::manual(
+            "splitscreen_playerCount",
+            "Allocate the number of instances for splitscreen",
+            Int,
+            0,
+            2,
+            false,
+        ),
     ]
 }
 
@@ -247,8 +254,9 @@ impl Catalogue {
                     is_cmd: false,
                     kind: kind.clone(),
                 };
-                let replace =
-                    by_name.get(&key).is_none_or(|existing| better_description(&candidate.description, &existing.description));
+                let replace = by_name
+                    .get(&key)
+                    .is_none_or(|existing| better_description(&candidate.description, &existing.description));
                 if replace {
                     by_name.insert(key, candidate);
                 }
@@ -316,7 +324,9 @@ fn utf16_len(s: &str) -> usize {
 }
 
 fn is_useful_description(value: &str) -> bool {
-    !value.trim().is_empty() && !value.chars().any(|c| c.is_control() || c == '\u{FFFD}') && value.chars().any(char::is_alphabetic)
+    !value.trim().is_empty()
+        && !value.chars().any(|c| c.is_control() || c == '\u{FFFD}')
+        && value.chars().any(char::is_alphabetic)
 }
 
 /// The longest useful field after the name (the first of equal lengths).
@@ -337,10 +347,7 @@ fn better_description(candidate: &str, existing: &str) -> bool {
 /// Whether `saved` sets a dvar beyond the manual defaults, so [`build_command_args`] needs the full catalogue.
 pub fn needs_full_catalogue(saved: &DvarValues) -> bool {
     let manual = manual_defaults();
-    saved
-        .iter()
-        .filter(|(_, v)| !v.is_empty())
-        .any(|(k, _)| !manual.iter().any(|d| d.name.eq_ignore_ascii_case(k)))
+    saved.iter().filter(|(_, v)| !v.is_empty()).any(|(k, _)| !manual.iter().any(|d| d.name.eq_ignore_ascii_case(k)))
 }
 
 /// `Dvar.BuildCommandArgs`: the launch arguments for saved values, in catalogue order. False bools and int 0
@@ -378,7 +385,12 @@ pub struct DvarSheet {
 
 impl DvarSheet {
     /// Every catalogue dvar, with `saved`'s value or cleared. `reset_label` None means "Clear all".
-    pub fn load(catalogue: &Catalogue, saved: &DvarValues, reset_values: DvarValues, reset_label: Option<String>) -> Self {
+    pub fn load(
+        catalogue: &Catalogue,
+        saved: &DvarValues,
+        reset_values: DvarValues,
+        reset_label: Option<String>,
+    ) -> Self {
         let values = catalogue
             .dvars
             .iter()
@@ -433,7 +445,11 @@ impl DvarSheet {
     /// What the list says when it's empty.
     pub fn empty_message(query: &str) -> String {
         let query = query.trim();
-        if query.is_empty() { "No dvars set. Search above to add one.".to_string() } else { format!("No dvars match “{query}”.") }
+        if query.is_empty() {
+            "No dvars set. Search above to add one.".to_string()
+        } else {
+            format!("No dvars match “{query}”.")
+        }
     }
 
     /// What's saved for the config: every set dvar's value text.

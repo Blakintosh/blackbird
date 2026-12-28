@@ -95,7 +95,9 @@ impl Workbench {
         self.log_task = Some(cx.spawn_in(window, async move |this, cx| {
             let start = cx
                 .guarded_spawn(async move {
-                    folder.filter(|f| bb_services::tools::is_dir(f)).unwrap_or_else(|| bb_services::logs::data_dir().join("logs"))
+                    folder
+                        .filter(|f| bb_services::tools::is_dir(f))
+                        .unwrap_or_else(|| bb_services::logs::data_dir().join("logs"))
                 })
                 .await;
             let suggested = bb_services::logs::export_file_name(name.as_deref(), kind.file_label());
@@ -141,10 +143,18 @@ impl Workbench {
         );
         let this = cx.entity();
         window.defer(cx, move |window, cx| {
-            titanium::overlay::confirm(window, cx, "Clear the build log?", message, Verb::new("Clear log"), true, move |_, cx| {
-                let key = key.clone();
-                this.update(cx, |this, cx| this.clear_log(key, cx));
-            });
+            titanium::overlay::confirm(
+                window,
+                cx,
+                "Clear the build log?",
+                message,
+                Verb::new("Clear log"),
+                true,
+                move |_, cx| {
+                    let key = key.clone();
+                    this.update(cx, |this, cx| this.clear_log(key, cx));
+                },
+            );
         });
     }
 
@@ -162,7 +172,9 @@ impl Workbench {
         });
         self.status = None;
         // Best effort: the result is already cleared in settings.
-        bb_services::writes::queue(move || bb_services::logs::delete_saved_log(&bb_services::logs::data_dir(), &key).ok());
+        bb_services::writes::queue(move || {
+            bb_services::logs::delete_saved_log(&bb_services::logs::data_dir(), &key).ok()
+        });
         cx.notify();
     }
 

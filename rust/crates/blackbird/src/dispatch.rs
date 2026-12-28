@@ -8,8 +8,8 @@ use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
 use crate::commands::Command;
-use crate::project_ops::ProjectOps;
 use crate::log_actions::LogExport;
+use crate::project_ops::ProjectOps;
 use crate::projects::InstallState;
 use crate::workbench::Workbench;
 
@@ -25,20 +25,43 @@ impl Workbench {
         let projects = self.projects.read(cx);
         let tools = self.tools.read(cx).probe.as_ref();
         let need = |ok: bool, why: &str| (!ok).then(|| why.to_string());
-        let one = || need(project.is_some(), if projects.selected.len() > 1 { "Select one project for this." } else { "Choose a project first." });
+        let one = || {
+            need(
+                project.is_some(),
+                if projects.selected.len() > 1 { "Select one project for this." } else { "Choose a project first." },
+            )
+        };
         let any = || need(!projects.selected.is_empty(), "Choose a project first.");
-        let ready = || need(matches!(projects.install, InstallState::Ready { .. }), "Blackbird needs your Black Ops III folder first.");
+        let ready = || {
+            need(
+                matches!(projects.install, InstallState::Ready { .. }),
+                "Blackbird needs your Black Ops III folder first.",
+            )
+        };
         let kind = |kind, why| one().or_else(|| need(project.is_some_and(|p| p.kind == kind), why));
         let modify = || one().or_else(|| projects.locked.as_ref().map(ToString::to_string));
         // Until the first check, a tool counts as there; a launch that finds it gone says so.
         let tool = |found: fn(&ToolsProbe) -> bool, what: &str| {
-            ready().or_else(|| need(tools.is_none_or(found), &format!("{what} wasn't found. Open Setup Doctor to check the tools folder.")))
+            ready().or_else(|| {
+                need(
+                    tools.is_none_or(found),
+                    &format!("{what} wasn't found. Open Setup Doctor to check the tools folder."),
+                )
+            })
         };
-        let published = || one().or_else(|| need(project.is_some_and(|p| projects.is_published(&p.key())), "This project isn't on the Workshop yet."));
+        let published = || {
+            one().or_else(|| {
+                need(
+                    project.is_some_and(|p| projects.is_published(&p.key())),
+                    "This project isn't on the Workshop yet.",
+                )
+            })
+        };
         let log = |lines: usize, why| need(lines > 0, why);
         use Command::*;
         match command {
-            SetupDoctor | GscodeLibrary | AddTool | CheckUpdates | Export2Rust | Palette | ProjectPicker | FindInLog => None,
+            SetupDoctor | GscodeLibrary | AddTool | CheckUpdates | Export2Rust | Palette | ProjectPicker
+            | FindInLog => None,
             NewMap | Components | Modules | Packages | OpenLogs | OpenGameRoot | OpenToolsRoot => ready(),
             AssetEditor => tool(|p| p.asset_editor.is_some(), "Asset Editor"),
             Radiant => tool(|p| p.radiant.is_some(), "Radiant"),
@@ -58,9 +81,25 @@ impl Workbench {
             RunInMap => kind(ProjectKind::Mod, "A map runs in itself."),
             OpenWorkshopPage | CopyWorkshopUrl => published(),
             CopyBuildCommands | SetBuildModeBuild | SetBuildModeBuildRun | SetBuildModeIgnoreErrors => any(),
-            Publish | AnalyzeProject | SelectAllBuildSteps | SaveBuildPreset | SetLaunchDev | SetLaunchShip | SetLaunchOffline
-            | SetLaunchOnline | LaunchSettings | ProjectDetails | CopyProjectName | CopyProjectFolder | ToggleFavorite | OpenFolder
-            | OpenZone | OpenZoneSourceFolder | OpenWorkshopContentFolder | OpenWorkshopJson | CopyRunCommand => one(),
+            Publish
+            | AnalyzeProject
+            | SelectAllBuildSteps
+            | SaveBuildPreset
+            | SetLaunchDev
+            | SetLaunchShip
+            | SetLaunchOffline
+            | SetLaunchOnline
+            | LaunchSettings
+            | ProjectDetails
+            | CopyProjectName
+            | CopyProjectFolder
+            | ToggleFavorite
+            | OpenFolder
+            | OpenZone
+            | OpenZoneSourceFolder
+            | OpenWorkshopContentFolder
+            | OpenWorkshopJson
+            | CopyRunCommand => one(),
         }
     }
 
@@ -145,8 +184,16 @@ impl Workbench {
             AnalyzeProject => self.open_analysis(cx),
             Export2Rust => self.open_export2rust(cx),
             Publish => self.open_publish(window, cx),
-            OpenFolder | OpenZone | OpenZoneSourceFolder | OpenMapSource | OpenMapSourceFolder | OpenSzc
-            | OpenWorkshopContentFolder | OpenWorkshopJson | OpenWorkshopPage | CopyWorkshopUrl => {
+            OpenFolder
+            | OpenZone
+            | OpenZoneSourceFolder
+            | OpenMapSource
+            | OpenMapSourceFolder
+            | OpenSzc
+            | OpenWorkshopContentFolder
+            | OpenWorkshopJson
+            | OpenWorkshopPage
+            | CopyWorkshopUrl => {
                 if let Some((project, (game, _))) = active.zip(install) {
                     self.project_place(command, &project, &game, cx);
                 }
@@ -168,9 +215,10 @@ impl Workbench {
             AssetEditor => self.tools.update(cx, |t, cx| t.open_asset_editor(cx)),
             Radiant => {
                 // Radiant opens the selected map's .map.
-                let map = active.filter(|p| p.kind == ProjectKind::Map).zip(install.as_ref()).map(|(p, (game, _))| {
-                    bb_core::build::plan::map_source_path(game, &p.name)
-                });
+                let map = active
+                    .filter(|p| p.kind == ProjectKind::Map)
+                    .zip(install.as_ref())
+                    .map(|(p, (game, _))| bb_core::build::plan::map_source_path(game, &p.name));
                 self.tools.update(cx, |t, cx| t.open_radiant(map, cx));
             }
             Apex => self.tools.update(cx, |t, cx| t.open_apex(cx)),
@@ -234,9 +282,16 @@ impl Workbench {
                 let szc = project.path.join("sound").join("zoneconfig").join(format!("{}.szc", project.name));
                 self.open_path(&szc, "sound zone config", cx);
             }
-            OpenWorkshopContentFolder => self.open_path(&project.path.join("zone"), "Workshop content folder yet. Build it first", cx),
-            OpenWorkshopJson => self.open_path(&project.path.join("zone").join("workshop.json"), "workshop.json yet. Publish writes it", cx),
-            OpenWorkshopPage | CopyWorkshopUrl => match bb_workshop::published::project_workshop_file_id(&project.path) {
+            OpenWorkshopContentFolder => {
+                self.open_path(&project.path.join("zone"), "Workshop content folder yet. Build it first", cx)
+            }
+            OpenWorkshopJson => self.open_path(
+                &project.path.join("zone").join("workshop.json"),
+                "workshop.json yet. Publish writes it",
+                cx,
+            ),
+            OpenWorkshopPage | CopyWorkshopUrl => match bb_workshop::published::project_workshop_file_id(&project.path)
+            {
                 Some(id) => {
                     let url = bb_workshop::published::page_url(id);
                     if command == OpenWorkshopPage {

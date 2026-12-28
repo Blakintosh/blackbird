@@ -66,7 +66,9 @@ impl Drop for Listener {
 /// of the pid and the clock, so the logged Dragon command line is the same on every run. The tag keeps it unique
 /// across worktrees (Chase derives it from the checkout path; chase.toml [stable]); pipes are machine-wide.
 fn stable_tag() -> Option<String> {
-    std::env::var("BLACKBIRD_STABLE_PIPE").ok().filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric()))
+    std::env::var("BLACKBIRD_STABLE_PIPE")
+        .ok()
+        .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 fn next() -> u64 {

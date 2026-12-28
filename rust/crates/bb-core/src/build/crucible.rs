@@ -116,7 +116,8 @@ pub fn parse_info(capabilities: &str, manifest: Option<&str>) -> Option<Crucible
 /// `^4Crucible 0.1.0 (3cf4748e1, installed 2026-11-15T20:04:11Z), compiling in place of cod2map64.exe`. The exe's
 /// write time stands in for a missing manifest, and a dev build names its path.
 pub fn header(exe: &str, info: Option<&CrucibleInfo>, dev_build: bool, written: Option<Stamp>) -> String {
-    let said = |field: fn(&CrucibleInfo) -> &Option<String>| info.and_then(|i| field(i).as_deref()).filter(|v| !v.is_empty());
+    let said =
+        |field: fn(&CrucibleInfo) -> &Option<String>| info.and_then(|i| field(i).as_deref()).filter(|v| !v.is_empty());
     let mut details = Vec::new();
     if dev_build {
         details.push(format!("dev build: {exe}"));
@@ -148,7 +149,8 @@ mod tests {
     #[test]
     fn bb_cru_02_the_header_names_the_build_that_compiles() {
         assert_eq!(manifest_path(EXE), r"C:\BO3\bin\hexagon.install.json");
-        let manifest = r#"{"commit":"f8822a620f345809f64947b5c553027a1c26e172","installed_utc":"2026-12-01T02:05:19Z"}"#;
+        let manifest =
+            r#"{"commit":"f8822a620f345809f64947b5c553027a1c26e172","installed_utc":"2026-12-01T02:05:19Z"}"#;
         let info = parse_info(CAPABILITIES, Some(manifest)).unwrap();
         assert!(info.progress);
         assert_eq!(
@@ -158,7 +160,10 @@ mod tests {
         let stamp = Stamp { year: 2026, month: 12, day: 1, hour: 2, minute: 5 };
         assert_eq!(
             header(r"D:\c.exe", parse_info(CAPABILITIES, None).as_ref(), true, Some(stamp)),
-            format!(r"^4Crucible 0.1.0 (dev build: D:\c.exe, built {}), compiling in place of cod2map64.exe", stamp.date_time())
+            format!(
+                r"^4Crucible 0.1.0 (dev build: D:\c.exe, built {}), compiling in place of cod2map64.exe",
+                stamp.date_time()
+            )
         );
         assert_eq!(parse_info("usage: cod2map [options] mapname", Some(manifest)), None, "it predates the flag");
     }

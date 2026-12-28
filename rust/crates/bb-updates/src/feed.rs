@@ -56,7 +56,8 @@ impl Location {
 
 fn is_absolute_windows_path(text: &str) -> bool {
     let b = text.as_bytes();
-    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')) || text.starts_with("\\\\")
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+        || text.starts_with("\\\\")
 }
 
 /// `file:///C:/a%20b/feed.json` → `C:\a b\feed.json`; `file://server/share/x` → `\\server\share\x`.
@@ -176,7 +177,12 @@ pub fn download_to(
     }
 }
 
-fn copy_with_progress(input: &mut dyn Read, out: &mut File, total: u64, progress: &mut dyn FnMut(u64, u64)) -> io::Result<()> {
+fn copy_with_progress(
+    input: &mut dyn Read,
+    out: &mut File,
+    total: u64,
+    progress: &mut dyn FnMut(u64, u64),
+) -> io::Result<()> {
     let step = (total / 100).max(65_536);
     let mut buffer = vec![0u8; 81_920];
     let (mut received, mut reported) = (0u64, 0u64);
@@ -286,15 +292,27 @@ mod tests {
 
     #[test]
     fn bb_comp_08_locations() {
-        assert_eq!(Location::parse("file:///C:/a%20b/feed.json"), Some(Location::File(PathBuf::from("C:\\a b\\feed.json"))));
+        assert_eq!(
+            Location::parse("file:///C:/a%20b/feed.json"),
+            Some(Location::File(PathBuf::from("C:\\a b\\feed.json")))
+        );
         assert_eq!(Location::parse("C:\\feeds\\x.json"), Some(Location::File(PathBuf::from("C:\\feeds\\x.json"))));
-        assert_eq!(Location::parse("file://server/share/x.zip"), Some(Location::File(PathBuf::from("\\\\server\\share\\x.zip"))));
+        assert_eq!(
+            Location::parse("file://server/share/x.zip"),
+            Some(Location::File(PathBuf::from("\\\\server\\share\\x.zip")))
+        );
         let https = Location::parse("https://api.github.com/repos/a/b").unwrap();
         assert!(matches!(https, Location::Http { https: true, loopback: false, .. }));
         for local in ["http://localhost:8080/x", "http://127.0.0.1/x", "http://[::1]:9/x"] {
-            assert!(matches!(Location::parse(local), Some(Location::Http { https: false, loopback: true, .. })), "{local}");
+            assert!(
+                matches!(Location::parse(local), Some(Location::Http { https: false, loopback: true, .. })),
+                "{local}"
+            );
         }
-        assert!(matches!(Location::parse("http://example.com/x"), Some(Location::Http { https: false, loopback: false, .. })));
+        assert!(matches!(
+            Location::parse("http://example.com/x"),
+            Some(Location::Http { https: false, loopback: false, .. })
+        ));
         assert_eq!(Location::parse("ftp://x/y"), None);
         assert_eq!(Location::parse("nonsense"), None);
     }

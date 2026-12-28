@@ -15,7 +15,11 @@ fn map(compile: bool, mode: CompileMode, light: bool, quality: LightQuality, lin
 
 fn weapons_mod() -> ProjectSteps {
     let zone = |name: &str, checked| Zone { mod_name: "castle_weapons".into(), name: name.into(), checked };
-    ProjectSteps::Mod { name: "castle_weapons".into(), link: true, zones: vec![zone("core", true), zone("extra", false), zone("guns", true)] }
+    ProjectSteps::Mod {
+        name: "castle_weapons".into(),
+        link: true,
+        zones: vec![zone("core", true), zone("extra", false), zone("guns", true)],
+    }
 }
 
 fn none(_: &str, _: &str) -> Option<StockDependency> {
@@ -26,8 +30,24 @@ fn carry(_: &str, _: &str) -> Option<StockDependency> {
     Some(StockDependency { marker: "m".into(), assets: 3, sound_aliases: 0 })
 }
 
-fn inputs<'a>(project: &'a ProjectSteps, purpose: Purpose, dragon: DragonSetup<'a>, stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>) -> PlanInputs<'a> {
-    PlanInputs { modules: Default::default(), game_path: GAME, tools_path: TOOLS, project, purpose, config: LaunchConfig::Dev, dragon, compiler: Compiler::default(), stock_carry, stock_anyway: &[] }
+fn inputs<'a>(
+    project: &'a ProjectSteps,
+    purpose: Purpose,
+    dragon: DragonSetup<'a>,
+    stock_carry: &'a dyn Fn(&str, &str) -> Option<StockDependency>,
+) -> PlanInputs<'a> {
+    PlanInputs {
+        modules: Default::default(),
+        game_path: GAME,
+        tools_path: TOOLS,
+        project,
+        purpose,
+        config: LaunchConfig::Dev,
+        dragon,
+        compiler: Compiler::default(),
+        stock_carry,
+        stock_anyway: &[],
+    }
 }
 
 fn build(language: &str) -> Purpose {
@@ -55,7 +75,10 @@ fn bb_build_01_02_03_map_steps() {
         ]
     );
     let descriptions: Vec<&str> = plan.steps.iter().map(|s| s.command.description.as_str()).collect();
-    assert_eq!(descriptions, vec!["Update GDT Database", "Compile zm_castle_redux", "Light zm_castle_redux", "Link zm_castle_redux"]);
+    assert_eq!(
+        descriptions,
+        vec!["Update GDT Database", "Compile zm_castle_redux", "Light zm_castle_redux", "Link zm_castle_redux"]
+    );
     assert_eq!(plan.steps[0].kind, StepKind::GdtDb);
     let link = plan.steps[3].link().unwrap();
     assert_eq!(link.header.as_deref(), Some("[launcher] Linking with the stock linker (linker_modtools.exe)."));
@@ -101,7 +124,10 @@ fn bb_build_08_dragon_link_and_fallback() {
     let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
     let plan = plan(&inputs(&project, build("german"), DRAGON_ON, &none));
     let step = &plan.steps[1];
-    assert_eq!(step.command.to_command_line(), "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux -debug -env dev");
+    assert_eq!(
+        step.command.to_command_line(),
+        "C:\\BO3\\bin\\dragon.exe -language german -modsource zm_castle_redux -debug -env dev"
+    );
     assert_eq!(step.command.description, "Link zm_castle_redux (Dragon)");
     assert!(step.is_dragon());
     assert_eq!(
@@ -116,7 +142,10 @@ fn bb_build_08_dragon_link_and_fallback() {
     let link = step.link().unwrap();
     assert!(link.header.is_none() && link.carry.is_none());
     let fallback = link.fallback.as_ref().unwrap();
-    assert_eq!(fallback.command.to_command_line(), "C:\\BO3\\bin\\linker_modtools.exe -language german -modsource zm_castle_redux");
+    assert_eq!(
+        fallback.command.to_command_line(),
+        "C:\\BO3\\bin\\linker_modtools.exe -language german -modsource zm_castle_redux"
+    );
     assert_eq!(fallback.command.description, "Link zm_castle_redux");
     let fb = fallback.link().unwrap();
     assert!(fb.fell_back && fb.header.is_none() && fb.linker == Linker::Stock);
@@ -127,12 +156,17 @@ fn bb_build_08_dragon_link_and_fallback() {
     let plan = super::plan(&inputs(&project, build("german"), off, &none));
     assert_eq!(
         plan.steps[1].link().unwrap().header.as_deref(),
-        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but the stock linker is chosen.")
+        Some(
+            "[launcher] Linking with the stock linker (linker_modtools.exe). Dragon is installed, but the stock linker is chosen."
+        )
     );
     // Switched on but missing: plain stock.
     let missing = DragonSetup { use_dragon: true, exe: None, runtime_modules: true };
     let plan = super::plan(&inputs(&project, build("german"), missing, &none));
-    assert_eq!(plan.steps[1].link().unwrap().header.as_deref(), Some("[launcher] Linking with the stock linker (linker_modtools.exe)."));
+    assert_eq!(
+        plan.steps[1].link().unwrap().header.as_deref(),
+        Some("[launcher] Linking with the stock linker (linker_modtools.exe).")
+    );
 }
 
 #[test]
@@ -150,7 +184,9 @@ fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
     let link = refused.steps[1].link().unwrap();
     assert_eq!(
         link.blocked.as_deref(),
-        Some("This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker.")
+        Some(
+            "This project uses stock assets that only Dragon can link, and Dragon isn't chosen as the linker, so the stock linker would drop them. Create a local copy in Apex, or choose Dragon as the linker."
+        )
     );
     assert!(link.header.is_none());
 
@@ -165,7 +201,9 @@ fn bb_drag_03_carry_project_asks_before_linking_with_stock() {
     let link = plan.steps[1].link().unwrap();
     assert_eq!(
         link.header.as_deref(),
-        Some("^3[launcher] Linking with the stock linker (linker_modtools.exe) anyway: the stock assets Dragon carried for this map are left out.")
+        Some(
+            "^3[launcher] Linking with the stock linker (linker_modtools.exe) anyway: the stock assets Dragon carried for this map are left out."
+        )
     );
     assert!(link.blocked.is_none() && link.carry.is_none());
 
@@ -182,7 +220,10 @@ fn bb_build_19_dragon_gets_the_build_profile_and_the_stock_linker_does_not() {
     let dragon_line = |p: &PlanInputs| lines(&super::plan(p))[1].clone();
     // Dev: Dragon links a debug build for the dev environment.
     let dev = inputs(&project, build("english"), DRAGON_ON, &none);
-    assert_eq!(dragon_line(&dev), "C:\\BO3\\bin\\dragon.exe -language english -modsource zm_castle_redux -debug -env dev");
+    assert_eq!(
+        dragon_line(&dev),
+        "C:\\BO3\\bin\\dragon.exe -language english -modsource zm_castle_redux -debug -env dev"
+    );
     // Ship, and Prepare for publish whatever the config: a release build for ship.
     let ship = PlanInputs { config: LaunchConfig::Ship, ..inputs(&project, build("english"), DRAGON_ON, &none) };
     assert!(dragon_line(&ship).ends_with(" -release -env ship"));
@@ -190,7 +231,10 @@ fn bb_build_19_dragon_gets_the_build_profile_and_the_stock_linker_does_not() {
     assert!(dragon_line(&publish).ends_with(" -release -env ship"));
     // The stock fallback, and a plain stock link, never get them.
     let fallback = super::plan(&ship).steps[1].link().unwrap().fallback.clone().unwrap();
-    assert!(!fallback.command.to_command_line().contains("-release") && !fallback.command.to_command_line().contains("-env"));
+    assert!(
+        !fallback.command.to_command_line().contains("-release")
+            && !fallback.command.to_command_line().contains("-env")
+    );
     for line in lines(&super::plan(&inputs(&project, build("english"), NO_DRAGON, &none))) {
         assert!(!line.contains("-debug") && !line.contains("-release") && !line.contains("-env"), "{line}");
     }
@@ -203,10 +247,16 @@ fn bb_drag_04_prepare_for_publish_links_with_stock_unless_carry_and_dragon() {
     assert_eq!(plan.steps.len(), 2);
     assert!(plan.run.is_none());
     let link = &plan.steps[1];
-    assert!(link.command.to_command_line().starts_with("C:\\BO3\\bin\\linker_modtools.exe -language english -language french "));
+    assert!(
+        link.command
+            .to_command_line()
+            .starts_with("C:\\BO3\\bin\\linker_modtools.exe -language english -language french ")
+    );
     assert_eq!(
         link.link().unwrap().header.as_deref(),
-        Some("[launcher] Linking with the stock linker (linker_modtools.exe). Prepare for publish always links with it.")
+        Some(
+            "[launcher] Linking with the stock linker (linker_modtools.exe). Prepare for publish always links with it."
+        )
     );
     let off = DragonSetup { use_dragon: false, exe: Some(DRAGON), runtime_modules: true };
     let plan = super::plan(&inputs(&project, Purpose::PreparePublish, off, &none));
@@ -223,7 +273,11 @@ fn bb_drag_04_prepare_for_publish_links_with_stock_unless_carry_and_dragon() {
 #[test]
 fn bb_build_14_copy_build_commands_text() {
     let project = map(false, CompileMode::Full, false, LightQuality::Medium, true);
-    let run = Command::new("C:\\BO3\\BlackOps3.exe", vec!["+set".into(), "fs_game".into(), "zm_castle_redux".into()], "Run game");
+    let run = Command::new(
+        "C:\\BO3\\BlackOps3.exe",
+        vec!["+set".into(), "fs_game".into(), "zm_castle_redux".into()],
+        "Run game",
+    );
     let plan = plan(&inputs(&project, Purpose::Build { language: "english".into(), run: Some(run) }, NO_DRAGON, &none));
     assert_eq!(
         plan.commands_text(),
@@ -266,11 +320,16 @@ fn modules_reach_dragon_as_a_request_and_nothing_else_links_them() {
     // Prepare for publish links with Dragon too, and without Dragon there's no build at all.
     let publish = plan(&with(Purpose::PreparePublish, DRAGON_ON));
     assert_eq!(publish.steps[1].link().unwrap().linker, Linker::Dragon);
-    let PlanDecision::Refused(why) = decide(&with(build("english"), NO_DRAGON)) else { unreachable!("expected a refusal") };
+    let PlanDecision::Refused(why) = decide(&with(build("english"), NO_DRAGON)) else {
+        unreachable!("expected a refusal")
+    };
     assert!(why.starts_with("Livewire needs Dragon"));
     // A build that doesn't link has nothing to refuse.
     let compile = map(true, CompileMode::Full, false, LightQuality::High, false);
-    assert!(matches!(decide(&PlanInputs { project: &compile, ..with(build("english"), NO_DRAGON) }), PlanDecision::Ready(_)));
+    assert!(matches!(
+        decide(&PlanInputs { project: &compile, ..with(build("english"), NO_DRAGON) }),
+        PlanDecision::Ready(_)
+    ));
 }
 
 #[test]
@@ -278,8 +337,12 @@ fn bb_cru_01_compile_with_crucible_changes_only_the_program() {
     for mode in [CompileMode::Full, CompileMode::Ents] {
         let project = map(true, mode, false, LightQuality::High, false);
         let stock = plan(&inputs(&project, build("english"), NO_DRAGON, &none)).steps.remove(1);
-        let compiler = Compiler::Crucible { exe: "C:\\BO3\\bin\\hexagon.exe".into(), header: "^4Crucible".into(), progress: true };
-        let crucible = plan(&PlanInputs { compiler: compiler.clone(), ..inputs(&project, build("english"), NO_DRAGON, &none) }).steps.remove(1);
+        let compiler =
+            Compiler::Crucible { exe: "C:\\BO3\\bin\\hexagon.exe".into(), header: "^4Crucible".into(), progress: true };
+        let crucible =
+            plan(&PlanInputs { compiler: compiler.clone(), ..inputs(&project, build("english"), NO_DRAGON, &none) })
+                .steps
+                .remove(1);
         assert_eq!(stock.command.exe, "C:\\BO3\\bin\\cod2map64.exe");
         assert_eq!(crucible.command.exe, "C:\\BO3\\bin\\hexagon.exe");
         assert_eq!(crucible.command.args, stock.command.args);

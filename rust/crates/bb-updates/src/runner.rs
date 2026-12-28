@@ -54,7 +54,12 @@ impl ToolRunner for StdToolRunner {
 
         let Ok(job) = winx::jobs::JobObject::new(winx::jobs::OnClose::Kill) else { return CliResult::not_started() };
         let mut command = Command::new(exe);
-        command.args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+            .args(args)
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let Ok(mut child) = job.spawn(&mut command, CREATE_NO_WINDOW) else { return CliResult::not_started() };
 
         fn reader(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {

@@ -121,11 +121,7 @@ pub const fn token_hash(name: &str, seed: u16) -> u16 {
         crc ^= (bytes[i] as u32) << 8;
         let mut bit = 0;
         while bit < 8 {
-            crc = if (crc & 0x8000) != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
+            crc = if (crc & 0x8000) != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
             crc &= 0xffff;
             bit += 1;
         }
@@ -154,8 +150,8 @@ pub fn payload_to_export(payload: &[u8]) -> Result<String> {
     while !reader.is_empty() {
         let start = reader.pos;
         let hash = reader.u16()?;
-        let def = token_by_hash(hash)
-            .ok_or_else(|| reader.err_at(start, format!("unknown token hash 0x{hash:04X}")))?;
+        let def =
+            token_by_hash(hash).ok_or_else(|| reader.err_at(start, format!("unknown token hash 0x{hash:04X}")))?;
         decode_record(def, &mut reader, &mut out)?;
         out.push('\n');
     }
@@ -179,10 +175,8 @@ fn tokens_by_name(name: &str) -> impl Iterator<Item = &'static TokenDef> + '_ {
 }
 
 fn encode_line(line: &str, line_no: usize, out: &mut Vec<u8>) -> Result<()> {
-    let (name, rest) = split_token(line).ok_or_else(|| Error::Parse {
-        line: line_no,
-        message: "missing token".into(),
-    })?;
+    let (name, rest) =
+        split_token(line).ok_or_else(|| Error::Parse { line: line_no, message: "missing token".into() })?;
 
     let mut last_err = None;
     let mut found_candidate = false;
@@ -214,24 +208,14 @@ fn encode_line(line: &str, line_no: usize, out: &mut Vec<u8>) -> Result<()> {
 }
 
 fn split_token(line: &str) -> Option<(&str, &str)> {
-    let token_end = line
-        .char_indices()
-        .find_map(|(idx, ch)| ch.is_ascii_whitespace().then_some(idx))
-        .unwrap_or(line.len());
+    let token_end =
+        line.char_indices().find_map(|(idx, ch)| ch.is_ascii_whitespace().then_some(idx)).unwrap_or(line.len());
     let token = &line[..token_end];
-    if token.is_empty() {
-        None
-    } else {
-        Some((token, &line[token_end..]))
-    }
+    if token.is_empty() { None } else { Some((token, &line[token_end..])) }
 }
 
 #[allow(clippy::too_many_lines)] // one arm per token type, as the format lists them
-fn encode_record(
-    def: &TokenDef,
-    lexer: &mut Lexer<'_>,
-    out: &mut Vec<u8>,
-) -> std::result::Result<(), String> {
+fn encode_record(def: &TokenDef, lexer: &mut Lexer<'_>, out: &mut Vec<u8>) -> std::result::Result<(), String> {
     push_u16(out, def.hash);
     match def.kind {
         TokenType::Comment => {
@@ -241,10 +225,7 @@ fn encode_record(
             lexer.finish();
         }
         TokenType::Marker => push_zeroes(out, 2),
-        TokenType::I16 => push_i16(
-            out,
-            lexer.i32_range(i16::MIN as i32, i16::MAX as i32)? as i16,
-        ),
+        TokenType::I16 => push_i16(out, lexer.i32_range(i16::MIN as i32, i16::MAX as i32)? as i16),
         TokenType::U16 => push_u16(out, lexer.u32_range(u16::MAX as u32)? as u16),
         TokenType::I32 => {
             push_zeroes(out, 2);
@@ -328,10 +309,7 @@ fn encode_record(
                 // one pair as count 1.
                 1
             } else {
-                return Err(format!(
-                    "expected {} float values after count {first}",
-                    usize::from(first) * 2
-                ));
+                return Err(format!("expected {} float values after count {first}", usize::from(first) * 2));
             };
             if count > 16 {
                 return Err("too many UV sets".into());
@@ -380,11 +358,7 @@ fn encode_record(
 fn expect_zero_pair(lexer: &mut Lexer<'_>) -> std::result::Result<(), String> {
     let z0 = lexer.i32()?;
     let z1 = lexer.i32()?;
-    if z0 == 0 && z1 == 0 {
-        Ok(())
-    } else {
-        Err("expected trailing zero zero".into())
-    }
+    if z0 == 0 && z1 == 0 { Ok(()) } else { Err("expected trailing zero zero".into()) }
 }
 
 #[allow(clippy::too_many_lines)] // one arm per token type, as the format lists them
@@ -572,11 +546,7 @@ fn push_padded_string(out: &mut Vec<u8>, value: &[u8]) {
 
 fn f32_to_i16_norm(value: f32) -> i16 {
     let scaled = value * 32767.0;
-    if value < 0.0 {
-        (scaled - 0.5).trunc() as i16
-    } else {
-        (scaled + 0.5).trunc() as i16
-    }
+    if value < 0.0 { (scaled - 0.5).trunc() as i16 } else { (scaled + 0.5).trunc() as i16 }
 }
 
 struct Lexer<'a> {
@@ -649,41 +619,27 @@ impl<'a> Lexer<'a> {
 
     fn i32(&mut self) -> std::result::Result<i32, String> {
         let token = self.token()?;
-        token
-            .parse::<i32>()
-            .map_err(|_| format!("invalid integer {token:?}"))
+        token.parse::<i32>().map_err(|_| format!("invalid integer {token:?}"))
     }
 
     fn u32(&mut self) -> std::result::Result<u32, String> {
         let token = self.token()?;
-        token
-            .parse::<u32>()
-            .map_err(|_| format!("invalid unsigned integer {token:?}"))
+        token.parse::<u32>().map_err(|_| format!("invalid unsigned integer {token:?}"))
     }
 
     fn u32_range(&mut self, max: u32) -> std::result::Result<u32, String> {
         let value = self.u32()?;
-        if value <= max {
-            Ok(value)
-        } else {
-            Err(format!("value {value} is out of range"))
-        }
+        if value <= max { Ok(value) } else { Err(format!("value {value} is out of range")) }
     }
 
     fn i32_range(&mut self, min: i32, max: i32) -> std::result::Result<i32, String> {
         let value = self.i32()?;
-        if (min..=max).contains(&value) {
-            Ok(value)
-        } else {
-            Err(format!("value {value} is out of range"))
-        }
+        if (min..=max).contains(&value) { Ok(value) } else { Err(format!("value {value} is out of range")) }
     }
 
     fn f32(&mut self) -> std::result::Result<f32, String> {
         let token = self.token()?;
-        token
-            .parse::<f32>()
-            .map_err(|_| format!("invalid float {token:?}"))
+        token.parse::<f32>().map_err(|_| format!("invalid float {token:?}"))
     }
 
     fn skip_spaces(&mut self) {
@@ -774,9 +730,8 @@ impl<'a> PayloadReader<'a> {
             if let Some(zero) = chunk.iter().position(|value| *value == 0) {
                 let end = self.pos + zero;
                 self.pos += 4;
-                return std::str::from_utf8(&self.data[start..end]).map_err(|err| {
-                    self.err_at(start, format!("string is not valid UTF-8: {err}"))
-                });
+                return std::str::from_utf8(&self.data[start..end])
+                    .map_err(|err| self.err_at(start, format!("string is not valid UTF-8: {err}")));
             }
             self.pos += 4;
         }

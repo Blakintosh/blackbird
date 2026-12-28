@@ -74,10 +74,8 @@ impl NewItemForm {
                 TextInputEvent::PressEnter { .. } | TextInputEvent::Focus => {}
             })];
         let probe_tools = tools.to_string_lossy().into_owned();
-        let scan =
-            cx.guarded_spawn(
-                async move { bo3::project::scan_map_templates(&probe_tools, &bo3::probe::FsProbe::new()) },
-            );
+        let scan = cx
+            .guarded_spawn(async move { bo3::project::scan_map_templates(&probe_tools, &bo3::probe::FsProbe::new()) });
         let task = cx.spawn_in(window, async move |this, cx| {
             let templates = scan.await;
             this.update_in(cx, |this, window, cx| this.templates_loaded(templates, window, cx)).ok();

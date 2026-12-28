@@ -62,7 +62,8 @@ pub fn create(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
         Err(_) => {
             let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-            let copied = fs::File::open(temp).and_then(|mut from| io::copy(&mut from, &mut file)).and_then(|_| file.sync_all());
+            let copied =
+                fs::File::open(temp).and_then(|mut from| io::copy(&mut from, &mut file)).and_then(|_| file.sync_all());
             drop(file);
             let _ = fs::remove_file(if copied.is_ok() { temp } else { path });
             copied
@@ -84,7 +85,8 @@ mod tests {
     use super::*;
 
     fn names(dir: &Path) -> Vec<String> {
-        let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         names
     }

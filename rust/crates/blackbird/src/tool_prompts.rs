@@ -63,7 +63,9 @@ fn open(prompt: Prompt, tools: Entity<Tools>, exe: PathBuf, window: &mut Window,
                     return;
                 }
                 Prompt::Rename => tools.update(cx, |t, cx| t.rename(&exe, value.chars().take(60).collect(), cx)),
-                Prompt::Arguments => tools.update(cx, |t, cx| t.set_arguments(&exe, value.chars().take(1000).collect(), cx)),
+                Prompt::Arguments => {
+                    tools.update(cx, |t, cx| t.set_arguments(&exe, value.chars().take(1000).collect(), cx))
+                }
             }
             titanium::overlay::close_dialog(window, cx);
         })

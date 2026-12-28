@@ -5,14 +5,14 @@ use crate::guard::GuardedSpawn as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bb_services::lease::ToolsLease;
+use bb_services::settings::Clock as _;
 use bb_updates::app::{AppUpdateIo, AppUpdateOptions, AppUpdater, UpdateEffect, UpdateEvent, UpdateState};
 use bb_updates::components::registry::RegistryPaths;
 use bb_updates::components::{
-    ComponentEffect, ComponentEvent, ComponentIo, ComponentPhase, ComponentUpdates, PollIntervals, ProbePurpose, ProcessInUse,
-    Wait,
+    ComponentEffect, ComponentEvent, ComponentIo, ComponentPhase, ComponentUpdates, PollIntervals, ProbePurpose,
+    ProcessInUse, Wait,
 };
-use bb_services::lease::ToolsLease;
-use bb_services::settings::Clock as _;
 use titanium::prelude::*;
 
 use crate::settings_model::SettingsModel;
@@ -278,9 +278,10 @@ impl Updates {
         }
         // An automatic check honours Help > Updates' setting; one the user asked for always runs.
         let event = match event {
-            ComponentEvent::Check { user_asked: false, .. } => {
-                ComponentEvent::Check { user_asked: false, enabled: self.settings.read(cx).snapshot.check_component_updates }
-            }
+            ComponentEvent::Check { user_asked: false, .. } => ComponentEvent::Check {
+                user_asked: false,
+                enabled: self.settings.read(cx).snapshot.check_component_updates,
+            },
             other => other,
         };
         let (next, effects) = self.comps.reduce(event);
@@ -341,7 +342,12 @@ impl Updates {
     }
 
     /// A link finished: record it in the registry (BB-DRAG-06).
-    pub fn record_link(&mut self, project: String, outcome: bb_core::build::command::LinkOutcome, cx: &mut Context<Self>) {
+    pub fn record_link(
+        &mut self,
+        project: String,
+        outcome: bb_core::build::command::LinkOutcome,
+        cx: &mut Context<Self>,
+    ) {
         let Some(io) = self.comp_io.clone() else { return };
         let use_dragon = self.settings.read(cx).snapshot.use_dragon;
         self.queue_registry(move || io.record_link(APP_VERSION, use_dragon, &project, &outcome), cx);

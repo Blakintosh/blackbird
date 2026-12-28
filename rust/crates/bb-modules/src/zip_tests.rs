@@ -107,7 +107,9 @@ fn a_module_zip_installs_and_uninstalls_cleanly() {
     assert_eq!(gsi_engine::RECEIPT_SCHEMA, "bo3mt.receipt/3");
     assert_eq!(receipt["version"], "0.1.1");
     let record = gsi_engine::record_path(&rig.local, &rig.root, "weapon-tech");
-    assert!(record.starts_with(rig.local.join("BO3ModTools").join("components").join(gsi_facts::install_hash(&rig.root))));
+    assert!(
+        record.starts_with(rig.local.join("BO3ModTools").join("components").join(gsi_facts::install_hash(&rig.root)))
+    );
     let record: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
     assert_eq!(record["contributes"]["apex"]["extensionDir"], "bin/weapon-tech/apex");
     assert_eq!(record["runtime"]["dll"]["deployName"], "weapon_tech.dll");
@@ -124,7 +126,10 @@ fn a_module_zip_installs_and_uninstalls_cleanly() {
     assert_eq!(manager.inspect_zip(zip).unwrap().modules[0].installed.as_deref(), Some("0.1.1"));
 
     manager.apply("weapon-tech", true).unwrap();
-    assert!(!rig.root.join("bin/weapon-tech").exists() || fs::read_dir(rig.root.join("bin/weapon-tech")).unwrap().next().is_none());
+    assert!(
+        !rig.root.join("bin/weapon-tech").exists()
+            || fs::read_dir(rig.root.join("bin/weapon-tech")).unwrap().next().is_none()
+    );
     assert!(!rig.root.join("bin/weapon-tech/weapon_tech.dll").exists());
     assert!(!rig.root.join("share/raw/shaders_stable/blak/blak_scope_lens.hlsl").exists());
     assert!(!receipt_path.exists());
@@ -165,16 +170,32 @@ fn damaged_or_wrong_zips_are_refused_before_anything_is_written() {
     let good_sha = gsi_facts::sha256_bytes(data);
     type Case<'a> = (&'a str, Vec<(&'a str, Vec<u8>)>, &'a str);
     let cases: [Case<'_>; 4] = [
-        ("hash", vec![("sample.json", manifest(7, good_sha.clone()).into_bytes()), ("bin/sample.txt", b"PAYLOAD".to_vec())], "doesn't match its manifest"),
-        ("size", vec![("sample.json", manifest(99, good_sha.clone()).into_bytes()), ("bin/sample.txt", data.to_vec())], "size"),
+        (
+            "hash",
+            vec![("sample.json", manifest(7, good_sha.clone()).into_bytes()), ("bin/sample.txt", b"PAYLOAD".to_vec())],
+            "doesn't match its manifest",
+        ),
+        (
+            "size",
+            vec![("sample.json", manifest(99, good_sha.clone()).into_bytes()), ("bin/sample.txt", data.to_vec())],
+            "size",
+        ),
         ("missing", vec![("sample.json", manifest(7, good_sha.clone()).into_bytes())], "isn't in"),
-        ("package", vec![("package.json", br#"{"name":"Asset pack"}"#.to_vec()), ("raw/x.txt", data.to_vec())], "no bo3mt.components manifest"),
+        (
+            "package",
+            vec![("package.json", br#"{"name":"Asset pack"}"#.to_vec()), ("raw/x.txt", data.to_vec())],
+            "no bo3mt.components manifest",
+        ),
     ];
     for (name, entries, why) in cases {
         let path = rig.dir.join(format!("sample-{name}-1.0.0-win-x64.zip"));
         let refs: Vec<(&str, &[u8])> = entries.iter().map(|(n, d)| (*n, d.as_slice())).collect();
         write_zip(&path, &refs);
-        assert_eq!(is_module_zip(&path), name != "package", "{name}: a module ZIP opens in Modules, others in Packages");
+        assert_eq!(
+            is_module_zip(&path),
+            name != "package",
+            "{name}: a module ZIP opens in Modules, others in Packages"
+        );
         let err = manager.inspect_zip(&path).unwrap_err().to_string();
         assert!(err.contains(why), "{name}: {err}");
     }
@@ -219,8 +240,14 @@ fn release_json(assets: Value) -> String {
 
 #[test]
 fn feed_override_substitutes_the_repository_name() {
-    assert_eq!(feed_url("Blakintosh/weapon-tech", None), "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest");
-    assert_eq!(feed_url("Blakintosh/weapon-tech", Some("")), "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest");
+    assert_eq!(
+        feed_url("Blakintosh/weapon-tech", None),
+        "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest"
+    );
+    assert_eq!(
+        feed_url("Blakintosh/weapon-tech", Some("")),
+        "https://api.github.com/repos/Blakintosh/weapon-tech/releases/latest"
+    );
     assert_eq!(feed_url("Blakintosh/bo3-shaders", Some("C:/feeds/{id}.json")), "C:/feeds/bo3-shaders.json");
 }
 
@@ -255,7 +282,11 @@ fn default_catalogue_reads_each_release_and_skips_the_rest_quietly() {
     )
     .unwrap();
     // A release with no zip, one with a zip but no digest, GitHub's 404 body; the other repos have no feed at all.
-    fs::write(feeds.join("bo3-devruntime.json"), release_json(json!([{"name":"notes.txt","browser_download_url":"C:/x"}]))).unwrap();
+    fs::write(
+        feeds.join("bo3-devruntime.json"),
+        release_json(json!([{"name":"notes.txt","browser_download_url":"C:/x"}])),
+    )
+    .unwrap();
     fs::write(
         feeds.join("bo3-render-improvements.json"),
         release_json(json!([{"name":"render-improvements-1.0.0-win-x64.zip","browser_download_url":"C:/x.zip"}])),

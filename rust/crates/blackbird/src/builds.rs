@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::guard::GuardedSpawn as _;
+use bb_core::build::BuildMode;
 use bb_core::build::batch;
 use bb_core::build::mode::{self, BuildContext, F5};
-use bb_core::build::BuildMode;
 use bb_core::build::plan::{STOCK_ANYWAY_ACTION, STOCK_ANYWAY_DECLINED, STOCK_ANYWAY_TITLE, StockAnywayQuestion};
 use bb_core::build::run::BuildKind;
 use bb_core::launch::{self, RunContext, RunTarget, Selected};
 use bb_core::runmap::RunMapState;
-use bb_services::lease::Work;
 use bb_services::build_inputs::{self, BatchDecision, Install, LaunchEnv, Selection};
+use bb_services::lease::Work;
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
@@ -47,7 +47,10 @@ struct Request {
 enum Planned {
     Decision(BatchDecision),
     /// Prepare for publish, after its XPaks went to the Recycle Bin.
-    Publish { plans: Vec<bb_core::build::run::ProjectPlan>, moved_xpaks: usize },
+    Publish {
+        plans: Vec<bb_core::build::run::ProjectPlan>,
+        moved_xpaks: usize,
+    },
     /// Cancelled before anything changed.
     Cancelled,
 }
@@ -223,7 +226,10 @@ impl Workbench {
         } else {
             self.mode.label().to_string()
         };
-        BuildFace::Ready { label, blocked: Some(self.build_context(cx).blocked_reason(self.mode)).filter(|r| !r.is_empty()) }
+        BuildFace::Ready {
+            label,
+            blocked: Some(self.build_context(cx).blocked_reason(self.mode)).filter(|r| !r.is_empty()),
+        }
     }
 
     /// Each selected project's line in the batch column, in the order they build; what's left out comes first, so it
@@ -308,7 +314,8 @@ impl Workbench {
     /// The target picked last time for this selection (BB-GAME-08).
     fn saved_run_target(&self, cx: &App) -> Option<RunTarget> {
         let key = self.selection_key(cx);
-        let saved = self.settings.read(cx).snapshot.extra.get(launch::RUN_TARGETS_KEY)?.get(&key)?.as_str()?.to_string();
+        let saved =
+            self.settings.read(cx).snapshot.extra.get(launch::RUN_TARGETS_KEY)?.get(&key)?.as_str()?.to_string();
         RunTarget::from_stored(&saved)
     }
 
@@ -350,7 +357,9 @@ impl Workbench {
         if self.projects.read(cx).selected.len() > 1 {
             let session = self.session.read(cx);
             return match self.current_run_target(cx) {
-                _ if session.game.is_running() => (false, "Black Ops III is already running. Close it from the status bar.".to_string()),
+                _ if session.game.is_running() => {
+                    (false, "Black Ops III is already running. Close it from the status bar.".to_string())
+                }
                 _ if session.is_running() || self.planning => (false, "Wait for the build to finish.".to_string()),
                 Some(t) => match self.target_launch(&t, cx) {
                     (_, Some(missing)) => (false, missing),
@@ -372,14 +381,18 @@ impl Workbench {
         }
         let Some(install) = self.install(cx) else { return };
         let selected: Vec<Project> = self.projects.read(cx).selected_projects().into_iter().cloned().collect();
-        self.plan_and_start(Request {
-            install,
-            selected,
-            run_after: mode.runs_after(),
-            ignore_errors: mode.ignores_errors(),
-            publish: false,
-            stock_anyway: Vec::new(),
-        }, window, cx);
+        self.plan_and_start(
+            Request {
+                install,
+                selected,
+                run_after: mode.runs_after(),
+                ignore_errors: mode.ignores_errors(),
+                publish: false,
+                stock_anyway: Vec::new(),
+            },
+            window,
+            cx,
+        );
     }
 
     /// Prepare for publish (Publish's "Prepare now"): clean generated XPaks to the Recycle Bin, then link all
@@ -397,7 +410,14 @@ impl Workbench {
             self.set_status("Choose a project first.", cx);
             return;
         };
-        let request = Request { install, selected: vec![project], run_after: false, ignore_errors: false, publish: true, stock_anyway: Vec::new() };
+        let request = Request {
+            install,
+            selected: vec![project],
+            run_after: false,
+            ignore_errors: false,
+            publish: true,
+            stock_anyway: Vec::new(),
+        };
         self.plan_and_start(request, window, cx);
     }
 
@@ -410,15 +430,24 @@ impl Workbench {
         let tree: Vec<String> = projects.projects.iter().map(|p| p.key().to_string()).collect();
         let env = self.env();
         let run_after = self.mode.runs_after();
-        let launch = (run_after && selected.len() > 1).then(|| self.current_run_target(cx)).flatten()
+        let launch = (run_after && selected.len() > 1)
+            .then(|| self.current_run_target(cx))
+            .flatten()
             .map(|t| self.target_command(&install, &t, cx));
         let preview = cx.guarded_spawn(async move {
-            let what = Selection { selected: &selected, tree_order: &tree, run_after, batch_launch: launch, stock_anyway: &[] };
+            let what = Selection {
+                selected: &selected,
+                tree_order: &tree,
+                run_after,
+                batch_launch: launch,
+                stock_anyway: &[],
+            };
             let decision = build_inputs::plan_selection(&install, &env, &settings, what);
             // The commands name the module requests, so they have to be there to be run by hand.
             if let BatchDecision::Ready { plans, .. } = &decision {
                 for input in plans.iter().flat_map(|p| &p.steps).filter_map(|s| s.input.as_ref()) {
-                    crate::build_session::write_input(input).map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
+                    crate::build_session::write_input(input)
+                        .map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
                 }
             }
             Ok(decision)
@@ -438,8 +467,10 @@ impl Workbench {
                         b.set_status(launch::COPIED_BUILD_COMMANDS, cx);
                     }
                 }
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Plans in the background, then starts the build or asks about linking without Dragon.
@@ -514,7 +545,9 @@ impl Workbench {
                         Planned::Publish { plans, moved_xpaks } => {
                             return this.start_planned(request, plans, None, Some(moved_xpaks), summaries, cx);
                         }
-                        Planned::Decision(BatchDecision::Ask(question)) => this.ask_stock_anyway(question, request, window, cx),
+                        Planned::Decision(BatchDecision::Ask(question)) => {
+                            this.ask_stock_anyway(question, request, window, cx)
+                        }
                         Planned::Decision(BatchDecision::Refused(why)) => this.set_status(&why, cx),
                         Planned::Cancelled => {}
                     }
@@ -576,7 +609,13 @@ impl Workbench {
         self.session.update(cx, |s, cx| s.start(request.install, kind, plans, launch, summaries, cx));
     }
 
-    fn ask_stock_anyway(&mut self, question: StockAnywayQuestion, mut request: Request, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_stock_anyway(
+        &mut self,
+        question: StockAnywayQuestion,
+        mut request: Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Declining is Cancel or Esc: the status says so until a build starts (accepting clears it).
         self.set_status(STOCK_ANYWAY_DECLINED, cx);
         let this = cx.entity().downgrade();
@@ -621,9 +660,12 @@ impl Workbench {
 
     /// Copies the launch command Run uses for the selected project.
     pub(crate) fn copy_run_command(&mut self, cx: &mut Context<Self>) {
-        let (Some(install), Some(project)) = (self.install(cx), self.projects.read(cx).active().cloned()) else { return };
+        let (Some(install), Some(project)) = (self.install(cx), self.projects.read(cx).active().cloned()) else {
+            return;
+        };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
-        let command = build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps));
+        let command =
+            build_inputs::launch_command(&install, &self.env(), &ps, &build_inputs::default_target(&project, &ps));
         cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
         self.set_status(launch::COPIED_RUN_COMMAND, cx);
     }

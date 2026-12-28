@@ -103,10 +103,12 @@ pub(crate) fn read(package: &Path, activity: &Activity, unpack: Option<&Path>) -
         let sha256 = match unpack {
             Some(tools) => {
                 let staged = store(tools).join("unpacking");
-                let mut file = fs::File::create(&staged).with_context(|| format!("Couldn't write {}", staged.display()))?;
+                let mut file =
+                    fs::File::create(&staged).with_context(|| format!("Couldn't write {}", staged.display()))?;
                 let sha256 = copy(&mut data, &mut file).with_context(|| format!("Couldn't unpack {path}"))?;
                 drop(file);
-                fs::rename(&staged, stored(tools, &path, &sha256)).with_context(|| format!("Couldn't unpack {path}"))?;
+                fs::rename(&staged, stored(tools, &path, &sha256))
+                    .with_context(|| format!("Couldn't unpack {path}"))?;
                 sha256
             }
             None => copy(&mut data, &mut io::sink())?,
@@ -131,7 +133,8 @@ pub fn inspect(tools: &Path, package: &Path, activity: &Activity) -> Result<Insp
     let mut contents = read(package, activity, None)?;
     let info = contents.info.clone();
     let (readme, license) = (contents.readme.take(), contents.license.take());
-    let installed = state.packages.iter().rfind(|p| p.is_named(&info.name)).map(|p| p.version.clone().unwrap_or_default());
+    let installed =
+        state.packages.iter().rfind(|p| p.is_named(&info.name)).map(|p| p.version.clone().unwrap_or_default());
     let mut files: Vec<PackageFile> = Vec::new();
     let hashes: Vec<String> = contents.files.iter().map(|f| f.sha256.clone()).collect();
     for (file, &size) in contents.files.iter().zip(&contents.sizes) {

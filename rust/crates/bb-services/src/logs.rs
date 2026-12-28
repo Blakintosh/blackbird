@@ -66,13 +66,26 @@ mod tests {
     #[test]
     fn bb_set_08_saved_logs_read_back() {
         let dir = tempfile::tempdir().unwrap();
-        save_log(dir.path(), "map:zm_a", "one
+        save_log(
+            dir.path(),
+            "map:zm_a",
+            "one
 two
-").unwrap();
-        save_log(dir.path(), "map:zm_a", "three
-").unwrap();
-        assert_eq!(read_saved_log(dir.path(), "map:zm_a").unwrap(), "three
-");
+",
+        )
+        .unwrap();
+        save_log(
+            dir.path(),
+            "map:zm_a",
+            "three
+",
+        )
+        .unwrap();
+        assert_eq!(
+            read_saved_log(dir.path(), "map:zm_a").unwrap(),
+            "three
+"
+        );
     }
 
     #[test]

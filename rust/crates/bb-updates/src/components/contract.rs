@@ -47,7 +47,8 @@ fn strip_trailing_commas(text: &str) -> String {
             }
         } else if c == '"' {
             in_string = true;
-        } else if c == ',' && chars[i + 1..].iter().find(|c| !c.is_whitespace()).is_some_and(|n| matches!(n, '}' | ']')) {
+        } else if c == ',' && chars[i + 1..].iter().find(|c| !c.is_whitespace()).is_some_and(|n| matches!(n, '}' | ']'))
+        {
             continue;
         }
         out.push(c);
@@ -99,7 +100,11 @@ pub fn feed_for(spec: &ComponentSpec, feed_override: Option<&str>) -> String {
 }
 
 /// The CLI's environment plus, when a test feed is set, `BO3MT_UPDATE_FEED` (legacy `GSCODE_UPDATE_FEED`) for this component.
-pub fn with_feed(mut env: Vec<(String, String)>, spec: &ComponentSpec, feed_override: Option<&str>) -> Vec<(String, String)> {
+pub fn with_feed(
+    mut env: Vec<(String, String)>,
+    spec: &ComponentSpec,
+    feed_override: Option<&str>,
+) -> Vec<(String, String)> {
     if feed_override.is_some_and(|f| !f.is_empty()) {
         env.retain(|(k, _)| k != FEED_VARIABLE && k != crate::feed::LEGACY_FEED_VARIABLE);
         env.push((crate::feed::LEGACY_FEED_VARIABLE.to_string(), feed_for(spec, feed_override)));
@@ -161,15 +166,18 @@ mod tests {
              \"notes\":\"# Dragon 1.0.1\\n- Faster [carry](https://x)\\n- **Fix**\\n- Three\\n- Four\",}}",
             hex.to_uppercase()
         );
-        assert_eq!(parse_check(&output), Some(CheckInfo {
-            current: Some("1.0.0".into()),
-            latest: Some("1.0.1".into()),
-            page_url: Some("https://github.com/Blakintosh/dragon-releases/releases/tag/v1.0.1".into()),
-            bundle_url: Some("https://x/dragon-1.0.1-win-x64.zip".into()),
-            digest: Some(hex),
-            notes: Some("• Faster carry\n• Fix\n• Three".into()),
-            error: None,
-        }));
+        assert_eq!(
+            parse_check(&output),
+            Some(CheckInfo {
+                current: Some("1.0.0".into()),
+                latest: Some("1.0.1".into()),
+                page_url: Some("https://github.com/Blakintosh/dragon-releases/releases/tag/v1.0.1".into()),
+                bundle_url: Some("https://x/dragon-1.0.1-win-x64.zip".into()),
+                digest: Some(hex),
+                notes: Some("• Faster carry\n• Fix\n• Three".into()),
+                error: None,
+            })
+        );
     }
 
     #[test]
@@ -178,7 +186,10 @@ mod tests {
         assert_eq!(parse_check("{\"version\":\"1.0.0\"}"), None, "not the contract");
         assert_eq!(parse_check("{\"current\":\"1.0.0\"} trailing"), None, "not one JSON document");
         let legacy = parse_check("{\"latest\":\"1.0.1\",\"url\":\"https://x/a.ZIP\",\"digest\":\"nothex\"}").unwrap();
-        assert_eq!((legacy.bundle_url.as_deref(), legacy.page_url, legacy.digest), (Some("https://x/a.ZIP"), None, None));
+        assert_eq!(
+            (legacy.bundle_url.as_deref(), legacy.page_url, legacy.digest),
+            (Some("https://x/a.ZIP"), None, None)
+        );
         let error = parse_check("{\"current\":\"1.0.0\",\"latest\":null,\"error\":\" feed unreachable \"}").unwrap();
         assert_eq!((error.latest, error.error.as_deref()), (None, Some("feed unreachable")));
         let flag_only = parse_check("{\"update_available\":false}").unwrap();
@@ -207,14 +218,17 @@ mod tests {
             {{"name":"dragon-1.0.2-win-x64.zip","browser_download_url":"https://x/d.zip","size":99,"digest":"sha256:{hex}"}}]}}"###
         );
         let release = parse_feed_release(&json, &DRAGON).unwrap();
-        assert_eq!(release, FeedRelease {
-            version: "1.0.2".into(),
-            page_url: "https://github.com/Blakintosh/dragon-releases/releases/tag/v1.0.2".into(),
-            notes: Some("• One".into()),
-            bundle_url: "https://x/d.zip".into(),
-            bundle_size: 99,
-            digest: Some(hex),
-        });
+        assert_eq!(
+            release,
+            FeedRelease {
+                version: "1.0.2".into(),
+                page_url: "https://github.com/Blakintosh/dragon-releases/releases/tag/v1.0.2".into(),
+                notes: Some("• One".into()),
+                bundle_url: "https://x/d.zip".into(),
+                bundle_size: 99,
+                digest: Some(hex),
+            }
+        );
         assert_eq!(parse_feed_release("{\"assets\":[]}", &DRAGON), None);
     }
 }

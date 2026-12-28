@@ -39,7 +39,11 @@ impl ToolsProbe {
         if !self.game_exe {
             issues.push("BlackOps3.exe is missing");
         }
-        if issues.is_empty() { "Setup looks healthy.".into() } else { format!("Open Setup Doctor: {}.", issues.join(", ")) }
+        if issues.is_empty() {
+            "Setup looks healthy.".into()
+        } else {
+            format!("Open Setup Doctor: {}.", issues.join(", "))
+        }
     }
 }
 
@@ -88,7 +92,12 @@ pub fn dragon_missing(tools: &str) -> Option<String> {
 
 /// `IsCommandAvailable`: the first `<dir>\<command><ext>` that exists, for each PATH folder and each PATHEXT
 /// extension (`.COM;.EXE;.BAT;.CMD` when PATHEXT isn't set).
-pub fn find_on_path(command: &str, path: Option<&str>, pathext: Option<&str>, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+pub fn find_on_path(
+    command: &str,
+    path: Option<&str>,
+    pathext: Option<&str>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     let path = path.filter(|p| !p.trim().is_empty())?;
     let pathext = pathext.unwrap_or(".COM;.EXE;.BAT;.CMD");
     let extensions: Vec<&str> = pathext.split(';').map(str::trim).filter(|e| !e.is_empty()).collect();
@@ -209,7 +218,8 @@ mod tests {
     #[test]
     fn bb_tool_01_icon_is_extracted_and_cached() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
+        let exe =
+            PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
         let png = icon_png(dir.path(), &exe).expect("notepad has an icon");
         assert!(png.is_file());
         assert_eq!(icon_png(dir.path(), &exe), Some(png.clone()), "the second look reads the cache");
@@ -221,7 +231,8 @@ mod tests {
     fn bb_tool_01_tool_icon_follows_the_exe() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("tool.exe");
-        let notepad = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
+        let notepad =
+            PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
         std::fs::copy(&notepad, &exe).unwrap();
         let icons = dir.path().join("icons");
         let first = tool_icon_png(&icons, &exe).expect("notepad has an icon");

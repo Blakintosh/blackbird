@@ -5,7 +5,7 @@
 use bb_workshop::bbcode::{Format, PREVIEW_PLACEHOLDER, PreviewLine};
 use bb_workshop::flow::{self, PublishState};
 use bb_workshop::form::{self, BannerLevel, VISIBILITY_OPTIONS, WORKSHOP_TAGS};
-use bb_workshop::preflight::{CHANGELOG_MAX_BYTES, DESCRIPTION_MAX_BYTES, Check, Section, Severity};
+use bb_workshop::preflight::{CHANGELOG_MAX_BYTES, Check, DESCRIPTION_MAX_BYTES, Section, Severity};
 use titanium::prelude::*;
 
 use super::model::PublishModel;
@@ -14,12 +14,18 @@ use super::{BbBold, BbItalic, BbUnderline};
 type Model = Entity<PublishModel>;
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
 
-fn on<E: 'static>(m: &Model, f: impl Fn(&mut PublishModel, &mut Window, &mut Context<PublishModel>) + 'static) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+fn on<E: 'static>(
+    m: &Model,
+    f: impl Fn(&mut PublishModel, &mut Window, &mut Context<PublishModel>) + 'static,
+) -> impl Fn(&E, &mut Window, &mut App) + 'static {
     let m = m.clone();
     move |_: &E, window: &mut Window, cx: &mut App| m.update(cx, |model, cx| f(model, window, cx))
 }
 
-fn act(m: &Model, f: impl Fn(&mut PublishModel, &mut Window, &mut Context<PublishModel>) + 'static) -> impl Fn(&mut Window, &mut App) + 'static {
+fn act(
+    m: &Model,
+    f: impl Fn(&mut PublishModel, &mut Window, &mut Context<PublishModel>) + 'static,
+) -> impl Fn(&mut Window, &mut App) + 'static {
     let m = m.clone();
     move |window: &mut Window, cx: &mut App| m.update(cx, |model, cx| f(model, window, cx))
 }
@@ -61,7 +67,11 @@ impl PublishModel {
         );
         let (verb, primary): (String, Action) = match state {
             PublishState::Published { file_id, needs_legal_agreement } => {
-                let url = if needs_legal_agreement { flow::WORKSHOP_AGREEMENT_URL.to_owned() } else { bb_workshop::published::page_url(file_id) };
+                let url = if needs_legal_agreement {
+                    flow::WORKSHOP_AGREEMENT_URL.to_owned()
+                } else {
+                    bb_workshop::published::page_url(file_id)
+                };
                 let verb = if needs_legal_agreement { "Open Workshop agreement" } else { "Open Workshop page" };
                 (verb.into(), Box::new(move |_, cx: &mut App| cx.open_url(&url)))
             }
@@ -104,7 +114,11 @@ impl PublishModel {
         }
         if published {
             let needs = matches!(self.flow.state(), PublishState::Published { needs_legal_agreement: true, .. });
-            let glyph = if needs { Glyph::new(Icon::Warning, Some(Intent::Caution), "Warning") } else { Glyph::new(Icon::Check, Some(Intent::Positive), "Published") };
+            let glyph = if needs {
+                Glyph::new(Icon::Warning, Some(Intent::Caution), "Warning")
+            } else {
+                Glyph::new(Icon::Check, Some(Intent::Positive), "Published")
+            };
             return hstack()
                 .gap(Space::S2)
                 .align(Align::Center)
@@ -133,14 +147,20 @@ impl PublishModel {
             .enumerate()
             .filter(|(_, check)| self.banner_expanded || form::stands_out(check))
             .map(|(i, check)| {
-                let mut row = CheckRow::new(("check", i), severity_glyph(check.severity), check.title, check.detail.clone()).tooltip(check.tooltip.clone());
+                let mut row =
+                    CheckRow::new(("check", i), severity_glyph(check.severity), check.title, check.detail.clone())
+                        .tooltip(check.tooltip.clone());
                 for (n, action) in [&check.primary, &check.secondary].into_iter().flatten().enumerate() {
                     let kind = action.kind.clone();
                     let m = m.clone();
-                    row = row.action(Button::new(("check-action", i * 2 + n), action.label).size(ControlSize::Compact).on_click(move |_, window, cx| {
-                        let kind = kind.clone();
-                        m.update(cx, |model, cx| model.check_action(kind, window, cx));
-                    }));
+                    row = row.action(
+                        Button::new(("check-action", i * 2 + n), action.label).size(ControlSize::Compact).on_click(
+                            move |_, window, cx| {
+                                let kind = kind.clone();
+                                m.update(cx, |model, cx| model.check_action(kind, window, cx));
+                            },
+                        ),
+                    );
                 }
                 row.into_any_element()
             })
@@ -163,24 +183,32 @@ impl PublishModel {
             .iter()
             .map(|(name, v)| {
                 let (m, v) = (m.clone(), *v);
-                MenuEntry::item(*name, move |_, cx| m.update(cx, |model, cx| model.set_visibility(v, cx))).checked(v == self.visibility)
+                MenuEntry::item(*name, move |_, cx| m.update(cx, |model, cx| model.set_visibility(v, cx)))
+                    .checked(v == self.visibility)
             })
             .collect();
-        let title_row = hstack()
-            .gap(Space::S4)
-            .align(Align::Start)
-            .child(vstack().grow().gap(Space::S2).child(label("Title")).child(TextField::new(&self.title)).children(problem(&self.checks, Section::Title)))
-            .child(
-                vstack()
-                    .width(Width::FieldShort)
-                    .gap(Space::S2)
-                    .child(label("Visibility"))
-                    .child(MenuButton::new("visibility", form::visibility_label(self.visibility), visibility).outlined()),
-            );
+        let title_row =
+            hstack()
+                .gap(Space::S4)
+                .align(Align::Start)
+                .child(
+                    vstack()
+                        .grow()
+                        .gap(Space::S2)
+                        .child(label("Title"))
+                        .child(TextField::new(&self.title))
+                        .children(problem(&self.checks, Section::Title)),
+                )
+                .child(vstack().width(Width::FieldShort).gap(Space::S2).child(label("Visibility")).child(
+                    MenuButton::new("visibility", form::visibility_label(self.visibility), visibility).outlined(),
+                ));
         let description = self.description.read(cx).value();
         let changelog = self.changelog.read(cx).value();
         let format = |id: &'static str, name: &'static str, f: Format| {
-            Button::new(id, name).kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(on(m, move |model, window, cx| model.format_description(f, window, cx)))
+            Button::new(id, name)
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Compact)
+                .on_click(on(m, move |model, window, cx| model.format_description(f, window, cx)))
         };
         let toolbar = hstack()
             .gap(Space::S0_5)
@@ -193,21 +221,30 @@ impl PublishModel {
             .child(format("bb-quote", "Quote", Format::Quote))
             .child(format("bb-code", "Code", Format::Code));
         let copy = |id: &'static str, what: &'static str, value: SharedString| {
-            Button::new(id, "Copy").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(on(m, move |model, _, cx| {
-                if value.trim().is_empty() {
-                    model.show_status(format!("The {what} is empty"));
-                } else {
-                    cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
-                    model.show_status(format!("Copied the {what}"));
-                }
-                cx.notify();
-            }))
+            Button::new(id, "Copy").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(on(
+                m,
+                move |model, _, cx| {
+                    if value.trim().is_empty() {
+                        model.show_status(format!("The {what} is empty"));
+                    } else {
+                        cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
+                        model.show_status(format!("Copied the {what}"));
+                    }
+                    cx.notify();
+                },
+            ))
         };
         let (bold, italic, underline) = (m.clone(), m.clone(), m.clone());
         let editor = key_scope("BbCode", &self.bbcode_focus)
-            .on_action(move |_: &BbBold, w, cx| bold.update(cx, |model, cx| model.format_description(Format::Bold, w, cx)))
-            .on_action(move |_: &BbItalic, w, cx| italic.update(cx, |model, cx| model.format_description(Format::Italic, w, cx)))
-            .on_action(move |_: &BbUnderline, w, cx| underline.update(cx, |model, cx| model.format_description(Format::Underline, w, cx)))
+            .on_action(move |_: &BbBold, w, cx| {
+                bold.update(cx, |model, cx| model.format_description(Format::Bold, w, cx))
+            })
+            .on_action(move |_: &BbItalic, w, cx| {
+                italic.update(cx, |model, cx| model.format_description(Format::Italic, w, cx))
+            })
+            .on_action(move |_: &BbUnderline, w, cx| {
+                underline.update(cx, |model, cx| model.format_description(Format::Underline, w, cx))
+            })
             .child(TextArea::new(&self.description, AreaHeight::Tall).mono());
         let description_block = vstack()
             .gap(Space::S2)
@@ -221,7 +258,13 @@ impl PublishModel {
                     .child(copy("copy-description", "description", description.clone())),
             )
             .child(toolbar)
-            .child(hstack().gap(Space::S4).align(Align::Stretch).child(vstack().grow().child(editor)).child(self.preview_card()))
+            .child(
+                hstack()
+                    .gap(Space::S4)
+                    .align(Align::Stretch)
+                    .child(vstack().grow().child(editor))
+                    .child(self.preview_card()),
+            )
             .children(problem(&self.checks, Section::Description));
         let changelog_block = vstack()
             .gap(Space::S2)
@@ -241,12 +284,20 @@ impl PublishModel {
             hstack().gap(Space::S2).children(chunk.iter().enumerate().map(|(col, tag)| {
                 let i = row * 6 + col;
                 let m = m.clone();
-                vstack().grow().child(Checkbox::new(("tag", i), *tag, self.tags[i]).on_toggle(move |on, _, cx| m.update(cx, |model, cx| model.toggle_tag(i, on, cx))))
+                vstack().grow().child(
+                    Checkbox::new(("tag", i), *tag, self.tags[i])
+                        .on_toggle(move |on, _, cx| m.update(cx, |model, cx| model.toggle_tag(i, on, cx))),
+                )
             }))
         });
         let tags = vstack()
             .gap(Space::S2)
-            .child(hstack().justify(Justify::Between).child(label("Tags")).child(text(Text::Caption, form::tags_selected(selected)).fg(Fg::Muted)))
+            .child(
+                hstack()
+                    .justify(Justify::Between)
+                    .child(label("Tags"))
+                    .child(text(Text::Caption, form::tags_selected(selected)).fg(Fg::Muted)),
+            )
             .children(tag_rows);
         vstack().grow().gap(Space::S4).child(title_row).child(description_block).child(changelog_block).child(tags)
     }
@@ -278,7 +329,14 @@ impl PublishModel {
                 })
                 .collect(),
         };
-        panel(Surface::Sunken).grow().border(Border::Default).radius(Radius::Md).pad(Space::S3).gap(Space::S1_5).child(text(Text::Caption, "Preview").fg(Fg::Muted)).children(lines)
+        panel(Surface::Sunken)
+            .grow()
+            .border(Border::Default)
+            .radius(Radius::Md)
+            .pad(Space::S3)
+            .gap(Space::S1_5)
+            .child(text(Text::Caption, "Preview").fg(Fg::Muted))
+            .children(lines)
     }
 
     fn right_column(&self, m: &Model, cx: &App) -> Stack {
@@ -290,10 +348,14 @@ impl PublishModel {
             .enumerate()
             .map(|(i, p)| {
                 let m = m.clone();
-                MenuEntry::item(p.name.clone(), move |window, cx| m.update(cx, |model, cx| model.select_version(i, window, cx))).checked(i == self.active)
+                MenuEntry::item(p.name.clone(), move |window, cx| {
+                    m.update(cx, |model, cx| model.select_version(i, window, cx))
+                })
+                .checked(i == self.active)
             })
             .collect();
-        let can_delete = (self.profiles.profiles.len() <= 1).then_some("A project needs at least one Workshop version.");
+        let can_delete =
+            (self.profiles.profiles.len() <= 1).then_some("A project needs at least one Workshop version.");
         let manage = vec![
             MenuEntry::item("New version…", super::versions::prompt(m, super::versions::Prompt::New)),
             MenuEntry::item("Duplicate…", super::versions::prompt(m, super::versions::Prompt::Duplicate)),
@@ -308,7 +370,11 @@ impl PublishModel {
                 hstack()
                     .gap(Space::S2)
                     .child(vstack().grow().child(MenuButton::new("version", active.name.clone(), versions).outlined()))
-                    .child(MenuButton::new("manage-versions", "Manage Workshop versions", manage).icon(Icon::More).outlined()),
+                    .child(
+                        MenuButton::new("manage-versions", "Manage Workshop versions", manage)
+                            .icon(Icon::More)
+                            .outlined(),
+                    ),
             )
             .child(text(Text::Caption, form::workshop_id_label(&active.item())).fg(Fg::Muted));
         let thumb_path = self.thumbnail.read(cx).value().to_string();
@@ -322,7 +388,11 @@ impl PublishModel {
                     let window = model.window_handle();
                     model.picker = Some(cx.spawn(async move |this, cx| {
                         if let Some(path) = picked.await.and_then(|p| p.into_iter().next()) {
-                            window.update(cx, |_, window, cx| this.update(cx, |model, cx| model.set_thumbnail(path, window, cx))).ok();
+                            window
+                                .update(cx, |_, window, cx| {
+                                    this.update(cx, |model, cx| model.set_thumbnail(path, window, cx))
+                                })
+                                .ok();
                         }
                     }));
                 });
@@ -336,15 +406,20 @@ impl PublishModel {
             .children(problem(&self.checks, Section::Thumbnail));
         let rows = self.gallery.iter().enumerate().map(|(i, path)| {
             let m = m.clone();
-            let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
             ListRow::new(("gallery", i), name)
                 .detail(path.clone())
                 .leading(Thumbnail::new(("gallery-thumb", i), Some(path.into()), ThumbSize::Small, "Gallery image"))
                 .selected(self.gallery_selected == Some(i))
-                .on_click(move |_, cx| m.update(cx, |model, cx| {
-                    model.gallery_selected = Some(i);
-                    cx.notify();
-                }))
+                .on_click(move |_, cx| {
+                    m.update(cx, |model, cx| {
+                        model.gallery_selected = Some(i);
+                        cx.notify();
+                    })
+                })
         });
         let add = {
             let m = m.clone();
@@ -361,18 +436,28 @@ impl PublishModel {
             })
         };
         let mut remove = Button::new("remove-gallery", "Remove");
-        remove = if self.gallery_selected.is_some() { remove.on_click(on(m, |model, _, cx| model.remove_gallery(cx))) } else { remove.disabled("Choose an image first.") };
+        remove = if self.gallery_selected.is_some() {
+            remove.on_click(on(m, |model, _, cx| model.remove_gallery(cx)))
+        } else {
+            remove.disabled("Choose an image first.")
+        };
         let mut open_media = IconButton::new("open-media", Icon::Folder, "Open the Workshop media folder");
         open_media = match &self.media_folder {
             Some(folder) => {
                 let folder = folder.clone();
                 open_media.on_click(move |_, _, cx| cx.open_with_system(&folder))
             }
-            None => open_media.disabled("This project has no workshop_media folder yet. Pulling from the Workshop creates it."),
+            None => open_media
+                .disabled("This project has no workshop_media folder yet. Pulling from the Workshop creates it."),
         };
         let gallery = vstack()
             .gap(Space::S2)
-            .child(hstack().justify(Justify::Between).child(label("Gallery images")).child(text(Text::Caption, form::image_count(self.gallery.len())).fg(Fg::Muted)))
+            .child(
+                hstack()
+                    .justify(Justify::Between)
+                    .child(label("Gallery images"))
+                    .child(text(Text::Caption, form::image_count(self.gallery.len())).fg(Fg::Muted)),
+            )
             .child(panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S1).children(rows))
             .child(hstack().gap(Space::S2).child(add).child(remove).child(spacer()).child(open_media))
             .children(problem(&self.checks, Section::Gallery));

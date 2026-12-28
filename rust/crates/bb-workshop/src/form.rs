@@ -7,8 +7,24 @@ use crate::text::{n0, plural};
 
 /// The Workshop's tags, in the order the form lists them.
 pub const WORKSHOP_TAGS: [&str; 18] = [
-    "Animation", "Audio", "Character", "Map", "Mod", "Mode", "Model", "Multiplayer", "Scorestreak", "Skin",
-    "Specialist", "Texture", "UI", "Vehicle", "Visual Effect", "Weapon", "WIP", "Zombies",
+    "Animation",
+    "Audio",
+    "Character",
+    "Map",
+    "Mod",
+    "Mode",
+    "Model",
+    "Multiplayer",
+    "Scorestreak",
+    "Skin",
+    "Specialist",
+    "Texture",
+    "UI",
+    "Vehicle",
+    "Visual Effect",
+    "Weapon",
+    "WIP",
+    "Zombies",
 ];
 
 /// The Visibility menu, in order.
@@ -117,7 +133,11 @@ pub fn image_count(count: usize) -> String {
 /// Under the version picker: "New Workshop item" or "Workshop ID 123".
 #[must_use]
 pub fn workshop_id_label(item: &WorkshopItem) -> String {
-    if item.publisher_id.trim().is_empty() { "New Workshop item".into() } else { format!("Workshop ID {}", item.publisher_id) }
+    if item.publisher_id.trim().is_empty() {
+        "New Workshop item".into()
+    } else {
+        format!("Workshop ID {}", item.publisher_id)
+    }
 }
 
 /// The primary button while editing.
@@ -209,7 +229,8 @@ mod tests {
 
     #[test]
     fn the_banner_counts_everything_and_shows_what_needs_you() {
-        let b = banner(&[check(Severity::Blocker, None), check(Severity::Blocker, None), check(Severity::Warning, None)]);
+        let b =
+            banner(&[check(Severity::Blocker, None), check(Severity::Blocker, None), check(Severity::Warning, None)]);
         assert_eq!(b.summary, "Can't publish \u{00B7} 2 issues to fix \u{00B7} 1 warning");
         assert_eq!(b.level, BannerLevel::Blocker);
         let b = banner(&[check(Severity::Warning, Some(Section::Thumbnail))]);
@@ -227,9 +248,15 @@ mod tests {
     fn bb_ws_05_version_names() {
         let profiles = vec![profile("stable", "Stable"), profile("canary", "Canary")];
         assert_eq!(validate_version_name("  ", &profiles, None).as_deref(), Some("Enter a name."));
-        assert_eq!(validate_version_name("stable", &profiles, None).as_deref(), Some("Another Workshop version already has this name."));
+        assert_eq!(
+            validate_version_name("stable", &profiles, None).as_deref(),
+            Some("Another Workshop version already has this name.")
+        );
         assert_eq!(validate_version_name("Stable", &profiles, Some("stable")), None);
-        assert_eq!(validate_version_name(&"x".repeat(41), &profiles, None).as_deref(), Some("Use 40 characters or fewer."));
+        assert_eq!(
+            validate_version_name(&"x".repeat(41), &profiles, None).as_deref(),
+            Some("Use 40 characters or fewer.")
+        );
         assert_eq!(default_new_version_name(&profiles), "Version");
         assert_eq!(default_new_version_name(&profiles[..1]), "Canary");
         assert_eq!(default_duplicate_name("Stable", &profiles), "Stable copy");
@@ -245,6 +272,9 @@ mod tests {
         assert_eq!(publish_verb(&item), "Create Workshop item");
         item.publisher_id = "42".into();
         assert_eq!(workshop_id_label(&item), "Workshop ID 42");
-        assert_eq!(local_time_of("2026-06-02T22:46:18.9961828+01:00"), Some(LocalTime { year: 2026, month: 6, day: 2, hour: 22, minute: 46 }));
+        assert_eq!(
+            local_time_of("2026-06-02T22:46:18.9961828+01:00"),
+            Some(LocalTime { year: 2026, month: 6, day: 2, hour: 22, minute: 46 })
+        );
     }
 }

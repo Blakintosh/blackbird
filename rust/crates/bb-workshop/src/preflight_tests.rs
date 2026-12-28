@@ -15,7 +15,8 @@ fn snapshot() -> PreflightSnapshot {
         zone_has_content: true,
         last_publish_prep: Some(LocalTime { year: 2026, month: 3, day: 5, hour: 9, minute: 7 }),
         ship_language: "All".into(),
-        xpak_count: 0, development_files: Vec::new(),
+        xpak_count: 0,
+        development_files: Vec::new(),
         project: ProjectFacts::Mod {
             zones: vec![ModZone { name: "core_mod".into(), selected: true, file_exists: true }],
         },
@@ -60,7 +61,8 @@ fn bb_ws_07_every_project_row_golden() {
         zone_has_content: false,
         last_publish_prep: None,
         ship_language: "english".into(),
-        xpak_count: 1234, development_files: Vec::new(),
+        xpak_count: 1234,
+        development_files: Vec::new(),
         project: ProjectFacts::Mod {
             zones: vec![
                 ModZone { name: "core_mod".into(), selected: true, file_exists: false },
@@ -89,7 +91,8 @@ fn bb_ws_07_missing_zone_map_rows_and_one_xpak() {
     let s = PreflightSnapshot {
         zone_exists: false,
         zone_has_content: false,
-        xpak_count: 1, development_files: Vec::new(),
+        xpak_count: 1,
+        development_files: Vec::new(),
         project: ProjectFacts::Map {
             name: "zm_demo".into(),
             zone_source_exists: false,
@@ -258,7 +261,8 @@ fn bb_ws_07_gather_reads_zone_content() {
         steam_detail: String::new(),
         last_publish_prep: None,
         ship_language: "All".into(),
-        xpak_count: 0, development_files: Vec::new(),
+        xpak_count: 0,
+        development_files: Vec::new(),
     };
     let s = gather(&input);
     assert!(s.zone_exists);

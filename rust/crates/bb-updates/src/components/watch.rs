@@ -129,20 +129,40 @@ pub enum ProbePurpose {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComponentEvent {
     /// The automatic check (`enabled` is Help > Updates' setting) or a check the user asked for.
-    Check { user_asked: bool, enabled: bool },
+    Check {
+        user_asked: bool,
+        enabled: bool,
+    },
     /// Whether a build or upload runs (`BusyReason`), while a check waits to start.
     BusyProbed(Option<String>),
     /// The checks finished: the updates found and the one-line summary.
-    Checked { updates: Vec<UpdateItem>, summary: String },
-    DownloadProgress { id: String, progress: f64 },
+    Checked {
+        updates: Vec<UpdateItem>,
+        summary: String,
+    },
+    DownloadProgress {
+        id: String,
+        progress: f64,
+    },
     /// A download finished: the bundle, or why not (a phrase: "the download stopped; check your connection").
-    Downloaded { id: String, result: Result<PathBuf, String> },
+    Downloaded {
+        id: String,
+        result: Result<PathBuf, String>,
+    },
     /// Install (all, or one component from its row).
-    Install { id: Option<String> },
+    Install {
+        id: Option<String>,
+    },
     /// What blocks installing now, as a sentence, or None.
-    BlockerProbed { purpose: ProbePurpose, blocker: Option<String> },
+    BlockerProbed {
+        purpose: ProbePurpose,
+        blocker: Option<String>,
+    },
     /// One component's install finished: None, or why it failed in a sentence.
-    Installed { id: String, error: Option<String> },
+    Installed {
+        id: String,
+        error: Option<String>,
+    },
     /// Later, Don't wait or Close.
     Later,
     /// The flyout closed.
@@ -152,13 +172,21 @@ pub enum ComponentEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComponentEffect {
     /// After `after`, ask whether a build or upload runs; answer [`ComponentEvent::BusyProbed`].
-    ProbeBusy { after: Duration },
+    ProbeBusy {
+        after: Duration,
+    },
     /// Clean leftovers and check every installed component; answer [`ComponentEvent::Checked`].
-    RunChecks { user_asked: bool },
+    RunChecks {
+        user_asked: bool,
+    },
     /// Download and verify; answer `DownloadProgress` then [`ComponentEvent::Downloaded`].
     Download(UpdateItem),
     /// After `after`, ask what blocks installing these; answer [`ComponentEvent::BlockerProbed`].
-    ProbeBlocker { ids: Vec<String>, after: Duration, purpose: ProbePurpose },
+    ProbeBlocker {
+        ids: Vec<String>,
+        after: Duration,
+        purpose: ProbePurpose,
+    },
     /// Install one; answer [`ComponentEvent::Installed`].
     Install(UpdateItem),
     Log(String),
@@ -247,7 +275,9 @@ impl ComponentUpdates {
                     item.progress = progress;
                 }
             }
-            ComponentEvent::Downloaded { id, result } if self.phase == P::Downloading && self.queue.first() == Some(&id) => {
+            ComponentEvent::Downloaded { id, result }
+                if self.phase == P::Downloading && self.queue.first() == Some(&id) =>
+            {
                 self.queue.remove(0);
                 if let Some(item) = self.item_mut(&id) {
                     match result {
@@ -287,7 +317,9 @@ impl ComponentUpdates {
                 }
             }
             ComponentEvent::BlockerProbed { purpose: ProbePurpose::Watch, blocker } => self.watch_tick(blocker, fx),
-            ComponentEvent::Installed { id, error } if self.phase == P::Installing && self.queue.first() == Some(&id) => {
+            ComponentEvent::Installed { id, error }
+                if self.phase == P::Installing && self.queue.first() == Some(&id) =>
+            {
                 self.queue.remove(0);
                 if let Some(item) = self.item_mut(&id) {
                     match error {
@@ -309,7 +341,10 @@ impl ComponentUpdates {
                 }
             }
             // A result for a phase that has moved on.
-            ComponentEvent::BusyProbed(_) | ComponentEvent::Checked { .. } | ComponentEvent::Downloaded { .. } | ComponentEvent::Installed { .. } => {}
+            ComponentEvent::BusyProbed(_)
+            | ComponentEvent::Checked { .. }
+            | ComponentEvent::Downloaded { .. }
+            | ComponentEvent::Installed { .. } => {}
         }
     }
 
@@ -383,7 +418,11 @@ impl ComponentUpdates {
         for item in self.items.iter_mut().filter(|i| i.state == ItemState::Failed && i.bundle_path.is_some()) {
             item.state = ItemState::Ready;
         }
-        fx.push(ComponentEffect::ProbeBlocker { ids, after: Duration::ZERO, purpose: ProbePurpose::Install { only: id } });
+        fx.push(ComponentEffect::ProbeBlocker {
+            ids,
+            after: Duration::ZERO,
+            purpose: ProbePurpose::Install { only: id },
+        });
     }
 
     fn start_watch(&mut self, fx: &mut Vec<ComponentEffect>) {
@@ -409,7 +448,8 @@ impl ComponentUpdates {
             self.apply_installs(targets, fx);
             return;
         }
-        let after = if blocker.is_none() && self.phase == P::Ready { self.intervals.poll * 3 } else { self.intervals.poll };
+        let after =
+            if blocker.is_none() && self.phase == P::Ready { self.intervals.poll * 3 } else { self.intervals.poll };
         fx.push(ComponentEffect::ProbeBlocker { ids: self.install_targets(None), after, purpose: ProbePurpose::Watch });
     }
 

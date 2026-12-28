@@ -9,13 +9,19 @@ use crate::settings_model::SettingsModel;
 use crate::updates::{Updates, UpdatesEvent};
 
 /// A click handler that sends `event` to Blackbird's updater.
-fn on_app<E: ?Sized>(updates: &Entity<Updates>, event: fn() -> UpdateEvent) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+fn on_app<E: ?Sized>(
+    updates: &Entity<Updates>,
+    event: fn() -> UpdateEvent,
+) -> impl Fn(&E, &mut Window, &mut App) + 'static {
     let updates = updates.clone();
     move |_, _, cx| updates.update(cx, |u, cx| u.app_event(event(), cx))
 }
 
 /// A click handler that sends `event` to the components' updater.
-fn on_comp<E: ?Sized>(updates: &Entity<Updates>, event: fn() -> ComponentEvent) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+fn on_comp<E: ?Sized>(
+    updates: &Entity<Updates>,
+    event: fn() -> ComponentEvent,
+) -> impl Fn(&E, &mut Window, &mut App) + 'static {
     let updates = updates.clone();
     move |_, _, cx| updates.update(cx, |u, cx| u.comp_event(event(), cx))
 }
@@ -76,7 +82,9 @@ fn app_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
                 ),
             )
     });
-    let blocked = app.is_install_blocked().then(|| text(Text::Caption, app.blocked_reason().unwrap_or("").to_string()).fg(Fg::Muted));
+    let blocked = app
+        .is_install_blocked()
+        .then(|| text(Text::Caption, app.blocked_reason().unwrap_or("").to_string()).fg(Fg::Muted));
     let actions = app.has_actions().then(|| {
         let installer = app.has_installer_link().then(|| {
             let url = app.installer_url().unwrap_or("").to_string();
@@ -100,27 +108,27 @@ fn app_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement {
             .align(Align::Center)
             .children(installer)
             .child(spacer())
-            .children(app.can_retry().then(|| Button::new("update-retry", "Retry").on_click(send(|| UpdateEvent::Retry))))
+            .children(
+                app.can_retry().then(|| Button::new("update-retry", "Retry").on_click(send(|| UpdateEvent::Retry))),
+            )
             .children((state == UpdateState::Ready).then(|| {
-                gate(Button::new("update-on-close", "Install on close")).on_click(send(|| UpdateEvent::InstallOnClose(true)))
+                gate(Button::new("update-on-close", "Install on close"))
+                    .on_click(send(|| UpdateEvent::InstallOnClose(true)))
             }))
             .children((state == UpdateState::InstallOnClose).then(|| {
-                Button::new("update-not-on-close", "Don't install on close").on_click(send(|| UpdateEvent::InstallOnClose(false)))
+                Button::new("update-not-on-close", "Don't install on close")
+                    .on_click(send(|| UpdateEvent::InstallOnClose(false)))
             }))
             .children(matches!(state, UpdateState::Ready | UpdateState::InstallOnClose).then(|| {
-                gate(Button::new("update-install", "Install now").kind(ButtonKind::Primary)).on_click(send(|| UpdateEvent::InstallNow))
+                gate(Button::new("update-install", "Install now").kind(ButtonKind::Primary))
+                    .on_click(send(|| UpdateEvent::InstallNow))
             }))
-            .children((state == UpdateState::Installed).then(|| {
-                Button::new("update-restart", "Restart now").kind(ButtonKind::Primary).on_click(restart)
-            }))
+            .children(
+                (state == UpdateState::Installed)
+                    .then(|| Button::new("update-restart", "Restart now").kind(ButtonKind::Primary).on_click(restart)),
+            )
     });
-    vstack()
-        .gap(Space::S3)
-        .child(header)
-        .children(progress)
-        .children(notes)
-        .children(blocked)
-        .children(actions)
+    vstack().gap(Space::S3).child(header).children(progress).children(notes).children(blocked).children(actions)
 }
 
 /// The components' chip (Dragon, Stock Library, Ultrasound), separate from Blackbird's own.
@@ -167,7 +175,9 @@ fn component_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement
             vstack()
                 .gap(Space::S0_5)
                 .child(text(Text::BodyStrong, item.title()))
-                .children(item.has_notes().then(|| text(Text::Caption, item.notes.clone().unwrap_or_default()).fg(Fg::Muted)))
+                .children(
+                    item.has_notes().then(|| text(Text::Caption, item.notes.clone().unwrap_or_default()).fg(Fg::Muted)),
+                )
                 .children(link.map(|url| {
                     hstack().child(
                         Button::new(SharedString::from(format!("notes-{}", item.id())), "Release notes")
@@ -185,7 +195,9 @@ fn component_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement
         }
         b.on_click(send(|| ComponentEvent::Install { id: None }))
     });
-    let later = comps.shows_later().then(|| Button::new("component-later", comps.later_text()).on_click(send(|| ComponentEvent::Later)));
+    let later = comps
+        .shows_later()
+        .then(|| Button::new("component-later", comps.later_text()).on_click(send(|| ComponentEvent::Later)));
     vstack()
         .gap(Space::S3)
         .child(header)
@@ -213,7 +225,8 @@ pub fn updates_menu(updates: &Entity<Updates>, settings: &Entity<SettingsModel>,
     entries.push(status);
     if app.shows_check_now() {
         let updates = updates.clone();
-        let item = MenuEntry::item(app.check_now_text(), move |_, cx| updates.update(cx, |u, cx| u.check_now(false, cx)));
+        let item =
+            MenuEntry::item(app.check_now_text(), move |_, cx| updates.update(cx, |u, cx| u.check_now(false, cx)));
         entries.push(item.disabled((!app.check_now_enabled()).then_some("Checking…")));
     }
     entries.push(MenuEntry::Separator);

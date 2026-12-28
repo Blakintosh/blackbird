@@ -48,7 +48,11 @@ impl InUseProbe for ProcessInUse {
 }
 
 /// The rule, with "is `name` running from `root`" injected.
-pub fn in_use_reason_with(root: &Path, specs: &[&'static ComponentSpec], running: &dyn Fn(&str, &Path) -> bool) -> Option<String> {
+pub fn in_use_reason_with(
+    root: &Path,
+    specs: &[&'static ComponentSpec],
+    running: &dyn Fn(&str, &Path) -> bool,
+) -> Option<String> {
     for spec in specs {
         if spec.process_names.iter().any(|name| running(name, root)) {
             return Some(
@@ -129,7 +133,11 @@ impl ComponentIo {
 
     /// The folder a component's files are relative to: the tools folder, or the game folder for Ultrasound.
     pub fn root_of(&self, spec: &ComponentSpec) -> PathBuf {
-        if spec.uses_game_folder && !self.game_path.is_empty() { PathBuf::from(&self.game_path) } else { PathBuf::from(self.root()) }
+        if spec.uses_game_folder && !self.game_path.is_empty() {
+            PathBuf::from(&self.game_path)
+        } else {
+            PathBuf::from(self.root())
+        }
     }
 
     pub fn exe_of(&self, spec: &ComponentSpec) -> PathBuf {
@@ -162,7 +170,9 @@ impl ComponentIo {
             }
             ComponentEffect::Download(item) => {
                 let id = item.id().to_string();
-                let result = self.download(&item, &mut |progress| send(ComponentEvent::DownloadProgress { id: id.clone(), progress }));
+                let result = self.download(&item, &mut |progress| {
+                    send(ComponentEvent::DownloadProgress { id: id.clone(), progress })
+                });
                 send(ComponentEvent::Downloaded { id, result });
             }
             ComponentEffect::ProbeBlocker { ids, after, purpose } => {
@@ -190,7 +200,8 @@ impl ComponentIo {
         if let Some(busy) = self.busy.busy_reason() {
             return Some(format!("{}. It installs when that finishes.", crate::text::capitalize(&busy)));
         }
-        let targets: Vec<&'static ComponentSpec> = specs().into_iter().filter(|s| ids.iter().any(|id| id == s.id)).collect();
+        let targets: Vec<&'static ComponentSpec> =
+            specs().into_iter().filter(|s| ids.iter().any(|id| id == s.id)).collect();
         // Each component is looked for under its own folder (Ultrasound's is the game folder).
         let mut roots: Vec<(PathBuf, Vec<&'static ComponentSpec>)> = Vec::new();
         for spec in targets {
@@ -253,7 +264,9 @@ impl ComponentIo {
             let how = if cli.started { format!("exit {}", cli.exit_code) } else { "didn't start".into() };
             self.log(&format!("{} has no update check ({how}); reading the release feed.", spec.display_name));
         }
-        let Some(current) = info.as_ref().and_then(|i| i.current.clone()).or_else(|| self.current_version_of(spec, exe)) else {
+        let Some(current) =
+            info.as_ref().and_then(|i| i.current.clone()).or_else(|| self.current_version_of(spec, exe))
+        else {
             self.log(&format!("{}: its version can't be read, so no update is offered.", spec.display_name));
             return Ok(None);
         };
@@ -265,7 +278,9 @@ impl ComponentIo {
     fn current_version_of(&self, spec: &ComponentSpec, exe: &Path) -> Option<String> {
         let mut text = if spec.id == "dragon" { self.dragon_info(exe).and_then(|i| i.version) } else { None };
         if text.is_none() {
-            text = crate::win32::version_info(exe).and_then(|v| v.product_version).map(|v| v.split('+').next().unwrap_or("").trim().to_string());
+            text = crate::win32::version_info(exe)
+                .and_then(|v| v.product_version)
+                .map(|v| v.split('+').next().unwrap_or("").trim().to_string());
         }
         if text.as_deref().is_none_or(str::is_empty) {
             let entry = self.registry.entry(&self.game_path, spec.id);
@@ -297,16 +312,39 @@ impl ComponentIo {
     pub fn write_blackbird_entry(&self, version: &str, use_dragon: bool) {
         let dragon = self.dragon_state();
         let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        let inputs = super::registry::EntryInputs { install: &self.game_path, version, exe_path: &exe, use_dragon, dragon: &dragon };
+        let inputs = super::registry::EntryInputs {
+            install: &self.game_path,
+            version,
+            exe_path: &exe,
+            use_dragon,
+            dragon: &dragon,
+        };
         super::registry::ComponentRegistry::new(self.registry.clone()).write(&inputs, chrono::Utc::now());
     }
 
     /// Notes how a project's link went in Blackbird's registry entry (BB-DRAG-06). Best effort.
-    pub fn record_link(&self, version: &str, use_dragon: bool, project: &str, outcome: &bb_core::build::command::LinkOutcome) {
+    pub fn record_link(
+        &self,
+        version: &str,
+        use_dragon: bool,
+        project: &str,
+        outcome: &bb_core::build::command::LinkOutcome,
+    ) {
         let dragon = self.dragon_state();
         let exe = std::env::current_exe().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        let inputs = super::registry::EntryInputs { install: &self.game_path, version, exe_path: &exe, use_dragon, dragon: &dragon };
-        super::registry::ComponentRegistry::new(self.registry.clone()).record_build(&inputs, project, outcome, chrono::Utc::now());
+        let inputs = super::registry::EntryInputs {
+            install: &self.game_path,
+            version,
+            exe_path: &exe,
+            use_dragon,
+            dragon: &dragon,
+        };
+        super::registry::ComponentRegistry::new(self.registry.clone()).record_build(
+            &inputs,
+            project,
+            outcome,
+            chrono::Utc::now(),
+        );
     }
 
     /// What `dragon -capabilities` says.
@@ -348,7 +386,13 @@ impl ComponentIo {
         Ok(path)
     }
 
-    fn download_part(&self, item: &UpdateItem, folder: &Path, part: &Path, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
+    fn download_part(
+        &self,
+        item: &UpdateItem,
+        folder: &Path,
+        part: &Path,
+        progress: &mut dyn FnMut(f64),
+    ) -> Result<(), String> {
         let stopped = || "the download stopped; check your connection".to_string();
         std::fs::create_dir_all(folder).map_err(|_| stopped())?;
         let location = Location::parse(&item.bundle_url).ok_or_else(stopped)?;
@@ -361,10 +405,12 @@ impl ComponentIo {
                 #[allow(clippy::cast_precision_loss)]
                 progress(if total > 0 { (received as f64 / total as f64).clamp(0.0, 1.0) } else { 0.0 });
             };
-            feed::download_to(&location, &mut out, &self.user_agent, item.bundle_size, &mut report).map_err(|e| match e {
-                FetchError::Status(code) => format!("the server answered {code}"),
-                _ => stopped(),
-            })?;
+            feed::download_to(&location, &mut out, &self.user_agent, item.bundle_size, &mut report).map_err(
+                |e| match e {
+                    FetchError::Status(code) => format!("the server answered {code}"),
+                    _ => stopped(),
+                },
+            )?;
         }
         progress(1.0);
         if feed::sha256_hex(part).map_err(|_| stopped())? != item.digest {
@@ -384,15 +430,22 @@ impl ComponentIo {
     /// or new files still waiting beside ones already swapped) is undone first, so its files are all one version.
     pub(super) fn recover(&self, spec: &ComponentSpec) {
         let beside = |target: &Path, suffix| crate::app::io::with_suffix(target, suffix);
-        let targets: Vec<PathBuf> =
-            spec.files.iter().map(|f| self.root_of(spec).join(normalize_bundle_path(f.path).replace('/', "\\"))).collect();
+        let targets: Vec<PathBuf> = spec
+            .files
+            .iter()
+            .map(|f| self.root_of(spec).join(normalize_bundle_path(f.path).replace('/', "\\")))
+            .collect();
         let has_old = |t: &PathBuf| beside(t, ".old").is_file();
         let cut_off = targets.iter().any(|t| has_old(t) && !t.is_file())
             || (targets.iter().any(has_old) && targets.iter().any(|t| beside(t, ".new").is_file()));
         if cut_off {
             for target in targets.iter().filter(|t| has_old(t)) {
                 if let Err(error) = std::fs::rename(beside(target, ".old"), target) {
-                    self.log(&format!("{}: an interrupted install left {} to put back: {error}", spec.display_name, target.display()));
+                    self.log(&format!(
+                        "{}: an interrupted install left {} to put back: {error}",
+                        spec.display_name,
+                        target.display()
+                    ));
                     // Kept for the next try.
                     return;
                 }
@@ -421,7 +474,9 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
 
 /// Ultrasound's detection rule over what the exe and the registry say.
 pub fn ultrasound_rule(info: &crate::win32::VersionInfo, registered_path: Option<&str>, exe: &Path) -> bool {
-    let has = |text: &Option<String>, word: &str| text.as_deref().is_some_and(|t| t.to_lowercase().contains(&word.to_lowercase()));
+    let has = |text: &Option<String>, word: &str| {
+        text.as_deref().is_some_and(|t| t.to_lowercase().contains(&word.to_lowercase()))
+    };
     if has(&info.product_name, ULTRASOUND.display_name) {
         return true;
     }
@@ -449,8 +504,10 @@ pub(crate) fn decide_update(
             Some(_) => {}
         }
     }
-    let (mut bundle_url, mut digest) = (info.as_ref().and_then(|i| i.bundle_url.clone()), info.as_ref().and_then(|i| i.digest.clone()));
-    let (mut notes, mut page) = (info.as_ref().and_then(|i| i.notes.clone()), info.as_ref().and_then(|i| i.page_url.clone()));
+    let (mut bundle_url, mut digest) =
+        (info.as_ref().and_then(|i| i.bundle_url.clone()), info.as_ref().and_then(|i| i.digest.clone()));
+    let (mut notes, mut page) =
+        (info.as_ref().and_then(|i| i.notes.clone()), info.as_ref().and_then(|i| i.page_url.clone()));
     let mut size = 0;
     if bundle_url.is_none() || digest.is_none() {
         // An answer without a bundle or its checksum can't be installed from; the feed's release has both.

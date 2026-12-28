@@ -20,7 +20,13 @@ impl SettingsModel {
     /// Loads settings synchronously. The file is small; this runs before the window opens.
     pub fn load() -> Self {
         let Some(data) = DataDir::from_env() else {
-            return SettingsModel { snapshot: Arc::new(Settings::default()), data: None, load_message: None, writer: None, failures: None };
+            return SettingsModel {
+                snapshot: Arc::new(Settings::default()),
+                data: None,
+                load_message: None,
+                writer: None,
+                failures: None,
+            };
         };
         data.migrate_legacy().ok();
         data.ensure().ok();
@@ -33,14 +39,22 @@ impl SettingsModel {
                 failed.try_send(error).ok();
             }
         });
-        let writer = match SettingsWriter::spawn(data.settings_file(), blocked, bb_services::settings::DEBOUNCE, Some(listener)) {
-            Ok(writer) => Some(writer),
-            Err(error) => {
-                load_message = Some(format!("Changes to settings won't be saved this time: {error}"));
-                None
-            }
-        };
-        SettingsModel { snapshot: Arc::new(loaded.settings), data: Some(data), load_message, writer, failures: Some(failures) }
+        let writer =
+            match SettingsWriter::spawn(data.settings_file(), blocked, bb_services::settings::DEBOUNCE, Some(listener))
+            {
+                Ok(writer) => Some(writer),
+                Err(error) => {
+                    load_message = Some(format!("Changes to settings won't be saved this time: {error}"));
+                    None
+                }
+            };
+        SettingsModel {
+            snapshot: Arc::new(loaded.settings),
+            data: Some(data),
+            load_message,
+            writer,
+            failures: Some(failures),
+        }
     }
 
     /// Applies an edit and schedules the save.

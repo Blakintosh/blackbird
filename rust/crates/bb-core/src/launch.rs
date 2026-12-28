@@ -52,7 +52,9 @@ impl RunTarget {
         let (fs_game, map) = match self {
             RunTarget::Map { map } => (map.as_str(), Some(map.as_str())),
             RunTarget::MapWithMod { map, mod_name } => (mod_name.as_str(), Some(map.as_str())),
-            RunTarget::ModOnRunMap { mod_name, run_map } => (mod_name.as_str(), (!run_map.is_empty()).then_some(run_map.as_str())),
+            RunTarget::ModOnRunMap { mod_name, run_map } => {
+                (mod_name.as_str(), (!run_map.is_empty()).then_some(run_map.as_str()))
+            }
         };
         let mut args = vec!["+set".to_string(), "fs_game".to_string(), fs_game.to_string()];
         if let Some(map) = map {
@@ -67,7 +69,9 @@ impl RunTarget {
         match self {
             RunTarget::Map { map } => map.clone(),
             RunTarget::MapWithMod { map, mod_name } => format!("{map} with {mod_name}"),
-            RunTarget::ModOnRunMap { mod_name, run_map } if run_map.is_empty() => format!("{mod_name} at the main menu"),
+            RunTarget::ModOnRunMap { mod_name, run_map } if run_map.is_empty() => {
+                format!("{mod_name} at the main menu")
+            }
             RunTarget::ModOnRunMap { mod_name, run_map } => format!("{mod_name} in {run_map}"),
         }
     }
@@ -202,23 +206,28 @@ pub enum LaunchResult {
     /// Windows started it but handed back no process.
     Untracked,
     /// `why` is ErrorText's sentence; `message` the exception's own text for the log.
-    Failed { why: String, message: String },
+    Failed {
+        why: String,
+        message: String,
+    },
 }
 
 /// `(status line, log line)` for a launch result. The status of a tracked offline launch is the game pill's.
 pub fn launch_result_texts(online: bool, result: &LaunchResult) -> (Option<String>, String) {
     match result {
-        LaunchResult::HandedToSteam => {
-            (Some("Launch handed to Steam.".into()), "[launcher] Steam handoff complete. Waiting for Black Ops III to start.\n".into())
-        }
+        LaunchResult::HandedToSteam => (
+            Some("Launch handed to Steam.".into()),
+            "[launcher] Steam handoff complete. Waiting for Black Ops III to start.\n".into(),
+        ),
         LaunchResult::Tracked => (None, "[launcher] Game process started and is being tracked.\n".into()),
         LaunchResult::Untracked => (
             Some("Black Ops III was started, but Blackbird can't track it. Close it from the game.".into()),
             "[launcher] Game started, but Windows didn't hand back a process to track.\n".into(),
         ),
-        LaunchResult::Failed { why, message } if online => {
-            (Some(format!("Couldn't hand the launch to Steam. {why}")), format!("[launcher] Steam launch failed: {message}\n"))
-        }
+        LaunchResult::Failed { why, message } if online => (
+            Some(format!("Couldn't hand the launch to Steam. {why}")),
+            format!("[launcher] Steam launch failed: {message}\n"),
+        ),
         LaunchResult::Failed { why, message } => {
             (Some(format!("Couldn't start Black Ops III. {why}")), format!("[launcher] Launch failed: {message}\n"))
         }
@@ -239,7 +248,11 @@ pub struct RunContext {
 
 impl RunContext {
     pub fn can_run(&self) -> bool {
-        !self.game_running && !self.build_running && self.has_project && self.can_launch && !self.run_map.as_ref().is_some_and(RunMapState::is_missing)
+        !self.game_running
+            && !self.build_running
+            && self.has_project
+            && self.can_launch
+            && !self.run_map.as_ref().is_some_and(RunMapState::is_missing)
     }
 
     /// Run's tooltip (BB-RUNMAP-01).
@@ -284,10 +297,13 @@ pub enum Selected {
 /// The run menu's groups for a selection, in order "Map with a mod", "Map only", "Mod on its run map"; empty
 /// groups are left out. One map gives just itself; one mod just its run map.
 pub fn run_targets(selection: &[Selected]) -> Vec<(&'static str, Vec<RunTarget>)> {
-    let maps: Vec<&str> = selection.iter().filter_map(|s| if let Selected::Map(m) = s { Some(m.as_str()) } else { None }).collect();
+    let maps: Vec<&str> =
+        selection.iter().filter_map(|s| if let Selected::Map(m) = s { Some(m.as_str()) } else { None }).collect();
     let mods: Vec<(&str, &str)> = selection
         .iter()
-        .filter_map(|s| if let Selected::Mod { name, run_map } = s { Some((name.as_str(), run_map.as_str())) } else { None })
+        .filter_map(|s| {
+            if let Selected::Mod { name, run_map } = s { Some((name.as_str(), run_map.as_str())) } else { None }
+        })
         .collect();
     let pairs: Vec<RunTarget> = maps
         .iter()

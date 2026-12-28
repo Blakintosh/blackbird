@@ -42,7 +42,10 @@ pub fn start() -> Option<Option<InstanceGuard>> {
 fn mutex_name() -> String {
     match std::env::var("BLACKBIRD_DATA_DIR").ok().filter(|d| !d.is_empty()) {
         Some(dir) => {
-            let hash = dir.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+            let hash = dir
+                .to_lowercase()
+                .bytes()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
             format!("{BLACKBIRD_MUTEX}.{hash:016x}")
         }
         None => BLACKBIRD_MUTEX.to_string(),

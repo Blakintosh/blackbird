@@ -193,10 +193,18 @@ impl Theme {
     #[must_use]
     pub fn effective(&self) -> Self {
         match self {
-            Self::Other(text) => [Self::System, Self::Graphite, Self::Slate, Self::Midnight, Self::Treyarch, Self::TreyarchLight, Self::Light]
-                .into_iter()
-                .find(|known| known.as_str().eq_ignore_ascii_case(text.trim()))
-                .unwrap_or(Self::System),
+            Self::Other(text) => [
+                Self::System,
+                Self::Graphite,
+                Self::Slate,
+                Self::Midnight,
+                Self::Treyarch,
+                Self::TreyarchLight,
+                Self::Light,
+            ]
+            .into_iter()
+            .find(|known| known.as_str().eq_ignore_ascii_case(text.trim()))
+            .unwrap_or(Self::System),
             known => known.clone(),
         }
     }

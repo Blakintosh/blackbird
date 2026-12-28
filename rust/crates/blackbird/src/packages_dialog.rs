@@ -44,7 +44,11 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let is_module = is_module.await;
             this.update_in(cx, |this, window, cx| {
-                if is_module { this.open_modules(Some(zip), window, cx) } else { this.open_packages(Some(zip), window, cx) }
+                if is_module {
+                    this.open_modules(Some(zip), window, cx)
+                } else {
+                    this.open_packages(Some(zip), window, cx)
+                }
             })
             .ok();
         })
@@ -191,7 +195,10 @@ impl Packages {
             cx,
             move |tools, activity| {
                 bb_packages::recover(tools)?;
-                anyhow::ensure!(!bb_modules::is_module_zip(&package), "This ZIP is a module. Install it from Tools > Modules…");
+                anyhow::ensure!(
+                    !bb_modules::is_module_zip(&package),
+                    "This ZIP is a module. Install it from Tools > Modules…"
+                );
                 bb_packages::inspect(tools, &package, activity)
             },
             |this, package| {
@@ -259,7 +266,10 @@ fn titled(package: &Package) -> String {
 /// Adds which files were left alone because the user has changed them.
 fn with_kept(mut text: String, removal: &Removal) -> SharedString {
     if !removal.kept.is_empty() {
-        text.push_str(&format!(" {} changed since the install, so you still have your copy.", files(removal.kept.len())));
+        text.push_str(&format!(
+            " {} changed since the install, so you still have your copy.",
+            files(removal.kept.len())
+        ));
     }
     if let Some(folder) = &removal.backups {
         text.push_str(&format!(" The originals are in {}.", folder.display()));
@@ -278,7 +288,8 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
     }
     if state.installed.is_empty() {
         return body.child(
-            text(Text::Body, "No packages are installed. Choose Install a package…, or drop its ZIP on Blackbird.").fg(Fg::Muted),
+            text(Text::Body, "No packages are installed. Choose Install a package…, or drop its ZIP on Blackbird.")
+                .fg(Fg::Muted),
         );
     }
     let mut list = vstack().gap(Space::S0).scroll("installed-packages").max_height(ListHeight::Medium);
@@ -288,7 +299,8 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
         }
         let author = package.author.as_ref().map(|a| format!("{a} · ")).unwrap_or_default();
         let (packages, to_remove) = (packages.clone(), package.clone());
-        let remove = Button::new(SharedString::from(format!("remove-package-{i}")), "Remove").size(ControlSize::Compact);
+        let remove =
+            Button::new(SharedString::from(format!("remove-package-{i}")), "Remove").size(ControlSize::Compact);
         list = list.child(
             hstack()
                 .gap(Space::S2)
@@ -310,9 +322,17 @@ fn installed_list(state: &Packages, packages: &Entity<Packages>) -> Stack {
 fn confirm_remove(packages: &Entity<Packages>, package: &Package, window: &mut Window, cx: &mut App) {
     let (packages, package) = (packages.clone(), package.clone());
     let message = "What it added goes, and what it replaced comes back. Anything other packages use, or you've changed since, stays.";
-    titanium::overlay::confirm(window, cx, format!("Remove {}?", titled(&package)), message, Verb::new("Remove"), true, move |_, cx| {
-        packages.update(cx, |s, cx| s.remove(package.clone(), cx));
-    });
+    titanium::overlay::confirm(
+        window,
+        cx,
+        format!("Remove {}?", titled(&package)),
+        message,
+        Verb::new("Remove"),
+        true,
+        move |_, cx| {
+            packages.update(cx, |s, cx| s.remove(package.clone(), cx));
+        },
+    );
 }
 
 fn working(label: String, progress: Option<f32>) -> Stack {
@@ -331,8 +351,10 @@ fn show(packages: Entity<Packages>, window: &mut Window, cx: &mut App) {
                     .secondary("Install a package…", move |_, cx| pick.update(cx, |s, cx| s.pick(cx)))
                     .error(state.error.clone())
             }
-            View::Checking => DialogSpec::message("Packages", working("Checking the package…".into(), Some(progress)), "Cancel")
-                .on_close(move |_, _| stop.cancel()),
+            View::Checking => {
+                DialogSpec::message("Packages", working("Checking the package…".into(), Some(progress)), "Cancel")
+                    .on_close(move |_, _| stop.cancel())
+            }
             View::Removing => DialogSpec::message("Packages", working("Removing…".into(), None), "Close")
                 .lock_cancel(Some("Wait for the files to be put back".into())),
             View::Ready(ready) | View::Installing(ready) => {
@@ -341,9 +363,14 @@ fn show(packages: Entity<Packages>, window: &mut Window, cx: &mut App) {
                 let verb = Verb::new(if ready.package.installed.is_some() { "Update" } else { "Install" });
                 let title = format!("{} {}", info.name.trim(), info.version.as_deref().unwrap_or_default());
                 let install = packages.clone();
-                let mut spec = DialogSpec::new(title.trim_end().to_string(), summary::summary(ready, state, &packages), verb, move |_, cx| {
-                    install.update(cx, |s, cx| s.install(cx));
-                })
+                let mut spec = DialogSpec::new(
+                    title.trim_end().to_string(),
+                    summary::summary(ready, state, &packages),
+                    verb,
+                    move |_, cx| {
+                        install.update(cx, |s, cx| s.install(cx));
+                    },
+                )
                 .error(state.error.clone())
                 .busy(busy);
                 if let Some(author) = info.author.as_ref().filter(|a| !a.trim().is_empty()) {
@@ -352,12 +379,11 @@ fn show(packages: Entity<Packages>, window: &mut Window, cx: &mut App) {
                 if busy {
                     // Cancel stops the unpacking, and the dialog stays until everything is back as it was.
                     let label = if progress < 1.0 { "Unpacking…" } else { "Moving files into place…" };
-                    spec.status(vstack().width(Width::FieldMedium).child(working(label.into(), Some(progress)))).guard_close(
-                        move |_, _| {
+                    spec.status(vstack().width(Width::FieldMedium).child(working(label.into(), Some(progress))))
+                        .guard_close(move |_, _| {
                             stop.cancel();
                             false
-                        },
-                    )
+                        })
                 } else {
                     spec
                 }

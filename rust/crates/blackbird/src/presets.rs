@@ -88,12 +88,21 @@ pub fn presets_of(ps: &ProjectSettings) -> Vec<CorePreset> {
 }
 
 fn matching_candidates(ps: &ProjectSettings) -> Vec<CorePreset> {
-    ps.build_presets.iter().filter(|p| {
-        p.module_settings.iter().all(|(id, values)| values.iter().all(|(key, value)| {
-            // Never set is off.
-            ps.module_settings.get(id).and_then(|m| m.get(key)).map_or(*value == false, |current| current == value)
-        }))
-    }).map(to_core).collect()
+    ps.build_presets
+        .iter()
+        .filter(|p| {
+            p.module_settings.iter().all(|(id, values)| {
+                values.iter().all(|(key, value)| {
+                    // Never set is off.
+                    ps.module_settings
+                        .get(id)
+                        .and_then(|m| m.get(key))
+                        .map_or(*value == false, |current| current == value)
+                })
+            })
+        })
+        .map(to_core)
+        .collect()
 }
 
 /// The preset button's face: a matching preset's name, "All steps", or "Custom".
@@ -102,7 +111,11 @@ pub fn label(project: &Project, ps: &ProjectSettings) -> String {
 }
 
 impl Workbench {
-    fn edit_steps(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ProjectSettings, &ProjectSteps) -> ProjectSteps) {
+    fn edit_steps(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut ProjectSettings, &ProjectSteps) -> ProjectSteps,
+    ) {
         let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let key = project.key().to_string();
         self.settings.update(cx, |s, cx| {
@@ -154,20 +167,28 @@ impl Workbench {
                 for (id, values) in &values {
                     ps.module_settings.entry(id.clone()).or_default().extend(values.clone());
                 }
-                ps.build_presets = next.iter().map(|p| {
-                    if p.name.eq_ignore_ascii_case(&saved) {
-                        // Saving over one keeps what this Blackbird or this PC doesn't know about.
-                        let old = ps.build_presets.iter().find(|old| old.name.eq_ignore_ascii_case(&saved)).cloned();
-                        let (modules, extra) = old.map(|o| (o.module_settings, o.extra)).unwrap_or_default();
-                        let mut new = from_core(p);
-                        new.module_settings = modules;
-                        new.module_settings.extend(values.clone());
-                        new.extra = extra;
-                        new
-                    } else {
-                        ps.build_presets.iter().find(|old| old.name == p.name).cloned().unwrap_or_else(|| from_core(p))
-                    }
-                }).collect();
+                ps.build_presets = next
+                    .iter()
+                    .map(|p| {
+                        if p.name.eq_ignore_ascii_case(&saved) {
+                            // Saving over one keeps what this Blackbird or this PC doesn't know about.
+                            let old =
+                                ps.build_presets.iter().find(|old| old.name.eq_ignore_ascii_case(&saved)).cloned();
+                            let (modules, extra) = old.map(|o| (o.module_settings, o.extra)).unwrap_or_default();
+                            let mut new = from_core(p);
+                            new.module_settings = modules;
+                            new.module_settings.extend(values.clone());
+                            new.extra = extra;
+                            new
+                        } else {
+                            ps.build_presets
+                                .iter()
+                                .find(|old| old.name == p.name)
+                                .cloned()
+                                .unwrap_or_else(|| from_core(p))
+                        }
+                    })
+                    .collect();
             })
         });
         self.status = Some(format!("Saved build preset “{name}”.").into());
@@ -185,8 +206,9 @@ impl Workbench {
     pub(crate) fn prompt_save_build_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.projects.read(cx).active().cloned() else { return };
         let ps = self.settings.read(cx).snapshot.project_or_default(&project.key().to_string());
-        let suggested =
-            preset::matching(&matching_candidates(&ps), &steps_of(&project, &ps)).map(|p| p.name.clone()).unwrap_or_default();
+        let suggested = preset::matching(&matching_candidates(&ps), &steps_of(&project, &ps))
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         let bench = cx.entity();
         window.defer(cx, move |window, cx| open_save_prompt(bench, suggested, window, cx));
     }

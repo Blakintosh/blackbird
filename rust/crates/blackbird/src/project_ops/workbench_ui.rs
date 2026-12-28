@@ -56,7 +56,8 @@ impl Workbench {
     pub(crate) fn project_actions_button(&self, cx: &Context<Self>) -> Option<MenuButton> {
         let project = self.projects.read(cx).active()?;
         let ops = self.ops.read(cx);
-        let entries = project_actions(Self::run_from_menu(cx), project.kind, ops.favorite_label(cx), &|c| self.blocked(c, cx));
+        let entries =
+            project_actions(Self::run_from_menu(cx), project.kind, ops.favorite_label(cx), &|c| self.blocked(c, cx));
         Some(MenuButton::new("project-actions", "Project actions", entries).icon(Icon::More))
     }
 

@@ -11,7 +11,10 @@ fn bb_comp_01_install_hash_golden() {
     // Cross-checked with an independent FNV-1a 64 over the same bytes.
     let bo3 = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black Ops III";
     assert_eq!(fnv1a64_hex(bo3), "db50f330ab079a74");
-    assert_eq!(fnv1a64_hex("c:/program files (x86)/steam/steamapps/common/call of duty black ops iii\\"), "db50f330ab079a74");
+    assert_eq!(
+        fnv1a64_hex("c:/program files (x86)/steam/steamapps/common/call of duty black ops iii\\"),
+        "db50f330ab079a74"
+    );
     assert_eq!(fnv1a64_hex("D:\\Games\\BO3"), "5c6e47cba3f5e098");
     assert_eq!(fnv1a64_hex(""), "cbf29ce484222325");
 }
@@ -34,7 +37,10 @@ fn bb_comp_01_registry_root_and_entries() {
     let overridden = RegistryPaths::new(Some(Path::new("D:\\data")), Path::new("C:\\x"));
     assert_eq!(overridden.root, PathBuf::from("D:\\data\\BO3ModTools"));
     let hash = install_hash("D:\\Games\\BO3");
-    assert_eq!(paths.entry("D:\\Games\\BO3", "stocklib"), paths.root.join("components").join(&hash).join("stocklib.json"));
+    assert_eq!(
+        paths.entry("D:\\Games\\BO3", "stocklib"),
+        paths.root.join("components").join(&hash).join("stocklib.json")
+    );
     assert_eq!(paths.stock_db("D:\\Games\\BO3"), paths.root.join("stock").join(&hash).join("stock.db"));
     assert_eq!(paths.update_cache("dragon"), paths.root.join("updates").join("dragon.json"));
 }
@@ -56,7 +62,13 @@ fn bb_comp_02_entry_golden() {
     let install_path = install.path().to_string_lossy().into_owned();
     let mut registry = ComponentRegistry::new(RegistryPaths::new(Some(data.path()), Path::new("unused")));
     let d = dragon();
-    let inputs = EntryInputs { install: &install_path, version: "0.4.4", exe_path: "C:\\BO3\\bin\\modlauncher.exe", use_dragon: true, dragon: &d };
+    let inputs = EntryInputs {
+        install: &install_path,
+        version: "0.4.4",
+        exe_path: "C:\\BO3\\bin\\modlauncher.exe",
+        use_dragon: true,
+        dragon: &d,
+    };
     let outcome = LinkOutcome { linker: Linker::Dragon, fell_back: false, exit_code: 0, ran: true };
     registry.record_build(&inputs, "zm_b", &outcome, at(1));
     let stock = LinkOutcome { linker: Linker::Stock, fell_back: true, exit_code: 195_100_673, ran: true };
@@ -120,7 +132,11 @@ fn bb_drag_06_keeps_old_builds_and_the_newest_hundred() {
     let paths = RegistryPaths::new(Some(data.path()), Path::new("unused"));
     let entry = paths.entry(&install_path, "blackbird");
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-    std::fs::write(&entry, r#"{"last_builds":{"Old":{"time":"2020-01-01T00:00:00.0000000Z","linker":"stock","extra":1},"bad":3}}"#).unwrap();
+    std::fs::write(
+        &entry,
+        r#"{"last_builds":{"Old":{"time":"2020-01-01T00:00:00.0000000Z","linker":"stock","extra":1},"bad":3}}"#,
+    )
+    .unwrap();
 
     let d = dragon();
     let inputs = EntryInputs { install: &install_path, version: "1", exe_path: "", use_dragon: false, dragon: &d };
@@ -153,7 +169,8 @@ fn bb_comp_02_skips_a_missing_install() {
     let data = tempfile::tempdir().unwrap();
     let mut registry = ComponentRegistry::new(RegistryPaths::new(Some(data.path()), Path::new("unused")));
     let d = dragon();
-    let inputs = EntryInputs { install: "C:\\definitely\\not\\here", version: "1", exe_path: "", use_dragon: true, dragon: &d };
+    let inputs =
+        EntryInputs { install: "C:\\definitely\\not\\here", version: "1", exe_path: "", use_dragon: true, dragon: &d };
     registry.write(&inputs, at(0));
     assert!(!data.path().join("BO3ModTools").exists());
 }

@@ -49,9 +49,7 @@ pub(super) fn load_and_open(ops: &mut ProjectOps, window: &mut Window, cx: &mut 
     let Some((game, tools)) = ops.install(cx) else { return };
     let text = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
     let install = bb_services::build_inputs::Install { game: text(game), tools: text(tools) };
-    let load = cx.guarded_spawn(async move {
-        (workshop_details(&folder), bb_services::modules::installed(&install))
-    });
+    let load = cx.guarded_spawn(async move { (workshop_details(&folder), bb_services::modules::installed(&install)) });
     ops.details_load = Some(cx.spawn_in(window, async move |this, cx| {
         let details = load.await;
         this.update_in(cx, |ops, window, cx| {
@@ -105,9 +103,8 @@ fn open(
         let display = form::input_with(target.name.clone(), &display_value, window, cx);
         let category = form::input_with(settings_edits::default_category(target.kind), &category, window, cx);
         let notes_text = SharedString::from(ps.notes.trim().to_string());
-        let notes = cx.new(|cx| {
-            text_area("Reminders, publish to-dos, where you left off", window, cx).default_value(notes_text)
-        });
+        let notes = cx
+            .new(|cx| text_area("Reminders, publish to-dos, where you left off", window, cx).default_value(notes_text));
         InfoForm {
             ops,
             target: target.clone(),
@@ -233,14 +230,11 @@ impl InfoForm {
                 })
             }
         };
-        let folder =
-            hstack()
-                .gap(Space::S2)
-                .align(Align::Center)
-                .child(vstack().grow().child(
-                    super::folder_text(Text::Mono, &self.target.folder),
-                ))
-                .child(rename_button);
+        let folder = hstack()
+            .gap(Space::S2)
+            .align(Align::Center)
+            .child(vstack().grow().child(super::folder_text(Text::Mono, &self.target.folder)))
+            .child(rename_button);
 
         let body = vstack()
             .gap(Space::S4)
@@ -291,15 +285,24 @@ impl InfoForm {
             let label = c.setting.label.clone();
             let input = input.clone();
             rows = match c.setting.kind {
-                bb_modules::SettingType::Boolean => rows.child(Checkbox::new(id, label, value=="true")
-                    .on_toggle(move |v, window, cx| input.update(cx, |i,cx| i.set_value(v.to_string(), window, cx)))),
+                bb_modules::SettingType::Boolean => {
+                    rows.child(Checkbox::new(id, label, value == "true").on_toggle(move |v, window, cx| {
+                        input.update(cx, |i, cx| i.set_value(v.to_string(), window, cx))
+                    }))
+                }
                 bb_modules::SettingType::Enum => {
-                    let entries = c.setting.values.iter().map(|choice| {
-                        let (input, next) = (input.clone(), choice.clone());
-                        MenuEntry::item(choice.clone(), move |window, cx| {
-                            input.update(cx, |i,cx| i.set_value(next.clone(), window, cx))
-                        }).checked(*choice == value)
-                    }).collect();
+                    let entries = c
+                        .setting
+                        .values
+                        .iter()
+                        .map(|choice| {
+                            let (input, next) = (input.clone(), choice.clone());
+                            MenuEntry::item(choice.clone(), move |window, cx| {
+                                input.update(cx, |i, cx| i.set_value(next.clone(), window, cx))
+                            })
+                            .checked(*choice == value)
+                        })
+                        .collect();
                     rows.child(Field::new(label, MenuButton::new(id, value, entries).outlined()))
                 }
                 _ => rows.child(Field::new(label, TextField::new(&input))),

@@ -66,15 +66,27 @@ mod tests {
 
     #[test]
     fn bb_batch_02_step_summaries_and_skips() {
-        let steps = MapSteps { compile: true, compile_mode: CompileMode::Full, light: true, light_quality: LightQuality::High, link: true };
+        let steps = MapSteps {
+            compile: true,
+            compile_mode: CompileMode::Full,
+            light: true,
+            light_quality: LightQuality::High,
+            link: true,
+        };
         let map = ProjectSteps::Map { name: "zm_a".into(), steps };
         assert_eq!(step_summary(&map, "english"), "Compile · Light (high) · Link · English");
         assert_eq!(skipped(&map), None);
         let zone = |name: &str, checked| Zone { mod_name: "m".into(), name: name.into(), checked };
         let mod_with = |link, zones| ProjectSteps::Mod { name: "m".into(), link, zones };
-        assert_eq!(step_summary(&mod_with(true, vec![zone("core", true), zone("extra", false), zone("guns", true)]), "All"), "Link core, guns · All languages");
+        assert_eq!(
+            step_summary(&mod_with(true, vec![zone("core", true), zone("extra", false), zone("guns", true)]), "All"),
+            "Link core, guns · All languages"
+        );
         assert_eq!(skipped(&mod_with(false, vec![zone("core", true)])), Some("Skipped: Link is off"));
         assert_eq!(skipped(&mod_with(true, vec![zone("core", false)])), Some("Skipped: no zone is ticked"));
-        assert_eq!(skipped(&ProjectSteps::Map { name: "zm_a".into(), steps: MapSteps::default() }), Some("Skipped: no steps are ticked"));
+        assert_eq!(
+            skipped(&ProjectSteps::Map { name: "zm_a".into(), steps: MapSteps::default() }),
+            Some("Skipped: no steps are ticked")
+        );
     }
 }

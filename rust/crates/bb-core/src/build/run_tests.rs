@@ -1,6 +1,6 @@
 use super::*;
-use crate::build::dragon::{EXIT_INTERNAL, EXIT_OUTPUTS_HELD, EXIT_STOCK_CARRY, EXIT_UNSUPPORTED, StockDependency};
 use crate::build::crucible::Compiler;
+use crate::build::dragon::{EXIT_INTERNAL, EXIT_OUTPUTS_HELD, EXIT_STOCK_CARRY, EXIT_UNSUPPORTED, StockDependency};
 use crate::build::plan::{DragonSetup, PlanInputs, Purpose, plan};
 use crate::build::steps::{MapSteps, ProjectSteps};
 use crate::dvars::LaunchConfig;
@@ -8,8 +8,10 @@ use crate::dvars::LaunchConfig;
 const RUN: RunId = RunId(7);
 
 fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan {
-    let project = ProjectSteps::Map { name: name.into(), steps: MapSteps { compile, link: true, ..MapSteps::default() } };
-    let carry_of = move |_: &str, _: &str| carry.then(|| StockDependency { marker: "m".into(), assets: 2, sound_aliases: 0 });
+    let project =
+        ProjectSteps::Map { name: name.into(), steps: MapSteps { compile, link: true, ..MapSteps::default() } };
+    let carry_of =
+        move |_: &str, _: &str| carry.then(|| StockDependency { marker: "m".into(), assets: 2, sound_aliases: 0 });
     let inputs = PlanInputs {
         modules: Default::default(),
         game_path: "C:\\BO3",
@@ -17,7 +19,11 @@ fn map_plan(name: &str, dragon: bool, carry: bool, compile: bool) -> ProjectPlan
         project: &project,
         purpose: Purpose::Build { language: "english".into(), run: None },
         config: LaunchConfig::Dev,
-        dragon: DragonSetup { use_dragon: dragon, exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe"), runtime_modules: true },
+        dragon: DragonSetup {
+            use_dragon: dragon,
+            exe: dragon.then_some("C:\\BO3\\bin\\dragon.exe"),
+            runtime_modules: true,
+        },
         compiler: Compiler::default(),
         stock_carry: &carry_of,
         stock_anyway: &[],
@@ -102,7 +108,9 @@ fn bb_build_06_gate_skips_or_runs_gdtdb() {
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", false, false, false)], None);
     assert!(sim.effects.contains(&BuildEffect::CheckGate { key: key(0, 0) }));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
-    assert!(sim.log("map:zm_a").contains("\n[launcher] No GDT changes since the last gdtdb update, so it was skipped.\n"));
+    assert!(
+        sim.log("map:zm_a").contains("\n[launcher] No GDT changes since the last gdtdb update, so it was skipped.\n")
+    );
     assert_eq!(sim.spawns(), vec![("C:\\BO3\\bin\\linker_modtools.exe".to_string(), false)]);
     // The stock link names its linker, then its command line.
     assert!(sim.log("map:zm_a").ends_with(
@@ -140,7 +148,8 @@ fn bb_build_09_dragon_unsupported_inserts_the_stock_linker() {
         let mut sim = Sim::start(build(false), vec![map_plan("zm_a", true, false, false)], None);
         sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
         assert!(matches!(sim.effects.last(), Some(BuildEffect::ProbeDragon { .. })));
-        let info = crate::build::dragon::parse_capabilities(r#"{"version":"1.0.0","commit":"abc","build_date":"1 Oct 2026"}"#);
+        let info =
+            crate::build::dragon::parse_capabilities(r#"{"version":"1.0.0","commit":"abc","build_date":"1 Oct 2026"}"#);
         let probe = DragonProbe { info, written: None, dev_build: false, supports_progress: true };
         sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe });
         assert!(sim.log("map:zm_a").contains("\n^4Dragon 1.0.0 (abc, built 1 Oct 2026)\n\nC:\\BO3\\bin\\dragon.exe -language english -modsource zm_a -debug -env dev\n"));
@@ -150,15 +159,28 @@ fn bb_build_09_dragon_unsupported_inserts_the_stock_linker() {
             "\n[launcher] Dragon can't link this yet (exit 0x{code:08X}), so the stock linker is linking it.\n"
         )));
         // The fallback has no header of its own.
-        assert!(sim.log("map:zm_a").ends_with("\nC:\\BO3\\bin\\linker_modtools.exe -language english -modsource zm_a\n"));
+        assert!(
+            sim.log("map:zm_a").ends_with("\nC:\\BO3\\bin\\linker_modtools.exe -language english -modsource zm_a\n")
+        );
         sim.exit(0, 2, 0, &[]);
         assert_eq!(sim.results(), vec![("map:zm_a".to_string(), BuildStatus::Succeeded)]);
-        let links: Vec<LinkOutcome> = sim.effects.iter().filter_map(|e| match e {
-            BuildEffect::RecordLink { outcome, .. } => Some(*outcome),
-            _ => None,
-        }).collect();
-        assert_eq!(links, vec![LinkOutcome { linker: crate::build::Linker::Stock, fell_back: true, exit_code: 0, ran: true }]);
-        let BuildEffect::PersistResult { result, .. } = sim.effects.iter().rev().find(|e| matches!(e, BuildEffect::PersistResult { .. })).unwrap() else { unreachable!() };
+        let links: Vec<LinkOutcome> = sim
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                BuildEffect::RecordLink { outcome, .. } => Some(*outcome),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            links,
+            vec![LinkOutcome { linker: crate::build::Linker::Stock, fell_back: true, exit_code: 0, ran: true }]
+        );
+        let BuildEffect::PersistResult { result, .. } =
+            sim.effects.iter().rev().find(|e| matches!(e, BuildEffect::PersistResult { .. })).unwrap()
+        else {
+            unreachable!()
+        };
         assert_eq!(result.linker_note.as_deref(), Some("linked with the stock linker (Dragon fell back)"));
         assert_eq!(result.duration_ms, 4_000);
     }
@@ -169,7 +191,10 @@ fn bb_build_09_carry_project_fails_instead_of_falling_back() {
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", true, true, false)], None);
     // Preflight: the carry project's Dragon must be able to carry.
     assert!(matches!(sim.effects.last(), Some(BuildEffect::ProbeDragon { key: k, .. }) if *k == key(0, 1)));
-    let carrying = DragonProbe { info: crate::build::dragon::parse_capabilities(r#"{"capabilities":["stock-carry"]}"#), ..DragonProbe::default() };
+    let carrying = DragonProbe {
+        info: crate::build::dragon::parse_capabilities(r#"{"capabilities":["stock-carry"]}"#),
+        ..DragonProbe::default()
+    };
     sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe: carrying.clone() });
     assert!(sim.effects.contains(&BuildEffect::CheckGate { key: key(0, 0) }));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
@@ -184,7 +209,9 @@ fn bb_build_09_carry_project_fails_instead_of_falling_back() {
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe: DragonProbe::default() });
     sim.exit(0, 1, EXIT_STOCK_CARRY, &[]);
-    assert!(sim.log("map:zm_a").contains("Dragon couldn't carry every stock asset this project uses (exit 0x0BB10003)."));
+    assert!(
+        sim.log("map:zm_a").contains("Dragon couldn't carry every stock asset this project uses (exit 0x0BB10003).")
+    );
     assert_eq!(sim.results()[0].1, BuildStatus::Failed);
 
     // 0x0BB10004: Dragon's own failed build, no fallback.
@@ -219,7 +246,9 @@ fn bb_build_13_outcomes_from_exit_codes_and_error_lines() {
     sim.exit(0, 1, 1, &["^1ERROR: bad asset", "done: 0m46.40s", "  "]);
     assert_eq!(sim.results()[0].1, BuildStatus::CompletedWithErrors);
     // Errors block the run.
-    assert!(sim.log("map:zm_a").ends_with("\nGame not launched because the build reported errors. Use Build & run (ignore errors) to launch anyway.\n"));
+    assert!(sim.log("map:zm_a").ends_with(
+        "\nGame not launched because the build reported errors. Use Build & run (ignore errors) to launch anyway.\n"
+    ));
     assert!(!sim.launched());
     // Exit 0 with a ^1 line: completed with errors; ignoring errors launches.
     let mut sim = Sim::start(build(true), vec![map_plan("zm_a", false, false, false)], Some(game()));
@@ -255,7 +284,10 @@ fn bb_build_14_run_after_build_and_just_run() {
     sim.send(BuildEvent::GameRunning(true));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.exit(0, 1, 0, &[]);
-    assert!(sim.log("map:zm_a").ends_with("\nBuild completed successfully.\n\nGame is already running; skipped launch step.\n"));
+    assert!(
+        sim.log("map:zm_a")
+            .ends_with("\nBuild completed successfully.\n\nGame is already running; skipped launch step.\n")
+    );
     // No steps + Build & run is just a run.
     let empty = ProjectPlan { key: "map:zm_a".into(), name: "zm_a".into(), steps: vec![] };
     let sim = Sim::start(build(false), vec![empty.clone()], Some(game()));
@@ -263,13 +295,26 @@ fn bb_build_14_run_after_build_and_just_run() {
     let sim = Sim::start(build(false), vec![empty.clone()], None);
     assert_eq!(sim.effects, vec![BuildEffect::Status("Select a project and at least one build step.".into())]);
     let mut running = Sim { state: BuildState { game_running: true, ..BuildState::default() }, effects: vec![] };
-    running.send(BuildEvent::Start { run: RUN, kind: build(false), projects: vec![empty], launch: Some(game()), at_ms: 0 });
-    assert_eq!(running.effects, vec![BuildEffect::Status("No build steps selected, and the game is already running.".into())]);
+    running.send(BuildEvent::Start {
+        run: RUN,
+        kind: build(false),
+        projects: vec![empty],
+        launch: Some(game()),
+        at_ms: 0,
+    });
+    assert_eq!(
+        running.effects,
+        vec![BuildEffect::Status("No build steps selected, and the game is already running.".into())]
+    );
 }
 
 #[test]
 fn bb_build_12_cancel_kills_and_marks_the_rest_not_built() {
-    let projects = vec![map_plan("zm_a", false, false, false), map_plan("zm_b", false, false, false), map_plan("zm_c", false, false, false)];
+    let projects = vec![
+        map_plan("zm_a", false, false, false),
+        map_plan("zm_b", false, false, false),
+        map_plan("zm_c", false, false, false),
+    ];
     let mut sim = Sim::start(build(false), projects, Some(game()));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.exit(0, 1, 0, &[]);
@@ -282,11 +327,14 @@ fn bb_build_12_cancel_kills_and_marks_the_rest_not_built() {
     assert!(sim.log("map:zm_b").ends_with("\nBuild cancelled.\n"));
     assert!(!sim.launched());
     let report = sim.state.last.clone().unwrap();
-    assert_eq!(report.results.iter().map(|(k, r)| (k.as_str(), r.as_ref().map(|r| r.status))).collect::<Vec<_>>(), vec![
-        ("map:zm_a", Some(BuildStatus::Succeeded)),
-        ("map:zm_b", Some(BuildStatus::Cancelled)),
-        ("map:zm_c", None),
-    ]);
+    assert_eq!(
+        report.results.iter().map(|(k, r)| (k.as_str(), r.as_ref().map(|r| r.status))).collect::<Vec<_>>(),
+        vec![
+            ("map:zm_a", Some(BuildStatus::Succeeded)),
+            ("map:zm_b", Some(BuildStatus::Cancelled)),
+            ("map:zm_c", None),
+        ]
+    );
     assert_eq!(report.summary(), "Built 3 projects · 1 succeeded · 1 cancelled · 1 not built");
     // A late event for the old run changes nothing.
     let before = sim.state.clone();
@@ -303,26 +351,42 @@ fn bb_build_12_cancel_kills_and_marks_the_rest_not_built() {
 
 #[test]
 fn bb_batch_05_batch_continues_past_failures_in_order() {
-    let projects = vec![map_plan("zm_a", false, false, false), map_plan("zm_b", false, false, false), map_plan("zm_c", false, false, false)];
+    let projects = vec![
+        map_plan("zm_a", false, false, false),
+        map_plan("zm_b", false, false, false),
+        map_plan("zm_c", false, false, false),
+    ];
     let mut sim = Sim::start(build(false), projects, Some(game()));
-    assert!(sim.effects.contains(&BuildEffect::BeginLog { project: "map:zm_a".into(), section: Some("1 of 3 · zm_a".into()) }));
+    assert!(
+        sim.effects
+            .contains(&BuildEffect::BeginLog { project: "map:zm_a".into(), section: Some("1 of 3 · zm_a".into()) })
+    );
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim.exit(0, 1, 5, &["crash"]);
-    assert!(sim.effects.contains(&BuildEffect::BeginLog { project: "map:zm_b".into(), section: Some("2 of 3 · zm_b".into()) }));
+    assert!(
+        sim.effects
+            .contains(&BuildEffect::BeginLog { project: "map:zm_b".into(), section: Some("2 of 3 · zm_b".into()) })
+    );
     sim.send(BuildEvent::GateChecked { key: key(1, 0), up_to_date: true });
     sim.exit(1, 1, 0, &["^1ERROR"]);
     sim.send(BuildEvent::GateChecked { key: key(2, 0), up_to_date: true });
     sim.exit(2, 1, 0, &[]);
-    assert_eq!(sim.results(), vec![
-        ("map:zm_a".to_string(), BuildStatus::Failed),
-        ("map:zm_b".to_string(), BuildStatus::CompletedWithErrors),
-        ("map:zm_c".to_string(), BuildStatus::Succeeded),
-    ]);
+    assert_eq!(
+        sim.results(),
+        vec![
+            ("map:zm_a".to_string(), BuildStatus::Failed),
+            ("map:zm_b".to_string(), BuildStatus::CompletedWithErrors),
+            ("map:zm_c".to_string(), BuildStatus::Succeeded),
+        ]
+    );
     // Each project's diagnostics are its own.
     assert_eq!(sim.state.last.as_ref().unwrap().results[2].1.as_ref().unwrap().errors, 0);
     // Without ignoring errors, a failed project keeps the game from running.
     assert!(!sim.launched());
-    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Built 3 projects · 1 succeeded · 1 with errors · 1 failed · zm_a · Link failed");
+    assert_eq!(
+        sim.state.last.as_ref().unwrap().summary(),
+        "Built 3 projects · 1 succeeded · 1 with errors · 1 failed · zm_a · Link failed"
+    );
 }
 
 #[test]
@@ -349,7 +413,11 @@ fn bb_batch_03_run_after_a_batch_needs_every_project_clean() {
 
 #[test]
 fn bb_drag_04_prepare_for_publish_run() {
-    let mut sim = Sim::start(BuildKind::PreparePublish { moved_xpaks: 2 }, vec![map_plan("zm_a", false, false, false)], Some(game()));
+    let mut sim = Sim::start(
+        BuildKind::PreparePublish { moved_xpaks: 2 },
+        vec![map_plan("zm_a", false, false, false)],
+        Some(game()),
+    );
     assert!(sim.log("map:zm_a").starts_with("Prepare for publish\nMoved 2 generated XPak files to the Recycle Bin.\nLinking all languages without launching the game.\n"));
     assert!(!sim.effects.iter().any(|e| matches!(e, BuildEffect::Status(_))));
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
@@ -357,14 +425,20 @@ fn bb_drag_04_prepare_for_publish_run() {
     assert_eq!(sim.results()[0].1, BuildStatus::PublishPrepWithErrors);
     assert!(sim.log("map:zm_a").ends_with("\nPrepare for publish completed, but errors were reported in the log.\n"));
     assert!(!sim.launched());
-    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Prepare for publish completed with errors · linked with the stock linker");
+    assert_eq!(
+        sim.state.last.as_ref().unwrap().summary(),
+        "Prepare for publish completed with errors · linked with the stock linker"
+    );
 }
 
 #[test]
 fn bb_build_17_progress_follows_the_current_step() {
     let mut sim = Sim::start(build(false), vec![map_plan("zm_a", true, false, false)], None);
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
-    sim.send(BuildEvent::DragonProbed { key: key(0, 1), probe: DragonProbe { supports_progress: true, ..DragonProbe::default() } });
+    sim.send(BuildEvent::DragonProbed {
+        key: key(0, 1),
+        probe: DragonProbe { supports_progress: true, ..DragonProbe::default() },
+    });
     let mut parser = crate::build::progress::ProgressParser::default();
     let event = parser.apply(r#"{"event":"progress","pct":50,"label":"Linking"}"#).unwrap();
     sim.send(BuildEvent::Progress { key: key(0, 0), event: event.clone() });
@@ -378,7 +452,8 @@ fn bb_build_17_progress_follows_the_current_step() {
 fn crucible_sim(progress: bool) -> Sim {
     let mut plan = map_plan("zm_a", false, false, true);
     plan.steps.truncate(2);
-    plan.steps[1].kind = StepKind::Compile(Compiler::Crucible { exe: String::new(), header: "^4Crucible 0.1.0".into(), progress });
+    plan.steps[1].kind =
+        StepKind::Compile(Compiler::Crucible { exe: String::new(), header: "^4Crucible 0.1.0".into(), progress });
     let mut sim = Sim::start(build(false), vec![plan], None);
     sim.send(BuildEvent::GateChecked { key: key(0, 0), up_to_date: true });
     sim
@@ -403,7 +478,10 @@ fn bb_cru_03_a_crucible_compile_opens_with_its_header_and_reports_progress_when_
 fn bb_cru_04_a_failed_crucible_compile_stands_and_says_how_to_switch() {
     let mut sim = crucible_sim(true);
     sim.exit(0, 1, 3, &["^1ERROR: something"]);
-    assert!(sim.log("map:zm_a").contains("Crucible stopped (exit 3). To use the stock compiler, choose cod2map64 beside Compile."));
+    assert!(
+        sim.log("map:zm_a")
+            .contains("Crucible stopped (exit 3). To use the stock compiler, choose cod2map64 beside Compile.")
+    );
     assert_eq!(sim.spawns().len(), 1, "cod2map64 doesn't run in its place");
     assert_eq!(sim.results(), vec![("map:zm_a".to_string(), BuildStatus::Failed)]);
 }

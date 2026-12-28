@@ -91,7 +91,9 @@ impl BuildSession {
                 Started::HandedToSteam => {
                     let given_up = move || newest.load(Ordering::Relaxed) != attempt;
                     let found = cx
-                        .guarded_spawn(async move { game::wait_for_steam_game(&folder, requested, game::steam_wait(), given_up) })
+                        .guarded_spawn(async move {
+                            game::wait_for_steam_game(&folder, requested, game::steam_wait(), given_up)
+                        })
                         .await;
                     if found.is_none() {
                         this.update(cx, |this, cx| {

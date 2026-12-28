@@ -229,7 +229,8 @@ mod tests {
 
     #[test]
     fn bb_build_01_command_lines_quote_whitespace_and_escape_quotes() {
-        let args = vec!["-loadFrom".to_string(), "C:\\Program Files\\x.map".to_string(), String::new(), "a\"b".to_string()];
+        let args =
+            vec!["-loadFrom".to_string(), "C:\\Program Files\\x.map".to_string(), String::new(), "a\"b".to_string()];
         assert_eq!(
             format_command("C:\\t\\bin\\cod2map64.exe", &args),
             "C:\\t\\bin\\cod2map64.exe -loadFrom \"C:\\Program Files\\x.map\" \"\" a\\\"b"

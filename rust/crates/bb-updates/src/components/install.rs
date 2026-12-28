@@ -99,7 +99,8 @@ impl ComponentIo {
         placed: &mut Vec<Placed>,
     ) -> io::Result<Option<String>> {
         let spec = item.spec;
-        let mut archive = zip::ZipArchive::new(std::fs::File::open(bundle)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(bundle)?)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         let prefix = format!("{}\\", root.to_string_lossy().trim_end_matches('\\')).to_lowercase();
         let mut entries = Vec::new();
         for index in 0..archive.len() {
@@ -108,7 +109,9 @@ impl ComponentIo {
                 continue;
             }
             let normalized = normalize_bundle_path(&name);
-            let Some(file) = spec.files.iter().find(|f| normalize_bundle_path(f.path).eq_ignore_ascii_case(&normalized)) else {
+            let Some(file) =
+                spec.files.iter().find(|f| normalize_bundle_path(f.path).eq_ignore_ascii_case(&normalized))
+            else {
                 self.log(&format!("{}: ignoring {name}, which {} doesn't install.", item.title(), spec.display_name));
                 continue;
             };
@@ -166,7 +169,9 @@ impl ComponentIo {
             return Some("didn't start".into());
         }
         match read_field(&result.output(), item.spec.verify_field) {
-            Some(said) if compare_versions(&said, &item.latest).is_ne() => Some(format!("reports {said}, not {}", item.latest)),
+            Some(said) if compare_versions(&said, &item.latest).is_ne() => {
+                Some(format!("reports {said}, not {}", item.latest))
+            }
             Some(_) => None,
             None => Some(format!("didn't say its version (exit {})", result.exit_code)),
         }

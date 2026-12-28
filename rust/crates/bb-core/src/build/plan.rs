@@ -275,14 +275,21 @@ impl Planner<'_, '_> {
         join(&[self.inputs.tools_path, "bin", "linker_modtools.exe"])
     }
 
-    fn stock_link(&self, project: String, carry: Option<StockDependency>, args: Vec<String>, description: &str) -> Step {
+    fn stock_link(
+        &self,
+        project: String,
+        carry: Option<StockDependency>,
+        args: Vec<String>,
+        description: &str,
+    ) -> Step {
         let dragon = self.inputs.dragon;
         let linker = self.stock_exe();
         let agreed = self.inputs.stock_anyway.iter().any(|link| link == description);
         let (header, carry, blocked) = match carry {
             Some(carry) if agreed => (Some(dragon::stock_anyway_header(&linker, Some(&carry))), None, None),
             Some(carry) => {
-                let why = dragon::carry_blocked_reason(true, dragon.use_dragon, dragon.exe.is_some(), true, Some(&carry));
+                let why =
+                    dragon::carry_blocked_reason(true, dragon.use_dragon, dragon.exe.is_some(), true, Some(&carry));
                 (None, Some(carry), why)
             }
             None => {
@@ -329,7 +336,8 @@ impl Planner<'_, '_> {
             modules: modules.need_dragon.clone(),
         };
         // The stock fallback gets the plain args: `linker_modtools.exe` doesn't know Dragon's.
-        let fallback = LinkStep { linker: Linker::Stock, fell_back: true, carry: None, modules: Vec::new(), ..link.clone() };
+        let fallback =
+            LinkStep { linker: Linker::Stock, fell_back: true, carry: None, modules: Vec::new(), ..link.clone() };
         let fallback = Step::new(
             Command::new(self.stock_exe(), args.clone(), description),
             StepKind::Link(fallback),

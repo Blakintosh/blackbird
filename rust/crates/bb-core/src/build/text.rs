@@ -63,11 +63,7 @@ pub fn group_thousands(n: i64) -> String {
 #[allow(clippy::cast_possible_truncation)]
 pub fn round_half_even(x: f64) -> i64 {
     let r = x.round();
-    if (x - x.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 {
-        (r - x.signum()) as i64
-    } else {
-        r as i64
-    }
+    if (x - x.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 { (r - x.signum()) as i64 } else { r as i64 }
 }
 
 /// `File.ReadAllLines` / `StreamReader.ReadLine`: lines end at `\r\n`, `\n` or `\r`; a final newline doesn't

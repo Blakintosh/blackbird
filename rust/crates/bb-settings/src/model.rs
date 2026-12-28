@@ -364,7 +364,8 @@ fn module_values_survive_uninstall_and_reload() {
     project.module_settings = serde_json::from_value(serde_json::json!({
         "future":{"unknown":[1,2],"custom":{"x":false}},
         "livewire":{"hotReload":true,"futureOption":"value"}
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(!project.holds_nothing());
     let saved = crate::to_json(&settings);
     assert_eq!(crate::parse(&saved).unwrap().projects, settings.projects);

@@ -7,8 +7,18 @@ use super::text::eq_ignore_case;
 
 /// The languages the linker takes, in the official launcher's order.
 pub const LANGUAGES: [&str; 12] = [
-    "english", "french", "italian", "spanish", "german", "portuguese", "russian", "polish", "japanese",
-    "traditionalchinese", "simplifiedchinese", "englisharabic",
+    "english",
+    "french",
+    "italian",
+    "spanish",
+    "german",
+    "portuguese",
+    "russian",
+    "polish",
+    "japanese",
+    "traditionalchinese",
+    "simplifiedchinese",
+    "englisharabic",
 ];
 
 pub const ALL: &str = "All";
@@ -16,14 +26,36 @@ pub const DEFAULT: &str = "Default";
 
 /// `BuildLanguageValues`: "All", then each language.
 pub const VALUES: [&str; 13] = [
-    ALL, "english", "french", "italian", "spanish", "german", "portuguese", "russian", "polish", "japanese",
-    "traditionalchinese", "simplifiedchinese", "englisharabic",
+    ALL,
+    "english",
+    "french",
+    "italian",
+    "spanish",
+    "german",
+    "portuguese",
+    "russian",
+    "polish",
+    "japanese",
+    "traditionalchinese",
+    "simplifiedchinese",
+    "englisharabic",
 ];
 
 /// The menu's labels, matching [`VALUES`].
 pub const LABELS: [&str; 13] = [
-    "All languages", "English", "French", "Italian", "Spanish", "German", "Portuguese", "Russian", "Polish", "Japanese",
-    "Traditional Chinese", "Simplified Chinese", "English Arabic",
+    "All languages",
+    "English",
+    "French",
+    "Italian",
+    "Spanish",
+    "German",
+    "Portuguese",
+    "Russian",
+    "Polish",
+    "Japanese",
+    "Traditional Chinese",
+    "Simplified Chinese",
+    "English Arabic",
 ];
 
 /// A launch config's saved build language.

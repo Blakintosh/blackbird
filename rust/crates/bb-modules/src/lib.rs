@@ -7,9 +7,9 @@ mod tests;
 mod zip_tests;
 use bb_core::build::modules::{LinkModule, ProjectModules, feature_variable};
 use bb_settings::ModuleSettings;
+pub use discover::{FIRST_PARTY, feed_url};
 use gsi_manifest::*;
 pub use gsi_manifest::{Placement, ProjectKind, SettingDecl, SettingType};
-pub use discover::{FIRST_PARTY, feed_url};
 pub use manager::*;
 use serde_json::{Value, json};
 use std::{
@@ -208,34 +208,39 @@ impl ContributionCatalogue {
                     switches,
                 }
             })
-            .chain(self.missing(ctx.settings).map(|(id, on)| ModuleState {
-                id: id.into(),
-                name: id.into(),
-                on: true,
-                has_options: false,
-                sits_out: None,
-                problem: Some(not_installed(id)),
-                switches: on
-                    .map(|setting| {
-                        let setting = SettingDecl {
-                            id: setting.into(),
-                            kind: SettingType::Boolean,
-                            scope: SettingScope::Project,
-                            default: Literal::Boolean(false),
-                            label: setting.into(),
-                            description: None,
-                            preset: false,
-                            values: Vec::new(),
-                        };
-                        Control::of(id, &setting, ctx.settings)
-                    })
-                    .collect(),
+            .chain(self.missing(ctx.settings).map(|(id, on)| {
+                ModuleState {
+                    id: id.into(),
+                    name: id.into(),
+                    on: true,
+                    has_options: false,
+                    sits_out: None,
+                    problem: Some(not_installed(id)),
+                    switches: on
+                        .map(|setting| {
+                            let setting = SettingDecl {
+                                id: setting.into(),
+                                kind: SettingType::Boolean,
+                                scope: SettingScope::Project,
+                                default: Literal::Boolean(false),
+                                label: setting.into(),
+                                description: None,
+                                preset: false,
+                                values: Vec::new(),
+                            };
+                            Control::of(id, &setting, ctx.settings)
+                        })
+                        .collect(),
+                }
             }))
             .collect()
     }
 
     /// Modules a project has on that aren't installed (another PC's, or removed since), with the switches that are on.
-    fn missing<'a>(&self, settings: &'a ModuleSettings) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str>)> {
+    fn missing<'a>(
+        &self,
+        settings: &'a ModuleSettings,
+    ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str>)> {
         settings
             .iter()
             .filter(|(id, values)| !self.installed.contains_key(*id) && values.values().any(|v| *v == true))
@@ -259,10 +264,15 @@ impl ContributionCatalogue {
         // With no capabilities at all, Dragon is off or missing, which the plan says better.
         let newer = |r: &Requirement| matches!(&r.need, Need::Capability(cap) if cap.to_string().starts_with("link.") && !self.supports(cap));
         if !self.capabilities.is_empty() && c.requires.iter().any(newer) {
-            return Some(format!("{name} needs a newer Dragon. Update it from Tools > Components, or turn {name} off."));
+            return Some(format!(
+                "{name} needs a newer Dragon. Update it from Tools > Components, or turn {name} off."
+            ));
         }
         let unknown = |r: &BuildRule| matches!(&r.effect, BuildEffect::LinkerFeature { feature, .. } if feature_variable(feature).is_none());
-        b.build.iter().any(unknown).then(|| format!("{name} needs a newer Blackbird. Update Blackbird, or turn {name} off."))
+        b.build
+            .iter()
+            .any(unknown)
+            .then(|| format!("{name} needs a newer Blackbird. Update Blackbird, or turn {name} off."))
     }
 
     fn matches(&self, ctx: Context<'_>, id: &str, b: &BlackbirdContribution, p: Option<&Predicate>) -> bool {
@@ -335,7 +345,8 @@ impl ContributionCatalogue {
                             .collect();
                         needs_dragon(&mut out, &target.name);
                         let version = self.managed.get(module.as_str()).cloned();
-                        let link = LinkModule { id: module.to_string(), name: target.name.clone(), version, options, runtime };
+                        let link =
+                            LinkModule { id: module.to_string(), name: target.name.clone(), version, options, runtime };
                         match out.modules.iter_mut().find(|m| m.id == link.id) {
                             Some(same) => same.options.extend(link.options),
                             None => out.modules.push(link),

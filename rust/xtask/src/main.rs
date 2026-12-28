@@ -2,7 +2,6 @@
 //!
 //! - `lint-selftest`: proves the app-tier clippy rules fire on `lint-fixtures/app-tier`.
 
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 

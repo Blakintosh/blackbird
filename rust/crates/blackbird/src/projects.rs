@@ -20,7 +20,10 @@ pub type ProjectMenu = Rc<dyn Fn(&Project, &App) -> Vec<MenuEntry>>;
 pub enum InstallState {
     #[default]
     Searching,
-    Ready { game: String, tools: String },
+    Ready {
+        game: String,
+        tools: String,
+    },
     NotFound,
 }
 
@@ -119,7 +122,8 @@ impl Projects {
         } else {
             s.last_active_project_key().into_iter().collect()
         };
-        self.selected = self.projects.iter().map(Project::key).filter(|k| wanted.iter().any(|w| w == k.as_str())).collect();
+        self.selected =
+            self.projects.iter().map(Project::key).filter(|k| wanted.iter().any(|w| w == k.as_str())).collect();
         if self.selected.is_empty()
             && let Some(first) = self.projects.first()
         {
@@ -139,9 +143,11 @@ impl Projects {
             match found.game_path {
                 Some(game) => {
                     let game = game.to_string_lossy().into_owned();
-                    let tools = found.tools_path.map(|t| t.to_string_lossy().into_owned()).unwrap_or_else(|| game.clone());
+                    let tools =
+                        found.tools_path.map(|t| t.to_string_lossy().into_owned()).unwrap_or_else(|| game.clone());
                     let projects = bo3::project::scan_projects(&game, &probe);
-                    let published = projects.iter().filter(|p| bb_fsops::is_published(&p.path)).map(Project::key).collect();
+                    let published =
+                        projects.iter().filter(|p| bb_fsops::is_published(&p.path)).map(Project::key).collect();
                     (InstallState::Ready { game, tools }, projects, published)
                 }
                 None => (InstallState::NotFound, Vec::new(), HashSet::new()),
@@ -164,7 +170,13 @@ impl Projects {
         self.published.contains(key)
     }
 
-    fn apply_scan(&mut self, install: InstallState, projects: Vec<Project>, published: HashSet<ProjectKey>, cx: &mut Context<Self>) {
+    fn apply_scan(
+        &mut self,
+        install: InstallState,
+        projects: Vec<Project>,
+        published: HashSet<ProjectKey>,
+        cx: &mut Context<Self>,
+    ) {
         let had_selection = !self.selected.is_empty();
         let first_scan = self.projects.is_empty();
         self.install = install.clone();
@@ -208,7 +220,16 @@ impl Projects {
         let on_disk: Vec<(bb_settings::ProjectType, &str)> = self
             .projects
             .iter()
-            .map(|p| (if p.kind == ProjectKind::Map { bb_settings::ProjectType::Map } else { bb_settings::ProjectType::Mod }, p.name.as_str()))
+            .map(|p| {
+                (
+                    if p.kind == ProjectKind::Map {
+                        bb_settings::ProjectType::Map
+                    } else {
+                        bb_settings::ProjectType::Mod
+                    },
+                    p.name.as_str(),
+                )
+            })
             .collect();
         let migration = bb_settings::migrate_name_only_keys(&snapshot, &on_disk);
         if !migration.changed {
@@ -266,7 +287,8 @@ impl Projects {
         if project.kind == ProjectKind::Map {
             return vec![project.name.clone()];
         }
-        let saved = self.settings.read(cx).snapshot.project(project.key().as_str()).and_then(|s| s.checked_zones.clone());
+        let saved =
+            self.settings.read(cx).snapshot.project(project.key().as_str()).and_then(|s| s.checked_zones.clone());
         project.zones.iter().map(|z| z.name.clone()).filter(|z| saved.as_ref().is_none_or(|s| s.contains(z))).collect()
     }
 
@@ -288,7 +310,10 @@ impl Projects {
 
     /// Visible projects in tree order.
     fn visible_keys(&self) -> Vec<ProjectKey> {
-        self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None }).collect()
+        self.rows
+            .iter()
+            .filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None })
+            .collect()
     }
 
     /// ↑↓ move to the next visible project; with Shift the range from the anchor grows or shrinks (BB-BATCH-01).
@@ -300,9 +325,11 @@ impl Projects {
         if order.is_empty() {
             return;
         }
-        let from = self.cursor.clone().filter(|c| self.selected.contains(c)).or_else(|| {
-            if delta > 0 { self.selected.last().cloned() } else { self.selected.first().cloned() }
-        });
+        let from = self
+            .cursor
+            .clone()
+            .filter(|c| self.selected.contains(c))
+            .or_else(|| if delta > 0 { self.selected.last().cloned() } else { self.selected.first().cloned() });
         let at = from.and_then(|k| order.iter().position(|o| o == &k));
         let next = match at {
             Some(i) => i.saturating_add_signed(delta).min(order.len() - 1),
@@ -350,7 +377,8 @@ impl Projects {
             s.update(cx, |s| {
                 if let Some((name, kind, key)) = &active {
                     s.last_active_project = name.clone();
-                    s.last_active_project_type = if *kind == ProjectKind::Map { ProjectTypeTag::Map } else { ProjectTypeTag::Mod };
+                    s.last_active_project_type =
+                        if *kind == ProjectKind::Map { ProjectTypeTag::Map } else { ProjectTypeTag::Mod };
                     s.recent_projects = bb_settings::push_recent_project(&s.recent_projects, key);
                 }
                 s.selected_projects = if selected.len() > 1 { selected } else { Vec::new() };
@@ -387,7 +415,8 @@ impl Projects {
 
     /// A project's group: its category, else Maps or Mods.
     fn group_of(&self, project: &Project, settings: &bb_settings::Settings) -> String {
-        let category = settings.project(project.key().as_str()).map(|s| s.category.trim().to_string()).unwrap_or_default();
+        let category =
+            settings.project(project.key().as_str()).map(|s| s.category.trim().to_string()).unwrap_or_default();
         if !category.is_empty() {
             category
         } else if project.kind == ProjectKind::Map {
@@ -424,9 +453,11 @@ impl Projects {
                 let p = &self.projects[i];
                 let ps = settings.project(p.key().as_str());
                 // Recent lists most recent first (C# `SortByRecent`); otherwise favourites first.
-                let recent = (self.scope == ProjectScope::Recent).then(|| project_filter::recent_rank(&settings, p.key().as_str()));
+                let recent = (self.scope == ProjectScope::Recent)
+                    .then(|| project_filter::recent_rank(&settings, p.key().as_str()));
                 let favourite = ps.is_some_and(|s| s.is_favorite);
-                let shown = ps.map(|s| s.display_name.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| p.name.clone());
+                let shown =
+                    ps.map(|s| s.display_name.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| p.name.clone());
                 (recent, !favourite, shown.to_lowercase())
             });
             let collapsed = self.is_collapsed(&group, cx) && !searching;
@@ -551,8 +582,11 @@ impl Projects {
                     }
                     self.anchor = Some(key);
                 } else if range && let Some(anchor) = self.anchor.clone() {
-                    let order: Vec<ProjectKey> =
-                        self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None }).collect();
+                    let order: Vec<ProjectKey> = self
+                        .rows
+                        .iter()
+                        .filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None })
+                        .collect();
                     let a = order.iter().position(|k| k == &anchor).unwrap_or(0);
                     let b = order.iter().position(|k| k == &key).unwrap_or(0);
                     self.selected = order[a.min(b)..=a.max(b)].to_vec();
@@ -561,7 +595,11 @@ impl Projects {
                     self.anchor = Some(key);
                 }
                 // Keep tree order (BB-BATCH-05 builds in this order).
-                let order: Vec<ProjectKey> = self.rows.iter().filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None }).collect();
+                let order: Vec<ProjectKey> = self
+                    .rows
+                    .iter()
+                    .filter_map(|r| if let Row::Item(i) = r { Some(self.projects[*i].key()) } else { None })
+                    .collect();
                 self.selected.sort_by_key(|k| order.iter().position(|o| o == k).unwrap_or(usize::MAX));
                 self.selection_changed(false, cx);
             }
@@ -608,7 +646,10 @@ fn cached_to_project(c: &bb_settings::CachedProject) -> Option<Project> {
     let zones = c
         .zone_files
         .iter()
-        .map(|f| Zone { name: std::path::Path::new(f).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), file: PathBuf::from(f) })
+        .map(|f| Zone {
+            name: std::path::Path::new(f).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            file: PathBuf::from(f),
+        })
         .collect();
     Some(Project { kind, name: c.name.clone(), path: PathBuf::from(&c.folder_path), zones })
 }
@@ -647,8 +688,12 @@ fn last_build_cell(ps: Option<&bb_settings::ProjectSettings>) -> Cell {
     let warnings = ps.last_build_warning_count;
     let plural = |n: i32, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
     match status {
-        BuildStatus::Failed | BuildStatus::PublishPrepFailed => Cell::Status { text: "Failed".into(), intent: Some(Intent::Danger) },
-        BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled => Cell::Status { text: "Cancelled".into(), intent: None },
+        BuildStatus::Failed | BuildStatus::PublishPrepFailed => {
+            Cell::Status { text: "Failed".into(), intent: Some(Intent::Danger) }
+        }
+        BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled => {
+            Cell::Status { text: "Cancelled".into(), intent: None }
+        }
         _ if errors > 0 => Cell::Status { text: plural(errors, "error").into(), intent: Some(Intent::Danger) },
         BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors => {
             Cell::Status { text: "With errors".into(), intent: Some(Intent::Danger) }

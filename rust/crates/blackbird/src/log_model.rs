@@ -17,7 +17,13 @@ pub struct LogModel {
 
 impl LogModel {
     pub fn new() -> Self {
-        LogModel { store: LogStore::new(), scroll: UniformListScrollHandle::new(), loading: false, load: None, switch_ms: Vec::new() }
+        LogModel {
+            store: LogStore::new(),
+            scroll: UniformListScrollHandle::new(),
+            loading: false,
+            load: None,
+            switch_ms: Vec::new(),
+        }
     }
 
     /// Loads `key`'s saved log in the background and swaps it in (BB-LOG-08). Replacing the task cancels a
@@ -35,7 +41,9 @@ impl LogModel {
         let started = bb_services::settings::SystemClock.now();
         // Behind any save still queued for it.
         let parse = cx.guarded_spawn(bb_services::writes::after_saves(move || {
-            LogStore::from_text(&bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default())
+            LogStore::from_text(
+                &bb_services::logs::read_saved_log(&bb_services::logs::data_dir(), &key).unwrap_or_default(),
+            )
         }));
         self.load = Some(cx.spawn(async move |this, cx| {
             let store = parse.await;
@@ -121,16 +129,13 @@ impl LogSource for LogModel {
         let visible = self.store.visible();
         if let Some(&line) = visible.get(row) {
             let line = line as usize;
-            let runs = self
-                .store
-                .line_runs(line)
-                .iter()
-                .map(|r| (r.start as usize..r.end as usize, tone(r.color)))
-                .collect();
+            let runs =
+                self.store.line_runs(line).iter().map(|r| (r.start as usize..r.end as usize, tone(r.color))).collect();
             return Some((line + 1, SharedString::from(self.store.line_text(line).to_string()), runs));
         }
         // The provisional partial line.
-        (row == visible.len()).then(|| (self.store.line_count() + 1, SharedString::from(self.store.pending_text()), Vec::new()))
+        (row == visible.len())
+            .then(|| (self.store.line_count() + 1, SharedString::from(self.store.pending_text()), Vec::new()))
     }
 
     fn placeholder(&self) -> Option<SharedString> {
