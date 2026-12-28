@@ -355,6 +355,12 @@ impl ProjectSettings {
             && self.run_options.is_empty()
             && self.quick_launch_map.is_empty()
     }
+
+    /// Whether a mod's build includes this zone: every one, until some are chosen.
+    #[must_use]
+    pub fn builds_zone(&self, zone: &str) -> bool {
+        self.checked_zones.as_ref().is_none_or(|chosen| chosen.iter().any(|c| c.eq_ignore_ascii_case(zone)))
+    }
 }
 
 #[test]

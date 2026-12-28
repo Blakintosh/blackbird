@@ -68,12 +68,8 @@ fn bb_ws_08_shortcuts() {
 }
 
 #[test]
-fn bb_ws_08_preview_empty_is_placeholder() {
-    assert_eq!(preview("  \n "), None);
-}
-
-#[test]
 fn bb_ws_08_preview_tokens() {
+    assert_eq!(preview("  \n "), None);
     let description = "[h1]Title[/h1]\r\nPlain [b]bold [i]both[/i][/b] [url=https://x]link[/url] [strike]s[/strike] [spoiler]p[/spoiler]\n[hr][/hr]\n[olist]\n[*] one\n[*] two\n[list]\n[*]inner\n[/list]\n[/olist]\n[quote]\nquoted\n[/quote]\n[code]x = [b]1[/b][/code]\n[noparse][b]raw[/b][/noparse]\n\n[*] loose";
     let lines = preview(description).unwrap();
     let got: Vec<_> = lines.iter().map(text_line).collect();

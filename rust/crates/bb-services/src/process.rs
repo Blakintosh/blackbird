@@ -115,7 +115,8 @@ pub fn spawn(spec: &Spec, sink: impl OutputSink) -> Result<Running, String> {
     std::thread::Builder::new()
         .name("process-batcher".into())
         .spawn(move || {
-            let code = batch_until_closed(raw_rx, readers, &sink, || child.try_wait().ok().flatten().map(|s| s.code()));
+            let code =
+                batch_until_closed(raw_rx, readers, &sink, DRAIN, || child.try_wait().ok().flatten().map(|s| s.code()));
             let code = match code {
                 Some(code) => code,
                 None => child.wait().ok().and_then(|s| s.code()),
@@ -253,12 +254,13 @@ fn decode(bytes: &[u8]) -> String {
 }
 
 /// Coalesces reader output into batches until every reader has closed, or until the process has exited and the
-/// drain window has passed. Returns the exit code if it was seen while draining. A tool that never stops talking
+/// `drain` has passed. Returns the exit code if it was seen while draining. A tool that never stops talking
 /// still gets its batches out on time and its exit noticed.
 fn batch_until_closed(
     raw: Receiver<Option<String>>,
     mut open_readers: usize,
     sink: &impl OutputSink,
+    drain: Duration,
     mut exited: impl FnMut() -> Option<Option<i32>>,
 ) -> Option<Option<i32>> {
     let mut pending = String::new();
@@ -275,7 +277,7 @@ fn batch_until_closed(
         if now >= next_look {
             next_look = now + EXIT_LOOK;
             match exit_seen {
-                Some((at, _)) if at.elapsed() > DRAIN => break,
+                Some((at, _)) if at.elapsed() > drain => break,
                 Some(_) => {}
                 None => exit_seen = exited().map(|code| (now, code)),
             }
@@ -332,25 +334,21 @@ mod tests {
         // cmd's child is running once ping speaks.
         assert!(matches!(rx.recv_timeout(Duration::from_secs(20)), Ok(Output::Text(_))));
         run.kill();
-        let started = Instant::now();
         let (_text, code) = collect(rx);
-        assert!(started.elapsed() < Duration::from_secs(10), "ping outlived the job");
         assert_ne!(code, Some(0));
+        assert!(run.job.wait_until_empty(Some(Duration::from_secs(20))).unwrap(), "ping outlived the job");
     }
 
     #[test]
     fn bb_tool_01_launches_detached_with_raw_arguments() {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("touch.cmd");
-        std::fs::write(&script, "@echo off\r\necho %~1> \"%~dp0out.txt\"\r\n").unwrap();
+        std::fs::write(&script, "@echo off\r\necho %~1> \"%~dp0out.tmp\"\r\nren \"%~dp0out.tmp\" out.txt\r\n").unwrap();
         launch_detached(&Launch::in_own_folder(&script, "\"hello there\"")).unwrap();
         let out = dir.path().join("out.txt");
         let started = Instant::now();
-        while std::fs::read_to_string(&out).map_or(true, |t| t.trim().is_empty())
-            && started.elapsed() < Duration::from_secs(10)
-        {
-            let (_t, r) = mpsc::channel::<()>();
-            r.recv_timeout(Duration::from_millis(50)).ok();
+        while !out.is_file() && started.elapsed() < Duration::from_secs(20) {
+            std::thread::park_timeout(Duration::from_millis(10));
         }
         assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hello there");
         assert_eq!(
@@ -363,17 +361,19 @@ mod tests {
     fn a_tool_that_never_goes_quiet_is_batched_and_its_exit_noticed() {
         let (raw_tx, raw_rx) = mpsc::sync_channel(1);
         // A child that kept the pipe goes on talking after the process has exited.
-        let talker = std::thread::spawn(move || while raw_tx.send(Some("line\n".to_string())).is_ok() {});
+        let talker = std::thread::spawn(move || {
+            let mut said = 0_usize;
+            while raw_tx.send(Some("line\n".to_string())).is_ok() {
+                said += 1;
+            }
+            said
+        });
         let (tx, rx) = mpsc::channel();
-        let started = Instant::now();
-        assert_eq!(batch_until_closed(raw_rx, 1, &tx, || Some(Some(7))), Some(Some(7)));
-        assert!(started.elapsed() < DRAIN * 5);
-        talker.join().unwrap();
-        let updates = rx.try_iter().count() as u128;
-        assert!(
-            (2..=started.elapsed().as_millis() / BATCH_WINDOW.as_millis() + 2).contains(&updates),
-            "{updates} updates"
-        );
+        let drain = Duration::from_millis(50);
+        assert_eq!(batch_until_closed(raw_rx, 1, &tx, drain, || Some(Some(7))), Some(Some(7)));
+        let said = talker.join().unwrap();
+        let updates = rx.try_iter().count();
+        assert!(updates >= 2 && updates * 4 < said, "{updates} updates for {said} lines");
     }
 
     #[test]

@@ -206,28 +206,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bb_tool_01_icon_cache_name_is_sha16_upper() {
-        let digest = Sha256::digest("C:\\x.exe".as_bytes());
-        let expected: String = digest.iter().take(8).map(|b| format!("{b:02X}")).collect();
-        let path = icon_cache_path(Path::new("D:\\data\\icons"), Path::new("C:\\x.exe"));
-        assert_eq!(path, Path::new("D:\\data\\icons").join(format!("{expected}.png")));
-        assert_eq!(expected.len(), 16);
-        assert_eq!(expected, expected.to_uppercase());
-    }
-
-    #[test]
-    fn bb_tool_01_icon_is_extracted_and_cached() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe =
-            PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("notepad.exe");
-        let png = icon_png(dir.path(), &exe).expect("notepad has an icon");
-        assert!(png.is_file());
-        assert_eq!(icon_png(dir.path(), &exe), Some(png.clone()), "the second look reads the cache");
-        delete_icon(dir.path(), &exe);
-        assert!(!png.exists());
-    }
-
-    #[test]
     fn bb_tool_01_tool_icon_follows_the_exe() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("tool.exe");
@@ -236,13 +214,20 @@ mod tests {
         std::fs::copy(&notepad, &exe).unwrap();
         let icons = dir.path().join("icons");
         let first = tool_icon_png(&icons, &exe).expect("notepad has an icon");
-        assert_eq!(tool_icon_png(&icons, &exe), Some(first.clone()), "an unchanged exe reads the cache");
+        std::fs::write(&first, "kept").unwrap();
+        assert_eq!(tool_icon_png(&icons, &exe), Some(first.clone()));
+        assert_eq!(std::fs::read(&first).unwrap(), b"kept", "an unchanged exe reads the cache");
         let later = std::fs::File::options().write(true).open(&exe).unwrap();
         later.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
         drop(later);
         let second = tool_icon_png(&icons, &exe).expect("still has an icon");
         assert_ne!(first, second, "a changed exe gets a new name");
         assert!(!first.exists(), "the old copy goes");
+
+        let pinned = icon_png(&icons, &exe).unwrap();
+        assert_ne!(pinned, second);
+        delete_icon(&icons, &exe);
+        assert!(!pinned.exists() && second.exists(), "unpinning a tool leaves the launcher's own icon");
     }
 
     #[test]

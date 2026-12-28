@@ -5,6 +5,7 @@
 //! tasks, never the UI thread. Settings are never touched; outcomes say what changed so the caller can update them.
 //!
 //! - [`atomic`]: writing a file whole or not at all.
+//! - [`linker_lock`]: what Dragon recorded putting in a project.
 //! - [`template`]: new map from a Mod Tools template, new mod (BB-OPS-01/02).
 //! - [`rename`]: Rename and Duplicate (BB-OPS-04/05).
 //! - [`recycle`]: Delete and Clean XPaks through the Recycle Bin (BB-OPS-06).
@@ -14,6 +15,7 @@
 
 pub mod analysis;
 pub mod atomic;
+pub mod linker_lock;
 pub mod recycle;
 pub mod rename;
 pub mod template;

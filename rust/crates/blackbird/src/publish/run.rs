@@ -3,6 +3,7 @@
 //! answers back.
 
 use crate::guard::GuardedSpawn as _;
+use bb_services::lease::Work;
 use bb_workshop::files;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
@@ -43,6 +44,14 @@ impl PublishModel {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        // Taken before the first step and kept until the last: what's looked at is what goes up.
+        match self.lease.take(Work::Upload) {
+            Ok(held) => self.held = Some(held),
+            Err(work) => {
+                self.show_error(work.wait(), None);
+                return cx.notify();
+            }
+        }
         self.flush_autosave(cx);
         let item = self.form_item_from(cx);
         let title = item.title.trim().to_owned();
@@ -69,9 +78,11 @@ impl PublishModel {
         for effect in effects {
             self.run_effect(effect, cx);
         }
-        // Component installs wait while an upload runs (BB-COMP-10).
-        let uploading = self.flow.is_uploading();
-        self.bench.update(cx, |b, cx| b.set_uploading(uploading, cx)).ok();
+        // Builds and installs wait while an upload runs (BB-COMP-10).
+        if !self.flow.is_uploading() {
+            self.held = None;
+        }
+        self.bench.update(cx, |_, cx| cx.notify()).ok();
         if let flow::PublishState::Failed { error, detail, .. } = self.flow.state() {
             self.error = Some((error.clone(), detail.clone()));
         }
@@ -84,6 +95,14 @@ impl PublishModel {
             SteamHandle::Unavailable(_) => None,
         };
         match effect {
+            Effect::Recheck => self.look_again(
+                |m, looked, cx| {
+                    // Not knowing isn't clean.
+                    let blockers = if looked { m.blockers() } else { 1 };
+                    m.handle(Event::Rechecked { blockers }, cx);
+                },
+                cx,
+            ),
             Effect::StartSteam => {
                 let unavailable = match &self.steam {
                     SteamHandle::Unavailable(reason) => reason.clone(),
@@ -150,16 +169,21 @@ impl PublishModel {
             Ok::<_, files::WorkshopFileError>((saved, moved))
         });
         self.flow_task = Some(cx.spawn(async move |this, cx| {
-            let Some(prepared) = prepared.done().await else { return };
+            let prepared = prepared.done().await;
             this.update(cx, |m, cx| {
                 let result = match prepared {
-                    Ok((saved, moved)) => {
+                    None => Err(PrepareFailure {
+                        message: "Saving the draft stopped unexpectedly.".into(),
+                        detail: String::new(),
+                        retryable: true,
+                    }),
+                    Some(Ok((saved, moved))) => {
                         m.media_moved(&saved.moved, cx);
                         m.media_moved(&moved, cx);
                         m.media_folder = saved.media_folder;
                         Ok(())
                     }
-                    Err(error) => Err(PrepareFailure::from(&error)),
+                    Some(Err(error)) => Err(PrepareFailure::from(&error)),
                 };
                 m.handle(Event::Prepared(result), cx);
             })
@@ -298,10 +322,21 @@ impl PublishModel {
     }
 
     fn clean_xpaks(&mut self, cx: &mut Context<Self>) {
+        let held = match self.lease.take(Work::Project) {
+            Ok(held) => held,
+            Err(work) => {
+                self.show_error(work.wait(), None);
+                return cx.notify();
+            }
+        };
         let folder = self.project.path.clone();
         self.sync_task = Some(cx.spawn(async move |this, cx| {
-            let cleaned =
-                cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) }).await;
+            let cleaned = cx
+                .guarded_spawn(async move {
+                    let _held = held;
+                    bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin)
+                })
+                .await;
             this.update(cx, |m, cx| {
                 match cleaned {
                     Ok(Some(moved)) => {

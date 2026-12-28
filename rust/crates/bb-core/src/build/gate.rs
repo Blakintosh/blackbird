@@ -61,11 +61,11 @@ pub fn inputs_fingerprint(file_count: usize, sha256: &[u8]) -> String {
     format!("{file_count}:{hex}")
 }
 
-/// `<tools>\gdtdb\gdt.db`'s fingerprint: `-` when there's no database, else `<len>:<ticks>;<wal>` where the
+/// `<tools>\gdtdb\gdt.db`'s fingerprint: `-` when there's no database or an empty one, else `<len>:<ticks>;<wal>` where the
 /// write-ahead log counts only when it holds changes (`<len>:<ticks>`, else `empty`). Any reader creates an
 /// empty log just by opening the database.
 pub fn database_fingerprint(db: Option<FileStamp>, wal: Option<FileStamp>) -> String {
-    let Some(db) = db else {
+    let Some(db) = db.filter(|db| db.length > 0) else {
         return NO_DATABASE.to_string();
     };
     let pending = match wal {

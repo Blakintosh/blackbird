@@ -60,15 +60,12 @@ pub struct Workbench {
     /// Set to stop a Prepare for publish before it changes anything.
     pub(crate) plan_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// The Mod Tools, held from planning a build to its end, and for an upload.
-    pub(crate) build_lease: Option<bb_services::lease::Held>,
-    pub(crate) upload_lease: Option<bb_services::lease::Held>,
+    pub(crate) build_lease: Option<std::sync::Arc<bb_services::lease::Held>>,
     pub(crate) run_map_task: Option<Task<()>>,
     /// Looks for a file or folder, then opens it.
     pub(crate) open_task: Option<Task<()>>,
     /// A build is being planned: nothing else may start, and the selection holds still.
     pub(crate) planning: bool,
-    /// A Workshop upload is running (BB-COMP-10).
-    pub(crate) uploading: bool,
     /// Renders since the last `chase set stats renders` (debug: idle must not render).
     pub(crate) renders: u64,
     pub(crate) launch: crate::launch_config::LaunchState,
@@ -85,15 +82,17 @@ pub struct Workbench {
 impl Workbench {
     pub fn new(settings: SettingsModel, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = cx.new(|_| settings);
+        let lease = bb_services::lease::ToolsLease::default();
         crate::appearance::share(settings.clone(), cx);
         let projects = cx.new(|cx| Projects::new(settings.clone(), cx));
-        let ops = cx.new(|cx| ProjectOps::new(settings.clone(), projects.clone(), cx));
+        let ops = cx.new(|cx| ProjectOps::new(settings.clone(), projects.clone(), lease.clone(), cx));
         crate::project_ops::attach_row_menu(&projects, &ops, cx);
         let log = cx.new(|_| LogModel::new());
         let session = cx.new(|_| BuildSession::new(settings.clone(), log.clone()));
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
-        let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, window, cx);
+        let (tools, updates, chrome_subscriptions) =
+            crate::workbench_tools::create(&settings, &projects, lease, window, cx);
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
         let focus = cx.focus_handle();
@@ -122,10 +121,8 @@ impl Workbench {
             plan_task: None,
             plan_cancel: None,
             build_lease: None,
-            upload_lease: None,
             run_map_task: None,
             planning: false,
-            uploading: false,
             renders: 0,
             open_task: None,
             launch: Default::default(),

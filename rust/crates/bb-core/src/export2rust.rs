@@ -332,6 +332,7 @@ mod tests {
 
     #[test]
     fn bb_ops_08_a_run_records_each_answer() {
+        assert_eq!(Queue::new().run_disabled_reason(), Some("Add files to export"));
         let mut q = queue(&["C:\\a.xmodel_export", "C:\\b.xmodel_export", "C:\\c.xmodel_export"]);
         let (files, first) = q.begin();
         assert_eq!(files.len(), 3);
@@ -347,7 +348,7 @@ mod tests {
         q.file_done(Path::new("C:\\b.xmodel_export"), Ok(Path::new("C:\\b.XMODEL_BIN")), Duration::ZERO);
         q.finish();
         assert_eq!(q.status_text(), "2 exported, 1 failed");
-        assert!(q.can_run());
+        assert_eq!(q.run_disabled_reason(), None, "the one that failed can be tried again");
     }
 
     #[test]
@@ -371,12 +372,6 @@ mod tests {
         q.file_done(Path::new("C:\\a.bin"), Ok(Path::new("C:\\a.export")), Duration::ZERO);
         q.finish();
         assert_eq!(q.status_text(), "1 exported, 1 stopped");
-    }
-
-    #[test]
-    fn bb_ops_08_reasons() {
-        let q = Queue::new();
-        assert_eq!(q.run_disabled_reason(), Some("Add files to export"));
     }
 
     #[test]

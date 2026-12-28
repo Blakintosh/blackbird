@@ -5,6 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
+use bb_core::build::modules::{Deployed, UNREADABLE_LOCK};
+use bb_fsops::linker_lock;
+
 use crate::files::{self, WORKSHOP_JSON_NAME};
 use crate::text::n0;
 
@@ -233,16 +236,26 @@ pub struct PreflightSnapshot {
     pub zone_exists: bool,
     /// `zone` holds something besides `workshop.json` and Blackbird's files.
     pub zone_has_content: bool,
-    /// When Prepare for publish last finished; cleared by any later build.
-    pub last_publish_prep: Option<LocalTime>,
+    /// How Prepare for publish last went.
+    pub last_publish_prep: LastPrep,
     /// The language Ship builds ("All" for every language); see [`ship_build_language`].
     pub ship_language: String,
     /// XPaks from earlier builds in the project folder.
     pub xpak_count: usize,
-    /// Development-only module files Dragon left in the zone folder (`livewire.dll`).
-    pub development_files: Vec<String>,
+    /// What Dragon left in the zone folder.
+    pub deployed: Deployed,
     /// Map or mod rows.
     pub project: ProjectFacts,
+}
+
+/// The last Prepare for publish, unless something was built after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastPrep {
+    /// Not run since the last build, so the linked output may be stale, single-language, or carry dev XPaks.
+    None,
+    /// It linked, and reported errors.
+    WithErrors(LocalTime),
+    Clean(LocalTime),
 }
 
 /// The language Ship builds: an explicit choice, else "All" (C# `GetShipBuildLanguage`). `configured` is the
@@ -311,16 +324,24 @@ pub fn build(s: &PreflightSnapshot) -> Vec<Check> {
         });
     }
 
-    if !s.development_files.is_empty() {
+    if s.deployed.unreadable {
+        checks.push(Check {
+            primary: open_project(),
+            ..Check::new(Severity::Blocker, "Development modules", UNREADABLE_LOCK)
+        });
+    }
+
+    if !s.deployed.dev_only.is_empty() {
         checks.push(Check {
             primary: action("Prepare now", ActionKind::ReadyForPublish),
+            secondary: action("Open folder", ActionKind::OpenFolder(s.zone.clone())),
             ..Check::new(
                 Severity::Blocker,
                 "Development modules",
                 format!(
                     "{} would go to everyone who subscribes. Prepare for publish takes {} out.",
-                    s.development_files.join(", "),
-                    if s.development_files.len() == 1 { "it" } else { "them" }
+                    s.deployed.dev_only.join(", "),
+                    if s.deployed.dev_only.len() == 1 { "it" } else { "them" }
                 ),
             )
         });
@@ -410,27 +431,28 @@ fn add_mod_checks(checks: &mut Vec<Check>, zones: &[ModZone], project_folder: &P
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/// Freshness of the Prepare for publish pass. The time is stamped when the prep build succeeds and cleared by any
-/// later build, so a missing value means the linked output may be stale, single-language, or carry dev XPaks.
+/// How the last Prepare for publish leaves the output.
 #[must_use]
-pub fn publish_prep_check(last: Option<LocalTime>) -> Check {
+pub fn publish_prep_check(last: LastPrep) -> Check {
+    let at = |t: LocalTime| {
+        let month = MONTHS[usize::from(t.month.clamp(1, 12) - 1)];
+        format!("{} {month} {} at {:02}:{:02}", t.day, t.year, t.hour, t.minute)
+    };
     match last {
-        Some(t) => Check {
+        LastPrep::Clean(t) => Check {
+            section: Some(Section::PublishPrep),
+            ..Check::new(Severity::Ok, "Prepare for publish", format!("Last completed {}.", at(t)))
+        },
+        LastPrep::WithErrors(t) => Check {
+            primary: action("Prepare again", ActionKind::ReadyForPublish),
             section: Some(Section::PublishPrep),
             ..Check::new(
-                Severity::Ok,
+                Severity::Warning,
                 "Prepare for publish",
-                format!(
-                    "Last completed {} {} {} at {:02}:{:02}.",
-                    t.day,
-                    MONTHS[usize::from(t.month.clamp(1, 12) - 1)],
-                    t.year,
-                    t.hour,
-                    t.minute
-                ),
+                format!("It finished with errors {}. Check the output, fix them, then prepare again.", at(t)),
             )
         },
-        None => Check {
+        LastPrep::None => Check {
             primary: action("Prepare now", ActionKind::ReadyForPublish),
             section: Some(Section::PublishPrep),
             ..Check::new(
@@ -456,14 +478,14 @@ mod sections;
 pub use sections::*;
 
 /// Reads everything [`build`] needs except settings-owned values, which the caller passes in.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GatherInput<'a> {
     /// The project.
     pub project: &'a bo3::Project,
     /// The game folder (for `map_source`).
     pub game_path: &'a Path,
-    /// For a mod: the zones ticked for the build.
-    pub selected_zones: &'a [String],
+    /// For a mod: whether the build includes a zone.
+    pub builds_zone: &'a dyn Fn(&str) -> bool,
     /// Setup Doctor's verdict.
     pub setup_healthy: bool,
     /// Steam's state.
@@ -471,13 +493,11 @@ pub struct GatherInput<'a> {
     /// Steam's detail.
     pub steam_detail: String,
     /// From settings.
-    pub last_publish_prep: Option<LocalTime>,
+    pub last_publish_prep: LastPrep,
     /// From settings, via [`ship_build_language`].
     pub ship_language: String,
     /// XPaks found in the project folder.
     pub xpak_count: usize,
-    /// Development-only module files still in the project's output.
-    pub development_files: Vec<String>,
 }
 
 /// Walks the project once to fill a [`PreflightSnapshot`]. Run it off the UI thread.
@@ -509,7 +529,7 @@ pub fn gather(input: &GatherInput<'_>) -> PreflightSnapshot {
                 .iter()
                 .map(|z| ModZone {
                     name: z.name.clone(),
-                    selected: input.selected_zones.iter().any(|s| s.eq_ignore_ascii_case(&z.name)),
+                    selected: (input.builds_zone)(&z.name),
                     file_exists: z.file.is_file(),
                 })
                 .collect(),
@@ -527,7 +547,7 @@ pub fn gather(input: &GatherInput<'_>) -> PreflightSnapshot {
         last_publish_prep: input.last_publish_prep,
         ship_language: input.ship_language.clone(),
         xpak_count: input.xpak_count,
-        development_files: input.development_files.clone(),
+        deployed: linker_lock::deployed(&project.path),
         project: facts,
     }
 }

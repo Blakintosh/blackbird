@@ -311,7 +311,7 @@ impl Planner<'_, '_> {
             blocked,
             header,
             fallback: None,
-            modules: Vec::new(),
+            only_dragon: None,
         };
         Step::new(Command::new(linker, args, description), StepKind::Link(link), self.inputs.modules.link_env.clone())
     }
@@ -333,11 +333,11 @@ impl Planner<'_, '_> {
             blocked: None,
             header: None,
             fallback: None,
-            modules: modules.need_dragon.clone(),
+            only_dragon: modules.only_dragon_can(self.inputs.is_ship()),
         };
         // The stock fallback gets the plain args: `linker_modtools.exe` doesn't know Dragon's.
         let fallback =
-            LinkStep { linker: Linker::Stock, fell_back: true, carry: None, modules: Vec::new(), ..link.clone() };
+            LinkStep { linker: Linker::Stock, fell_back: true, carry: None, only_dragon: None, ..link.clone() };
         let fallback = Step::new(
             Command::new(self.stock_exe(), args.clone(), description),
             StepKind::Link(fallback),

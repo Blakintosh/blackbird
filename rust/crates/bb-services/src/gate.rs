@@ -88,7 +88,7 @@ impl Gate {
         let mut subfolders = Vec::new();
         for dir in gate::gdt_roots(&dir_list) {
             let listing = list(&self.game_path.join(dir))?;
-            files.extend(listing.files.iter().filter(|p| is_gdt(p)).filter_map(|p| stamp(p).map(|s| input(p, s))));
+            stamp_gdts(&listing.files, &mut files)?;
             subfolders.extend(listing.dirs);
         }
         files.extend(walk_parallel(subfolders)?);
@@ -105,7 +105,7 @@ struct Listing {
 }
 
 /// One folder's entries, hidden and system included; symlinked folders aren't followed. A folder that isn't there is
-/// empty; one that can't be read is None, since what's in it could have changed.
+/// empty; one that can't be read, or holds something that can't, is None: what's in it could have changed.
 fn list(dir: &Path) -> Option<Listing> {
     let mut listing = Listing { files: Vec::new(), dirs: Vec::new() };
     let entries = match fs::read_dir(dir) {
@@ -115,10 +115,11 @@ fn list(dir: &Path) -> Option<Listing> {
     };
     for entry in entries {
         let entry = entry.ok()?;
-        match entry.file_type() {
-            Ok(t) if t.is_dir() => listing.dirs.push(entry.path()),
-            Ok(t) if t.is_file() => listing.files.push(entry.path()),
-            _ => {}
+        let kind = entry.file_type().ok()?;
+        if kind.is_dir() {
+            listing.dirs.push(entry.path());
+        } else if kind.is_file() || fs::metadata(entry.path()).is_ok_and(|m| m.is_file()) {
+            listing.files.push(entry.path());
         }
     }
     Some(listing)
@@ -151,13 +152,17 @@ fn walk_parallel(roots: Vec<PathBuf>) -> Option<Vec<InputFile>> {
     })
 }
 
+/// Adds the GDTs among `files`. None when one can't be read: left out, it would look as if it weren't there.
+fn stamp_gdts(files: &[PathBuf], found: &mut Vec<InputFile>) -> Option<()> {
+    for file in files.iter().filter(|p| is_gdt(p)) {
+        found.push(input(file, stamp(file)?));
+    }
+    Some(())
+}
+
 fn walk(dir: &Path, found: &mut Vec<InputFile>) -> Option<()> {
     let listing = list(dir)?;
-    for file in listing.files.iter().filter(|p| is_gdt(p)) {
-        if let Some(s) = stamp(file) {
-            found.push(input(file, s));
-        }
-    }
+    stamp_gdts(&listing.files, found)?;
     for sub in listing.dirs {
         walk(&sub, found)?;
     }
@@ -221,6 +226,9 @@ mod tests {
         assert!(!gate.check(), "the database was deleted");
         gate.record_clean();
         assert!(!gate.check(), "there's no database to trust");
+        fs::write(game.join("gdtdb/gdt.db"), "").unwrap();
+        gate.record_clean();
+        assert!(!gate.check(), "nor is an empty one");
     }
 
     #[test]

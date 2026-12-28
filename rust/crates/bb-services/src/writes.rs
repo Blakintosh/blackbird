@@ -72,6 +72,7 @@ mod tests {
         let (release, held) = mpsc::channel::<()>();
         let first = landed.clone();
         queue(move || {
+            // Everything queued behind it has to wait until it's let go.
             held.recv().ok();
             first.lock().unwrap().push("A");
         });
@@ -81,7 +82,7 @@ mod tests {
             second.lock().unwrap().push("B");
             second.lock().unwrap().clone()
         });
-        assert!(!drain(Duration::from_millis(20)), "the first save is still held");
+        assert!(!drain(Duration::ZERO), "the first save is still held");
         release.send(()).unwrap();
         assert_eq!(smol::block_on(lost.done()), None);
         assert_eq!(smol::block_on(read.done()), Some(vec!["A", "B"]));

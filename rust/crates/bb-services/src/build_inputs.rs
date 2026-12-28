@@ -150,7 +150,7 @@ pub fn project_steps(project: &Project, ps: &ProjectSettings) -> ProjectSteps {
                 .map(|z| Zone {
                     mod_name: project.name.clone(),
                     name: z.name.clone(),
-                    checked: ps.checked_zones.as_ref().is_none_or(|c| c.iter().any(|n| n == &z.name)),
+                    checked: ps.builds_zone(&z.name),
                 })
                 .collect(),
         },
@@ -240,9 +240,9 @@ fn decide(
     let compiler = crate::crucible_probe::compiler(&install.tools, settings.use_crucible && compiles);
     let mut context = modules::context(project.kind, &ps);
     context.ship |= purpose == Purpose::PreparePublish;
-    let mut project_modules = catalogue.resolve(context);
-    project_modules.deployed = modules::deployed(&project.path);
-    project_modules.request_path = modules::request_path(project);
+    let project_modules = modules::for_link(catalogue, context, project, install);
+    let mut dragon = modules::dragon_setup(settings.use_dragon, exe.as_deref(), catalogue);
+    dragon.runtime_modules |= modules::can_remove(&project_modules.deployed, install);
     plan::decide(&PlanInputs {
         modules: project_modules,
         game_path: &install.game,
@@ -250,7 +250,7 @@ fn decide(
         project: &steps,
         purpose,
         config: launch_config(&ps),
-        dragon: modules::dragon_setup(settings.use_dragon, exe.as_deref(), catalogue),
+        dragon,
         compiler,
         stock_carry: &stock_carry,
         stock_anyway,
@@ -310,6 +310,18 @@ pub fn plan_selection(install: &Install, env: &LaunchEnv, settings: &Settings, w
     }
 }
 
+/// Writes a file a step reads. One already there with the same contents is left alone: another link may be reading it.
+pub fn write_input(input: &bb_core::build::command::StepInput) -> std::io::Result<()> {
+    let path = Path::new(&input.path);
+    if std::fs::read(path).is_ok_and(|there| there == input.contents.as_bytes()) {
+        return Ok(());
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    bb_fsops::atomic::write(path, &input.contents)
+}
+
 /// Prepare for publish (BB-DRAG-04, BB-WS): link only, all languages, no launch, the stock linker unless the project
 /// needs Dragon.
 pub fn plan_publish(
@@ -329,11 +341,23 @@ pub fn plan_publish(
                 "Couldn't create a publish-ready link command.".to_string()
             })
         }
+        PlanDecision::Ready(plan) if let Some(why) = cant_carry(&plan) => BatchDecision::Refused(why),
         PlanDecision::Ready(plan) => BatchDecision::Ready {
             plans: vec![ProjectPlan { key: project.key().to_string(), name: project.name.clone(), steps: plan.steps }],
             launch: None,
         },
     }
+}
+
+/// Why the installed Dragon can't carry what a link needs. A build finds out as it starts; a publish asks before it
+/// cleans anything.
+fn cant_carry(plan: &plan::BuildPlan) -> Option<String> {
+    plan.steps.iter().filter(|step| step.is_dragon()).find_map(|step| {
+        let carry = step.link()?.carry.as_ref()?;
+        let info = crate::dragon_probe::probe_dragon(&step.command.exe, &step.environment()).info;
+        let has = info.is_some_and(|info| info.has(carry.capability()));
+        dragon::carry_blocked_reason(true, true, true, has, Some(carry))
+    })
 }
 
 #[cfg(test)]

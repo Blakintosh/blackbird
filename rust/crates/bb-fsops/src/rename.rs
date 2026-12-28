@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use bb_core::names::{TokenReplacer, map_prefix_folder};
 use bo3::{ProjectKey, ProjectKind};
 
+use crate::linker_lock;
 use crate::text::{self, WriteMode, is_text_like};
 use crate::workshop::{self, MEDIA_FOLDER_NAME, PROFILES_NAME, WORKSHOP_JSON_NAME, WorkshopFileError};
 
@@ -221,6 +222,7 @@ pub fn rename_project(change: &ProjectChange<'_>) -> Result<RenameOutcome, Chang
     let mut undo = Undo::default();
     let moved = undo.rename(change.folder, &target).and_then(|()| {
         rename_references_in_place(&target, &tokens, &mut undo)?;
+        undo.replace(&target.join(linker_lock::FILE_NAME), |lock| linker_lock::rebased(lock, change.folder, &target))?;
         if change.kind == ProjectKind::Map {
             rename_map_source_in_place(change.game, change.old_name, new_name, &tokens, &mut undo)?;
         }
@@ -275,6 +277,19 @@ impl Undo {
         let replaced = tokens.replace(&content.text);
         if replaced != content.text {
             text::write_text(path, &replaced, content.encoding, WriteMode::Replace).map_err(io_at(path))?;
+            self.0.push(UndoStep::Contents { path: path.to_path_buf(), before });
+        }
+        Ok(())
+    }
+
+    /// Replaces a file's contents with what `change` makes of them, if it's there and there's anything to change.
+    fn replace(&mut self, path: &Path, change: impl FnOnce(&[u8]) -> Option<Vec<u8>>) -> Result<(), StepError> {
+        let before = match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            read => read.map_err(io_at(path))?,
+        };
+        if let Some(after) = change(&before) {
+            crate::atomic::write(path, after).map_err(io_at(path))?;
             self.0.push(UndoStep::Contents { path: path.to_path_buf(), before });
         }
         Ok(())
@@ -410,6 +425,10 @@ pub fn duplicate_project(change: &ProjectChange<'_>) -> Result<Duplicated, Chang
     let mut copied_map_source = None;
     let result = (|| {
         copy_directory_with_rename(change.folder, &staging, &tokens)?;
+        // Nothing to take back: a failure removes the whole copy.
+        Undo::default().replace(&staging.join(linker_lock::FILE_NAME), |lock| {
+            linker_lock::rebased(lock, change.folder, &target)
+        })?;
         reset_copied_workshop_identity(&staging, change.kind, new_name, &change.display_name())?;
         if change.kind == ProjectKind::Map {
             let source = map_source_path(change.game, change.old_name);
@@ -466,13 +485,15 @@ fn copy_directory_with_rename(source: &Path, target: &Path, tokens: &TokenReplac
     Ok(())
 }
 
-/// Copies a file into the new copy under its new name; text keeps its encoding and never lands on an existing file.
+/// Copies a file into the new copy under its new name; text keeps its encoding. Never lands on an existing file: two
+/// names can become the same one.
 fn copy_file_with_rename(source: &Path, target: &Path, tokens: &TokenReplacer) -> io::Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
     if !is_text_like(source) {
-        return fs::copy(source, target).map(drop);
+        let mut copy = fs::File::create_new(target)?;
+        return io::copy(&mut fs::File::open(source)?, &mut copy).map(drop);
     }
     let content = text::read_text(source)?;
     text::write_text(target, &tokens.replace(&content.text), content.encoding, WriteMode::CreateNew)

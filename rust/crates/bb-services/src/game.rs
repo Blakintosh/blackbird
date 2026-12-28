@@ -72,23 +72,28 @@ fn wait_for(
     timeout: Duration,
     cancelled: impl Fn() -> bool,
 ) -> Option<Game> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline && !cancelled() {
+        if let Some(game) = find(name, folder, requested) {
+            return Some(game);
+        }
+        std::thread::park_timeout(Duration::from_secs(1));
+    }
+    None
+}
+
+/// `folder`'s `name`, started at or after `requested`, now tracked.
+fn find(name: &str, folder: &Path, requested: SystemTime) -> Option<Game> {
     let folder = folder.canonicalize().ok()?;
     let runs_here = |pid: u32| {
         let exe = winx::processes::exe_path(pid).ok().and_then(|p| p.canonicalize().ok());
         exe.is_some_and(|exe| exe.parent() == Some(&folder))
     };
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline && !cancelled() {
-        let started = winx::processes::started_after(name, requested).unwrap_or_default();
-        if let Some(found) = started.into_iter().find(|m| runs_here(m.pid))
-            && let Ok(job) = JobObject::new(OnClose::Leave)
-            && job.assign_pid(found.pid).is_ok()
-        {
-            return Some(Game { job, pid: found.pid });
-        }
-        std::thread::park_timeout(Duration::from_secs(1));
-    }
-    None
+    let started = winx::processes::started_after(name, requested).unwrap_or_default();
+    let found = started.into_iter().find(|m| runs_here(m.pid))?;
+    let job = JobObject::new(OnClose::Leave).ok()?;
+    job.assign_pid(found.pid).ok()?;
+    Some(Game { job, pid: found.pid })
 }
 
 /// Whether the launch executable exists.
@@ -116,26 +121,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bb_game_03_a_tracked_launch_can_be_closed_and_waited_on() {
-        let command = Command::bare("cmd", vec!["/c".into(), "ping -n 30 127.0.0.1 >nul".into()]);
-        let game = launch_tracked(&command).unwrap();
-        assert!(game.pid() > 0);
-        game.close().unwrap();
-        let started = Instant::now();
-        game.wait();
-        assert!(started.elapsed() < Duration::from_secs(5));
-    }
+    fn bb_game_02_03_a_steam_wait_takes_only_this_installs_game_and_can_close_it() {
+        // A name no other test or program runs under.
+        let (install, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let name = format!("bb-game-{}", std::process::id());
+        let exe = install.path().join(format!("{name}.exe"));
+        let ping = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe");
+        std::fs::copy(ping, &exe).unwrap();
 
-    #[test]
-    fn bb_game_02_a_steam_wait_takes_only_this_installs_game() {
-        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
         let requested = SystemTime::now();
-        let game = launch_tracked(&Command::bare("ping", vec!["-n".into(), "30".into(), "127.0.0.1".into()])).unwrap();
-        let elsewhere = std::env::temp_dir();
-        assert!(wait_for("ping", &elsewhere, requested, Duration::from_millis(50), || false).is_none());
-        let found = wait_for("ping", &system, requested, Duration::from_secs(20), || false);
-        assert!(wait_for("ping", &system, requested, Duration::from_secs(20), || true).is_none(), "cancelled");
-        game.close().unwrap();
-        assert!(found.is_some());
+        let command =
+            Command::bare(exe.to_string_lossy().into_owned(), vec!["-n".into(), "60".into(), "127.0.0.1".into()]);
+        let game = launch_tracked(&command).unwrap();
+        assert!(find(&name, elsewhere.path(), requested).is_none());
+        assert!(find(&name, install.path(), SystemTime::now() + Duration::from_secs(60)).is_none(), "an earlier game");
+        let wait = |cancelled| wait_for(&name, install.path(), requested, Duration::from_secs(20), move || cancelled);
+        assert!(wait(true).is_none());
+        let found = wait(false).unwrap();
+        assert_eq!(found.pid(), game.pid());
+        found.close().unwrap();
+        game.wait();
+        assert_eq!(game.job.active_processes().unwrap(), 0);
     }
 }

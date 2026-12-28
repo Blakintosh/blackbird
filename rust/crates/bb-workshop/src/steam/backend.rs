@@ -75,6 +75,11 @@ pub enum Payload {
 /// What the actor needs from Steam. Every method runs on the Steam thread. Setters return false when Steam refused
 /// the value (too long, file not there).
 pub trait SteamBackend {
+    /// What the actor's deadlines go by. A scripted Steam can move it.
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+
     /// Loads and starts Steam. `Ok` and `Err` both carry the detail for the status tooltip.
     fn init(&mut self) -> Result<String, String>;
     /// `SteamAPI_Shutdown`.

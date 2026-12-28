@@ -2,23 +2,20 @@
 //! (lazily, BB-WS-01), reads the Workshop versions and walks the project for the preflight off the UI thread, then
 //! shows the two-column dialog. The flow is `bb_workshop::flow`; the Steam calls go through the Steam actor.
 
+mod checks;
 mod model;
 mod run;
 mod versions;
 mod view;
 
 use crate::guard::GuardedSpawn as _;
-use std::path::PathBuf;
-
 use bb_services::writes;
-use bb_workshop::files;
-use bb_workshop::preflight::{self, GatherInput};
 use titanium::actions::{KeyBinding, actions, gpui};
 use titanium::prelude::*;
 
-use crate::projects::InstallState;
 use crate::workbench::Workbench;
 use crate::workshop::{self, SteamHandle};
+use checks::ProjectLook;
 use model::{Opened, PublishModel};
 
 actions!(publish, [BbBold, BbItalic, BbUnderline]);
@@ -62,18 +59,10 @@ impl Workbench {
             ]);
         }
         let name = self.display_name(&project, cx);
-        let ps = self.settings.read(cx).snapshot.project_or_default(project.key().as_str());
-        let last_prep =
-            ps.last_publish_prep_timestamp.as_ref().and_then(|t| bb_workshop::form::local_time_of(t.as_str()));
-        let ship = preflight::ship_build_language(ps.environment_build_languages.get("Ship").map(String::as_str));
-        let selected_zones = ps.checked_zones.clone().unwrap_or_default();
-        let (game, tools) = match &self.projects.read(cx).install {
-            InstallState::Ready { game, tools } => (game.clone(), tools.clone()),
-            _ => (String::new(), String::new()),
-        };
         let steam = workshop::steam(cx);
         let key = project.key();
-        let bench = cx.entity().downgrade();
+        let look = ProjectLook::new(self, project, cx);
+        let (bench, lease) = (cx.entity(), self.updates.read(cx).lease.clone());
         // The main window says so only if loading passes 150 ms.
         let reveal = cx.spawn(async |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
@@ -94,26 +83,9 @@ impl Workbench {
             };
             let opened = cx
                 .guarded_spawn(writes::after_saves(move || {
-                    let probe = bo3::probe::FsProbe::new();
-                    let setup_healthy = bo3::validate::validate_setup(&game, &tools, &probe).is_healthy();
-                    let xpak_count = bb_fsops::xpak_files(&project.path).map(|x| x.len()).unwrap_or(0);
-                    let snapshot = preflight::gather(&GatherInput {
-                        project: &project,
-                        game_path: &PathBuf::from(&game),
-                        selected_zones: &selected_zones,
-                        setup_healthy,
-                        steam_initialized: initialized,
-                        steam_detail: detail,
-                        last_publish_prep: last_prep,
-                        ship_language: ship,
-                        xpak_count,
-                        development_files: bb_services::modules::deployed(&project.path).dev_only,
-                    });
-                    let zone = project.path.join("zone");
-                    let current = files::read_workshop_json(&zone);
-                    let profiles = files::read_profiles(&zone, current.as_ref());
-                    let media_folder = files::existing_media_folder(&zone);
-                    Opened { project, name, profiles, checks: preflight::build(&snapshot), media_folder }
+                    let checks = look.checks((initialized, detail));
+                    let (profiles, media_folder) = look.versions();
+                    Opened { project: look.project, name, profiles, checks, media_folder }
                 }))
                 .await;
             this.update_in(cx, |b, window, cx| {
@@ -125,7 +97,7 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let model = cx.new(|cx| PublishModel::new(opened, steam, bench, window, cx));
+                let model = cx.new(|cx| PublishModel::new(opened, steam, (bench, lease), window, cx));
                 model.update(cx, |m, cx| m.start_sync_check(cx));
                 slot(cx).model = Some(model.downgrade());
                 guard_main_window(model.downgrade(), window, cx);

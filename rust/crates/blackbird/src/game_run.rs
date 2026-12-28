@@ -82,7 +82,7 @@ impl BuildSession {
                 game::launch_tracked(&command).map_or_else(Started::Failed, Started::Game)
             }
         });
-        self.game.task = Some(cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             let started = start.await;
             this.update(cx, |this, cx| this.report_launch(online, &started, log_to.as_deref(), cx)).ok();
             let found = match started {
@@ -97,7 +97,9 @@ impl BuildSession {
                         .await;
                     if found.is_none() {
                         this.update(cx, |this, cx| {
-                            if this.game.state == GameState::Starting {
+                            if this.game.state == GameState::Starting
+                                && this.game.attempt.load(Ordering::Relaxed) == attempt
+                            {
                                 cx.emit(SessionEvent::Status(launch::STEAM_DIDNT_START.to_string()));
                             }
                         })
@@ -106,12 +108,16 @@ impl BuildSession {
                     found
                 }
             };
-            let exited = this.update(cx, |this, cx| this.track(found, cx));
+            let exited = this.update(cx, |this, cx| this.track(attempt, found, cx));
             if let Ok(Some(exited)) = exited {
                 exited.await;
                 this.update(cx, |this, cx| this.game_ended(cx)).ok();
             }
-        }));
+        });
+        if let Some(closed) = self.game.task.replace(task) {
+            // detach: a launch closed while it was starting still has its game to close when it's there.
+            closed.detach();
+        }
         cx.notify();
     }
 
@@ -137,9 +143,9 @@ impl BuildSession {
     }
 
     /// Tracks the game this launch started, or notes that there's none; the returned task ends when it exits.
-    fn track(&mut self, game: Option<Game>, cx: &mut Context<Self>) -> Option<Task<()>> {
-        if self.game.state != GameState::Starting {
-            // Closed while it was starting: it goes now it's here.
+    fn track(&mut self, attempt: u64, game: Option<Game>, cx: &mut Context<Self>) -> Option<Task<()>> {
+        if self.game.state != GameState::Starting || self.game.attempt.load(Ordering::Relaxed) != attempt {
+            // Closed while it was starting: it goes now it's here, whether or not another has started since.
             if let Some(game) = game {
                 cx.guarded_spawn(async move { game.close().ok() }).detach();
             }

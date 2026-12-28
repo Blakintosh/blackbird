@@ -6,12 +6,21 @@ use crate::steam::{
     Cancel, CreateError, CreateResult, SteamApi, SteamStatus, UpdateError, UpdateRequest, UploadProgress, UploadStage,
 };
 
+/// Real deadlines, so nothing times out unless a test says the time has passed.
 fn quick() -> ActorConfig {
-    ActorConfig {
-        tick: Duration::from_millis(2),
-        create_timeout: Duration::from_millis(150),
-        query_timeout: Duration::from_millis(150),
-        update_timeout: Duration::from_millis(150),
+    ActorConfig { tick: Duration::from_millis(2), ..ActorConfig::default() }
+}
+
+/// Once Steam has been asked for `call`, lets longer than any deadline pass.
+fn time_out(control: &FakeControl, call: &str) {
+    asked(control, call);
+    control.skip(Duration::from_secs(60 * 60));
+}
+
+/// Waits for Steam to be asked for `call` for the last time.
+fn asked(control: &FakeControl, call: &str) {
+    while !control.log().last().is_some_and(|l| l.starts_with(call)) {
+        std::thread::yield_now();
     }
 }
 
@@ -70,7 +79,9 @@ fn bb_ws_02_create_survives_a_timeout_and_a_retry_reuses_the_item() {
     let (steam, control) = started();
     control.set_create_outcome(FakeOutcome::Hold);
     let key = "mod:demo|stable";
-    assert_eq!(steam.create_item(key, Cancel::new()).recv_blocking().unwrap(), Err(CreateError::TimedOut));
+    let reply = steam.create_item(key, Cancel::new());
+    time_out(&control, "CreateItem");
+    assert_eq!(reply.recv_blocking().unwrap(), Err(CreateError::TimedOut));
 
     // Steam creates it after all, while nobody waits.
     control.release_held();
@@ -91,6 +102,7 @@ fn bb_ws_02_cancelled_create_is_reused_and_other_keys_never_see_it() {
     control.set_create_outcome(FakeOutcome::Hold);
     let cancel = Cancel::new();
     let reply = steam.create_item("map:zm_x|stable", cancel.clone());
+    asked(&control, "CreateItem");
     cancel.cancel();
     assert_eq!(reply.recv_blocking().unwrap(), Err(CreateError::Cancelled));
 
@@ -206,7 +218,9 @@ fn bb_ws_03_failures() {
 
     // Steam never answers: the upload times out, reported as such.
     control.set_submit_outcome(FakeOutcome::Hold);
-    let timed_out = steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap();
+    let reply = steam.update_item(request(42), None, Cancel::new());
+    time_out(&control, "SubmitItemUpdate");
+    let timed_out = reply.recv_blocking().unwrap().unwrap();
     assert!(timed_out.timed_out && timed_out.result == EResult::TIMEOUT);
 
     // Cancelling stops waiting.
@@ -234,6 +248,8 @@ fn bb_ws_04_current_item_for_pull_and_sync() {
     assert_eq!(steam.current_item(0, Cancel::new()).recv_blocking().unwrap(), None);
     assert!(control.log().contains(&"Query 42 long=true".to_owned()));
     control.hold_queries(true);
-    assert_eq!(steam.current_item(42, Cancel::new()).recv_blocking().unwrap(), None, "a query that times out is None");
+    let reply = steam.current_item(42, Cancel::new());
+    time_out(&control, "Query");
+    assert_eq!(reply.recv_blocking().unwrap(), None, "a query that times out is None");
     assert_eq!(steam.page_url(42), "https://steamcommunity.com/sharedfiles/filedetails/?id=42");
 }

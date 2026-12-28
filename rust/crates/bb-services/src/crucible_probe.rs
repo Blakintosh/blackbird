@@ -27,9 +27,9 @@ pub fn missing(tools: &str) -> Option<String> {
 pub fn probe(exe: &str) -> Option<CrucibleInfo> {
     static CACHE: OnceLock<ProbeCache<Option<CrucibleInfo>>> = OnceLock::new();
     CACHE.get_or_init(ProbeCache::default).get(exe, || {
-        let said = capture(exe, &[crucible::CAPABILITIES_FLAG], &[], CAPTURE_TIMEOUT);
+        let said = capture(exe, &[crucible::CAPABILITIES_FLAG], &[], CAPTURE_TIMEOUT)?;
         let manifest = std::fs::read_to_string(crucible::manifest_path(exe)).ok();
-        crucible::parse_info(&said, manifest.as_deref())
+        Some(crucible::parse_info(&said, manifest.as_deref()))
     })
 }
 

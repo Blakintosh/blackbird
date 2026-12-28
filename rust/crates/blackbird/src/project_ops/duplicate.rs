@@ -114,7 +114,15 @@ impl DuplicateForm {
         let category = form::value(&self.category, cx);
         let (target, game) = (self.target.clone(), self.game.clone());
         let (job_name, job_display) = (new_name.clone(), display.clone());
+        let held = match self.ops.read(cx).hold() {
+            Ok(held) => held,
+            Err(wait) => {
+                self.submission = Submission::Failed(wait);
+                return cx.notify();
+            }
+        };
         let job = cx.guarded_spawn(async move {
+            let _held = held;
             bb_fsops::duplicate_project(&ProjectChange {
                 game: &game,
                 kind: target.kind,

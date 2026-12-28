@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use bb_services::lease::{Held, ToolsLease, Work};
 use bb_services::writes::{self, Queued};
 use bb_workshop::bbcode::{self, PreviewLine};
 use bb_workshop::files::{self, MovedMedia};
@@ -18,6 +19,7 @@ use bb_workshop::steam::Cancel;
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
+use super::checks::{ProjectLook, merge};
 use crate::workbench::Workbench;
 use crate::workshop::SteamHandle;
 
@@ -32,6 +34,12 @@ pub struct Opened {
 
 pub struct PublishModel {
     pub(super) bench: WeakEntity<Workbench>,
+    pub(super) lease: ToolsLease,
+    /// The project's files are this upload's until it ends.
+    pub(super) held: Option<Held>,
+    /// The other work that had the files when it was last looked at.
+    busy: Option<Work>,
+    pub(super) recheck: Option<Task<()>>,
     window: titanium::actions::gpui::AnyWindowHandle,
     pub(super) steam: SteamHandle,
     pub(super) project: Project,
@@ -70,6 +78,7 @@ pub struct PublishModel {
     /// A file picker that's open (Browse…, Add…).
     pub(super) picker: Option<Task<()>>,
     pending_autosave: bool,
+    is_closed: bool,
     autosave: Option<Task<()>>,
     preview_debounce: Option<Task<()>>,
     media_check: Option<Task<()>>,
@@ -84,7 +93,7 @@ impl PublishModel {
     pub fn new(
         opened: Opened,
         steam: SteamHandle,
-        bench: WeakEntity<Workbench>,
+        (bench, lease): (Entity<Workbench>, ToolsLease),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -101,10 +110,21 @@ impl PublishModel {
             cx.subscribe(&thumbnail, |this, _, e: &TextInputEvent, cx| this.edited(e, Edited::Thumbnail, cx)),
             cx.subscribe(&description, |this, _, e: &TextInputEvent, cx| this.edited(e, Edited::Description, cx)),
             cx.subscribe(&changelog, |this, _, e: &TextInputEvent, cx| this.edited(e, Edited::Text, cx)),
+            cx.observe(&bench, |this, _, cx| this.follow_lease(cx)),
+            // Quitting: the last edit is on disk before the app goes.
+            cx.on_app_quit(|this, cx| {
+                this.flush_autosave(cx);
+                writes::drain(Duration::from_secs(2));
+                async {}
+            }),
         ];
         let zone = project.path.join("zone");
         let mut this = PublishModel {
-            bench,
+            bench: bench.downgrade(),
+            busy: lease.current(),
+            lease,
+            held: None,
+            recheck: None,
             window: window.window_handle(),
             steam,
             project,
@@ -136,6 +156,7 @@ impl PublishModel {
             bbcode_focus: cx.focus_handle(),
             picker: None,
             pending_autosave: false,
+            is_closed: false,
             autosave: None,
             preview_debounce: None,
             media_check: None,
@@ -167,31 +188,15 @@ impl PublishModel {
         false
     }
 
-    /// The dialog closed: an edit still waiting is saved now, even though this model is about to go. A save that
-    /// fails says so in the main window.
+    /// The dialog closed: an edit still waiting is saved now, even though this model is about to go, and a save that
+    /// is still on its way keeps its reporter.
     pub(super) fn closed(&mut self, cx: &mut Context<Self>) {
-        if !self.pending_autosave {
-            return;
+        self.flush_autosave(cx);
+        self.is_closed = true;
+        if let Some(save) = self.save.take() {
+            // detach: only a failure is left to report, in the main window.
+            save.detach();
         }
-        self.pending_autosave = false;
-        self.store_form(cx);
-        let saved = self.queue_save(cx);
-        let (bench, name) = (self.bench.clone(), self.name.clone());
-        // detach: the dialog (and this model with its tasks) is closing; only a failure is left to report.
-        cx.spawn(async move |_, cx| {
-            let failure = match saved.done().await {
-                Some(Ok(_)) => return,
-                Some(Err(e)) => e.to_string(),
-                None => "It stopped unexpectedly.".to_string(),
-            };
-            bench
-                .update(cx, |b, cx| {
-                    b.status = Some(format!("Couldn't save {name}'s Workshop draft. {failure}").into());
-                    cx.notify();
-                })
-                .ok();
-        })
-        .detach();
     }
 
     pub(super) fn type_label(&self) -> &'static str {
@@ -319,9 +324,54 @@ impl PublishModel {
     }
 
     pub(super) fn checks_changed(&mut self, cx: &mut Context<Self>) {
-        let blockers = form::banner(&self.checks).blockers;
-        self.flow.update(Event::ChecksChanged { blockers, build_running: false, pulling: self.pulling });
+        let blockers = self.blockers();
+        let busy = self.busy.map(Work::wait);
+        self.flow.update(Event::ChecksChanged { blockers, busy, pulling: self.pulling });
         cx.notify();
+    }
+
+    pub(super) fn blockers(&self) -> usize {
+        form::banner(&self.checks).blockers
+    }
+
+    /// Other work with the project's files started or ended: publishing waits for it, and what it left is looked at.
+    fn follow_lease(&mut self, cx: &mut Context<Self>) {
+        let busy = self.lease.current().filter(|_| self.held.is_none());
+        if busy == self.busy {
+            return;
+        }
+        self.busy = busy;
+        self.checks_changed(cx);
+        if busy.is_none() && !self.flow.is_uploading() {
+            self.look_again(|_, _, _| (), cx);
+        }
+    }
+
+    /// Reads the project's rows again, then calls `done` with whether that worked.
+    pub(super) fn look_again(
+        &mut self,
+        done: impl FnOnce(&mut Self, bool, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bench) = self.bench.upgrade() else { return };
+        let look = ProjectLook::new(bench.read(cx), self.project.clone(), cx);
+        let steam = match &self.steam {
+            SteamHandle::Ready(steam) => (steam.status().initialized, steam.status().detail),
+            SteamHandle::Unavailable(reason) => (false, reason.clone()),
+        };
+        let checks = cx.guarded_try(writes::after_saves(move || look.checks(steam)));
+        self.recheck = Some(cx.spawn(async move |this, cx| {
+            let fresh = checks.await;
+            this.update(cx, |this, cx| {
+                let looked = fresh.is_some();
+                if let Some(fresh) = fresh {
+                    this.checks = merge(fresh, &this.checks);
+                    this.checks_changed(cx);
+                }
+                done(this, looked, cx);
+            })
+            .ok();
+        }));
     }
 
     /// An edit: the footer says so, and the draft saves once edits pause for 700 ms.
@@ -363,12 +413,20 @@ impl PublishModel {
         self.store_form(cx);
         let saved = self.queue_save(cx);
         let previous = self.save.take();
+        let (bench, name) = (self.bench.clone(), self.name.clone());
         self.save = Some(cx.spawn(async move |this, cx| {
             // The one before still has moved media or an error to hand over.
             if let Some(previous) = previous {
                 previous.await;
             }
             let Some(saved) = saved.done().await else { return };
+            // With the dialog closed, a save that failed says so in the main window.
+            let is_open = this.read_with(cx, |this, _| !this.is_closed).unwrap_or(false);
+            if let (false, Err(e)) = (is_open, &saved) {
+                let text = format!("Couldn't save {name}'s Workshop draft. {e}");
+                bench.update(cx, |b, cx| b.set_status(&text, cx)).ok();
+                return;
+            }
             this.update(cx, |this, cx| {
                 match saved {
                     Ok(outcome) => {

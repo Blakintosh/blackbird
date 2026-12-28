@@ -12,6 +12,8 @@ pub enum Work {
     Modules,
     Packages,
     Components,
+    /// Renaming, copying, deleting or cleaning a project.
+    Project,
 }
 
 impl Work {
@@ -23,6 +25,7 @@ impl Work {
             Work::Modules => "a module is being installed or removed",
             Work::Packages => "a package is being checked or installed",
             Work::Components => "an update is being installed",
+            Work::Project => "a project's files are being changed",
         }
     }
 
@@ -34,6 +37,7 @@ impl Work {
             Work::Modules => "Wait for the module to finish installing.",
             Work::Packages => "Wait for the package to finish installing.",
             Work::Components => "Wait for the update to finish installing.",
+            Work::Project => "Wait for the project's files to finish changing.",
         }
     }
 }

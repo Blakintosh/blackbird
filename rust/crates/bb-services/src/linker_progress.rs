@@ -92,7 +92,9 @@ mod tests {
         }
         drop(client);
         let event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(event, LinkerEvent::Progress(_)), "{event:?}");
+        let told =
+            matches!(&event, LinkerEvent::Progress(p) if p.zone == "zm_a" && p.label == "Linking" && p.percent > 0.0);
+        assert!(told, "{event:?}");
     }
 
     #[test]

@@ -240,6 +240,28 @@ fn bb_ops_05_duplicate_skips_generated_files_and_resets_workshop_identity() {
 }
 
 #[test]
+fn what_dragon_deployed_follows_a_renamed_or_copied_project() {
+    let f = fixture();
+    let folder = f.game.join(r"usermaps\zm_test");
+    put(&folder.join(r"zone\livewire.dll"), b"MZ");
+    let file = serde_json::json!({
+        "module": "Livewire", "file": "livewire.dll", "zone": folder.join("zone"), "dev_only": true
+    });
+    put(&folder.join("linker.lock"), serde_json::json!({"deployed": {"files": [file]}}).to_string().as_bytes());
+    let zone = |project: &Path| {
+        let lock: serde_json::Value = serde_json::from_slice(&fs::read(project.join("linker.lock")).unwrap()).unwrap();
+        PathBuf::from(lock["deployed"]["files"][0]["zone"].as_str().unwrap())
+    };
+
+    let copy = duplicate_project(&change(&f, &folder, "zm_test", "zm_copy", "")).unwrap().folder;
+    let renamed = rename_project(&change(&f, &folder, "zm_test", "zm_castle", "")).unwrap().renamed().unwrap().folder;
+    for project in [copy, renamed] {
+        assert_eq!(zone(&project), project.join("zone"));
+        assert_eq!(linker_lock::deployed(&project).dev_only, ["livewire.dll"]);
+    }
+}
+
+#[test]
 fn bb_ops_05_a_failed_duplicate_removes_its_copy() {
     use std::os::windows::fs::OpenOptionsExt as _;
     let f = fixture();
@@ -252,6 +274,14 @@ fn bb_ops_05_a_failed_duplicate_removes_its_copy() {
     assert!(matches!(error, ChangeError::Io { .. }));
     assert!(!f.game.join(r"usermaps\zm_copy").exists());
     assert!(!f.game.join(r"map_source\zm\zm_copy.map").exists());
+
+    // Two files that would become one: neither is lost to the other.
+    put(&folder.join(r"sound\zm_test.wav"), b"A");
+    put(&folder.join(r"sound\zm_copy.wav"), b"B");
+    let error = duplicate_project(&change(&f, &folder, "zm_test", "zm_copy", "")).unwrap_err();
+    assert!(matches!(error, ChangeError::Io { source, .. } if source.kind() == io::ErrorKind::AlreadyExists));
+    assert!(!f.game.join(r"usermaps\zm_copy").exists());
+    fs::remove_file(folder.join(r"sound\zm_copy.wav")).unwrap();
 
     // An unreadable workshop.json in the original: the copy's is deleted, not kept with the original's ID.
     put(&folder.join(r"zone\workshop.json"), b"{ broken");

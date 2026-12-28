@@ -29,6 +29,7 @@ pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
 const PLANNING: &str = "Getting the build ready…";
+const MOVED: &str = "The projects changed while the build was getting ready. Check them, then build again.";
 
 /// A build waiting on its plan, kept so "Link with stock linker anyway" can plan it again.
 #[derive(Clone)]
@@ -102,8 +103,13 @@ impl Workbench {
 
     /// Re-reads what launching depends on, off the UI thread.
     pub(crate) fn refresh_launch_env(&mut self, cx: &mut Context<Self>) {
-        self.env_inputs = self.launch_env_inputs(cx);
+        let now = self.launch_env_inputs(cx);
+        let before = std::mem::replace(&mut self.env_inputs, now);
         let Some((install, mods)) = self.env_inputs.clone() else { return };
+        if before.is_some_and(|(old, _)| old != install) {
+            // Another install's Dragon, modules and run maps say nothing about this one.
+            self.launch_env = None;
+        }
         let probe = cx.guarded_spawn(async move { LaunchEnv::probe(&install, &mods) });
         self.env_task = Some(cx.spawn(async move |this, cx| {
             let env = probe.await;
@@ -158,8 +164,7 @@ impl Workbench {
         if self.planning {
             return Some(PLANNING.into());
         }
-        let work = if self.uploading { Some(Work::Upload) } else { self.updates.read(cx).lease.current() };
-        work.map(|w| w.wait().to_string())
+        self.updates.read(cx).lease.current().map(|w| w.wait().to_string())
     }
 
     /// What F5 does now: the status bar and the Edit menu show the same answer.
@@ -446,8 +451,7 @@ impl Workbench {
             // The commands name the module requests, so they have to be there to be run by hand.
             if let BatchDecision::Ready { plans, .. } = &decision {
                 for input in plans.iter().flat_map(|p| &p.steps).filter_map(|s| s.input.as_ref()) {
-                    crate::build_session::write_input(input)
-                        .map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
+                    build_inputs::write_input(input).map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
                 }
             }
             Ok(decision)
@@ -476,9 +480,10 @@ impl Workbench {
     /// Plans in the background, then starts the build or asks about linking without Dragon.
     fn plan_and_start(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         match self.updates.read(cx).lease.take(Work::Build) {
-            Ok(held) => self.build_lease = Some(held),
+            Ok(held) => self.build_lease = Some(Arc::new(held)),
             Err(work) => return self.set_status(work.wait(), cx),
         }
+        let held = self.build_lease.clone();
         let settings = self.settings.read(cx).snapshot.clone();
         let tree: Vec<String> = self.projects.read(cx).projects.iter().map(|p| p.key().to_string()).collect();
         let env = self.env();
@@ -503,7 +508,13 @@ impl Workbench {
         let cancelled = Arc::new(AtomicBool::new(false));
         let planning = {
             let (request, cancelled) = (request.clone(), cancelled.clone());
-            cx.guarded_spawn(async move {
+            cx.guarded_try(async move {
+                // Also held here: a cancel lets go of the window's half, and this may still be cleaning.
+                let _held = held;
+                let refused = |why: String| Planned::Decision(BatchDecision::Refused(why));
+                if bb_services::modules::is_setup_busy() {
+                    return refused("BO3 Mod Tools Setup is installing something. Wait for it to finish.".to_string());
+                }
                 if !request.publish {
                     let what = Selection {
                         selected: &request.selected,
@@ -514,7 +525,6 @@ impl Workbench {
                     };
                     return Planned::Decision(build_inputs::plan_selection(&request.install, &env, &settings, what));
                 }
-                let refused = |why: String| Planned::Decision(BatchDecision::Refused(why));
                 let Some(project) = request.selected.first() else { return Planned::Cancelled };
                 match build_inputs::plan_publish(&request.install, &settings, project, &request.stock_anyway) {
                     // The last moment a cancel leaves the project as it was.
@@ -538,6 +548,15 @@ impl Workbench {
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
                     this.set_planning(false, cx);
+                    let decision = match decision {
+                        Some(Planned::Decision(BatchDecision::Ready { .. }) | Planned::Publish { .. })
+                            if !this.is_still_there(&request, cx) =>
+                        {
+                            Planned::Decision(BatchDecision::Refused(MOVED.into()))
+                        }
+                        Some(decision) => decision,
+                        None => Planned::Decision(BatchDecision::Refused("The build couldn't be prepared.".into())),
+                    };
                     match decision {
                         Planned::Decision(BatchDecision::Ready { plans, launch }) => {
                             return this.start_planned(request, plans, launch, None, summaries, cx);
@@ -557,6 +576,13 @@ impl Workbench {
             })
             .ok();
         }));
+    }
+
+    /// Whether the install and the projects are still the ones the request was planned for: a rescan can find others.
+    fn is_still_there(&self, request: &Request, cx: &App) -> bool {
+        let projects = &self.projects.read(cx).projects;
+        self.install(cx).as_ref() == Some(&request.install)
+            && request.selected.iter().all(|p| projects.iter().any(|now| now.path == p.path))
     }
 
     /// Planning reads the disk and may take a moment: the selection and every other build wait for it, so what

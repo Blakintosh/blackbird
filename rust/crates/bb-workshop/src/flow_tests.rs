@@ -3,13 +3,19 @@ use crate::steam::EResult;
 
 fn ready() -> PublishFlow {
     let mut flow = PublishFlow::new();
-    flow.update(Event::ChecksChanged { blockers: 0, build_running: false, pulling: false });
+    flow.update(Event::ChecksChanged { blockers: 0, busy: None, pulling: false });
     assert_eq!(flow.state(), &PublishState::Ready);
     flow
 }
 
 fn publish(file_id: Option<u64>) -> Event {
     Event::Publish { file_id, pending_key: "mod:demo|stable".into(), name: "Demo".into() }
+}
+
+/// Publishes, with the project still fine when it's looked at again.
+fn begin(flow: &mut PublishFlow, file_id: Option<u64>) -> Vec<Effect> {
+    assert_eq!(flow.update(publish(file_id)), [Effect::Recheck]);
+    flow.update(Event::Rechecked { blockers: 0 })
 }
 
 fn started() -> Event {
@@ -33,24 +39,37 @@ fn ok_upload() -> Event {
 fn bb_ws_flow_checks_gate_publishing() {
     let mut flow = PublishFlow::new();
     assert!(!flow.can_publish());
-    flow.update(Event::ChecksChanged { blockers: 2, build_running: true, pulling: true });
+    flow.update(Event::ChecksChanged { blockers: 2, busy: Some("Wait for the build to finish."), pulling: true });
     assert_eq!(
         flow.state(),
         &PublishState::Preflight { reason: "Publishing unlocks once the pull from Workshop finishes." }
     );
-    flow.update(Event::ChecksChanged { blockers: 2, build_running: true, pulling: false });
-    assert_eq!(flow.state(), &PublishState::Preflight { reason: "Publishing unlocks when the build finishes." });
-    flow.update(Event::ChecksChanged { blockers: 2, build_running: false, pulling: false });
+    flow.update(Event::ChecksChanged { blockers: 2, busy: Some("Wait for the build to finish."), pulling: false });
+    assert_eq!(flow.state(), &PublishState::Preflight { reason: "Wait for the build to finish." });
+    flow.update(Event::ChecksChanged { blockers: 2, busy: None, pulling: false });
     assert_eq!(flow.state(), &PublishState::Preflight { reason: "Fix the marked issues to publish." });
     assert!(flow.update(publish(None)).is_empty(), "a locked flow ignores Publish");
-    flow.update(Event::ChecksChanged { blockers: 0, build_running: false, pulling: false });
+    flow.update(Event::ChecksChanged { blockers: 0, busy: None, pulling: false });
     assert!(flow.can_publish());
+}
+
+#[test]
+fn a_project_that_changed_since_publish_opened_isnt_uploaded() {
+    let mut flow = ready();
+    flow.update(publish(None));
+    assert!(flow.is_uploading(), "the form is locked while the project is looked at");
+    let effects = flow.update(Event::Rechecked { blockers: 1 });
+    assert_eq!(effects, [Effect::Finished("Couldn't publish Demo to the Workshop.".into())]);
+    assert!(matches!(flow.state(), PublishState::Failed { step: Step::Check, .. }));
+    assert!(!flow.can_publish());
+    flow.update(Event::ChecksChanged { blockers: 0, busy: None, pulling: false });
+    assert_eq!(begin(&mut flow, None), [Effect::StartSteam]);
 }
 
 #[test]
 fn bb_ws_flow_new_item_runs_every_step() {
     let mut flow = ready();
-    assert_eq!(flow.update(publish(None)), [Effect::StartSteam]);
+    assert_eq!(begin(&mut flow, None), [Effect::StartSteam]);
     assert_eq!(flow.status_text().as_deref(), Some("Creating Workshop item…"));
     assert!(flow.is_uploading());
     assert_eq!(flow.update(started()), [Effect::CreateItem { pending_key: "mod:demo|stable".into() }]);
@@ -86,7 +105,7 @@ fn bb_ws_flow_new_item_runs_every_step() {
 #[test]
 fn bb_ws_flow_existing_item_skips_create_and_keeps_the_agreement_flag() {
     let mut flow = ready();
-    flow.update(publish(Some(5)));
+    begin(&mut flow, Some(5));
     assert_eq!(flow.status_text().as_deref(), Some("Preparing upload…"));
     assert_eq!(flow.update(started()), [Effect::Prepare { file_id: 5 }]);
     flow.update(Event::Prepared(Ok(())));
@@ -101,7 +120,7 @@ fn bb_ws_flow_existing_item_skips_create_and_keeps_the_agreement_flag() {
 #[test]
 fn bb_ws_flow_steam_down_fails_at_connect_and_retry_resumes() {
     let mut flow = ready();
-    flow.update(publish(None));
+    begin(&mut flow, None);
     let effects = flow.update(Event::SteamStarted { ok: false, detail: "SteamAPI.Init() returned false.".into() });
     assert_eq!(effects, [Effect::Finished("Couldn't publish Demo to the Workshop.".into())]);
     assert_eq!(
@@ -115,13 +134,13 @@ fn bb_ws_flow_steam_down_fails_at_connect_and_retry_resumes() {
         }
     );
     assert!(flow.can_publish());
-    assert_eq!(flow.update(publish(None)), [Effect::StartSteam]);
+    assert_eq!(begin(&mut flow, None), [Effect::StartSteam]);
 }
 
 #[test]
 fn bb_ws_02_flow_create_timeout_then_retry_creates_under_the_same_key() {
     let mut flow = ready();
-    flow.update(publish(None));
+    begin(&mut flow, None);
     flow.update(started());
     flow.update(Event::Created(Err(CreateError::TimedOut)));
     let PublishState::Failed { step, error, retryable, stopped, .. } = flow.state().clone() else { unreachable!() };
@@ -131,7 +150,7 @@ fn bb_ws_02_flow_create_timeout_then_retry_creates_under_the_same_key() {
         "Steam didn't confirm the new Workshop item in time. It may still have been created; publishing this version again uses it instead of creating another."
     );
     // The actor returns the pending item for the same key.
-    flow.update(publish(None));
+    begin(&mut flow, None);
     assert_eq!(flow.update(started()), [Effect::CreateItem { pending_key: "mod:demo|stable".into() }]);
     assert_eq!(flow.update(created(9)), [Effect::Prepare { file_id: 9 }]);
 }
@@ -139,7 +158,7 @@ fn bb_ws_02_flow_create_timeout_then_retry_creates_under_the_same_key() {
 #[test]
 fn bb_ws_flow_upload_failure_after_create_resumes_with_the_item() {
     let mut flow = ready();
-    flow.update(publish(None));
+    begin(&mut flow, None);
     flow.update(started());
     flow.update(created(9));
     flow.update(Event::Prepared(Ok(())));
@@ -155,7 +174,7 @@ fn bb_ws_flow_upload_failure_after_create_resumes_with_the_item() {
         }
     );
     // The Prepare effect saved ID 9 into the draft, so publishing again passes it and skips the create.
-    flow.update(publish(Some(9)));
+    begin(&mut flow, Some(9));
     assert_eq!(flow.update(started()), [Effect::Prepare { file_id: 9 }]);
 }
 
@@ -163,7 +182,7 @@ fn bb_ws_flow_upload_failure_after_create_resumes_with_the_item() {
 fn bb_ws_flow_every_failure_text() {
     let run_to_upload = || {
         let mut flow = ready();
-        flow.update(publish(Some(3)));
+        begin(&mut flow, Some(3));
         flow.update(started());
         flow.update(Event::Prepared(Ok(())));
         flow
@@ -198,7 +217,7 @@ fn bb_ws_flow_every_failure_text() {
     );
 
     let mut flow = ready();
-    flow.update(publish(None));
+    begin(&mut flow, None);
     flow.update(started());
     flow.update(Event::Created(Ok(CreateResult {
         file_id: 0,
@@ -211,7 +230,7 @@ fn bb_ws_flow_every_failure_text() {
     );
 
     let mut flow = ready();
-    flow.update(publish(Some(3)));
+    begin(&mut flow, Some(3));
     flow.update(started());
     let corrupt = crate::files::WorkshopFileError::Corrupt { path: "C:\\p\\zone\\workshop.json".into() };
     flow.update(Event::Prepared(Err(PrepareFailure::from(&corrupt))));
@@ -230,7 +249,7 @@ fn bb_ws_flow_every_failure_text() {
 fn bb_ws_09_cancel_stops_each_step() {
     // While creating: Steam's call is cancelled, and the actor's answer ends the run as stopped.
     let mut flow = ready();
-    flow.update(publish(None));
+    begin(&mut flow, None);
     flow.update(started());
     assert_eq!(flow.update(Event::Cancel), [Effect::CancelSteam]);
     assert_eq!(
@@ -242,7 +261,7 @@ fn bb_ws_09_cancel_stops_each_step() {
 
     // While uploading.
     let mut flow = ready();
-    flow.update(publish(Some(3)));
+    begin(&mut flow, Some(3));
     flow.update(started());
     flow.update(Event::Prepared(Ok(())));
     assert_eq!(flow.update(Event::Cancel), [Effect::CancelSteam]);
@@ -253,7 +272,7 @@ fn bb_ws_09_cancel_stops_each_step() {
 
     // While connecting or preparing: no Steam call to cancel; the next answer stops the run.
     let mut flow = ready();
-    flow.update(publish(Some(3)));
+    begin(&mut flow, Some(3));
     assert!(flow.update(Event::Cancel).is_empty());
     flow.update(started());
     assert!(matches!(flow.state(), PublishState::Failed { step: Step::Connect, stopped: true, .. }));

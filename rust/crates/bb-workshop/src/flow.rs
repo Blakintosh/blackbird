@@ -1,6 +1,6 @@
 //! The publish flow as a reducer (C# `RunPublishFromDialogAsync` and the upload half of `PublishDialogViewModel`).
 //!
-//! `Preflight` → `Ready` → `Connecting` → `CreatingItem` → `Preparing` → `Uploading(stage, %)` → `Published`. Any
+//! `Preflight` → `Ready` → `Checking` → `Connecting` → `CreatingItem` → `Preparing` → `Uploading(stage, %)` → `Published`. Any
 //! step can end in `Failed(step, error, retryable)`. Publishing again from `Failed` resumes: the created item's ID
 //! was saved to the draft before the upload, so the create is skipped, and a create that timed out is picked up by
 //! the Steam actor under the same `projectKey|profileId` key (BB-WS-02). The reducer does no IO; the host runs the
@@ -13,6 +13,8 @@ use crate::steam::{CreateError, CreateResult, UpdateError, UpdateResult, UploadP
 /// The step a failure happened in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
+    /// Looking at the project again, now nothing else can change it.
+    Check,
     /// Starting Steam.
     Connect,
     /// Creating the Workshop item.
@@ -33,6 +35,8 @@ pub enum PublishState {
     },
     /// Publish is enabled.
     Ready,
+    /// Looking at the project again before anything is sent.
+    Checking,
     /// Starting Steam.
     Connecting,
     /// Waiting for Steam to create the item.
@@ -80,8 +84,8 @@ pub enum Event {
     ChecksChanged {
         /// Blocker rows.
         blockers: usize,
-        /// A build runs behind the dialog.
-        build_running: bool,
+        /// Other work has the project's files: what to wait for.
+        busy: Option<&'static str>,
         /// Pull from Workshop is replacing the form.
         pulling: bool,
     },
@@ -93,6 +97,11 @@ pub enum Event {
         pending_key: String,
         /// The trimmed title, else the project's display name, for the main window's line.
         name: String,
+    },
+    /// The project was looked at again: how many blockers it has now.
+    Rechecked {
+        /// Blocker rows.
+        blockers: usize,
     },
     /// Cancel, or closing the dialog, during the upload.
     Cancel,
@@ -137,6 +146,8 @@ impl From<&WorkshopFileError> for PrepareFailure {
 /// What the host does next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    /// Read the project's rows again, with nothing else running.
+    Recheck,
     /// `SteamApi::initialize`.
     StartSteam,
     /// `SteamApi::create_item` with this key.
@@ -168,7 +179,7 @@ pub enum Effect {
 pub struct PublishFlow {
     state: PublishState,
     blockers: usize,
-    build_running: bool,
+    busy: Option<&'static str>,
     pulling: bool,
     began_new: bool,
     needs_legal_agreement: bool,
@@ -185,6 +196,8 @@ impl Default for PublishFlow {
 }
 
 const NOT_RUNNING: &str = "Steam isn't running, so nothing was uploaded. Start Steam and sign in, then try again.";
+const CHANGED: &str =
+    "The project changed while Publish was open, so nothing was uploaded. Fix the marked issues, then try again.";
 const UPLOAD_TIMED_OUT: &str = "Steam hasn't confirmed the upload after 30 minutes. It may still finish: check the Workshop page before publishing again.";
 
 impl PublishFlow {
@@ -194,7 +207,7 @@ impl PublishFlow {
         Self {
             state: PublishState::Preflight { reason: "Fix the marked issues to publish." },
             blockers: 0,
-            build_running: false,
+            busy: None,
             pulling: false,
             began_new: false,
             needs_legal_agreement: false,
@@ -216,18 +229,21 @@ impl PublishFlow {
     pub fn is_uploading(&self) -> bool {
         matches!(
             self.state,
-            PublishState::Connecting
+            PublishState::Checking
+                | PublishState::Connecting
                 | PublishState::CreatingItem
                 | PublishState::Preparing { .. }
                 | PublishState::Uploading { .. }
         )
     }
 
-    fn lock_reason(&self) -> Option<&'static str> {
+    /// Why publishing can't start now, however the last try ended.
+    #[must_use]
+    pub fn lock_reason(&self) -> Option<&'static str> {
         if self.pulling {
             Some("Publishing unlocks once the pull from Workshop finishes.")
-        } else if self.build_running {
-            Some("Publishing unlocks when the build finishes.")
+        } else if self.busy.is_some() {
+            self.busy
         } else if self.blockers > 0 {
             Some("Fix the marked issues to publish.")
         } else {
@@ -272,8 +288,8 @@ impl PublishFlow {
     /// Applies an event; returns what to do next.
     pub fn update(&mut self, event: Event) -> Vec<Effect> {
         match (event, self.state.clone()) {
-            (Event::ChecksChanged { blockers, build_running, pulling }, state) => {
-                (self.blockers, self.build_running, self.pulling) = (blockers, build_running, pulling);
+            (Event::ChecksChanged { blockers, busy, pulling }, state) => {
+                (self.blockers, self.busy, self.pulling) = (blockers, busy, pulling);
                 if matches!(state, PublishState::Preflight { .. } | PublishState::Ready) {
                     self.state = self.editing_state();
                 }
@@ -288,9 +304,18 @@ impl PublishFlow {
                 self.cancel_requested = false;
                 self.needs_legal_agreement = false;
                 self.began_new = file_id.is_none();
-                self.state = PublishState::Connecting;
+                self.state = PublishState::Checking;
                 // The item, if known, rides along until Steam is up.
                 self.resume_id = file_id;
+                vec![Effect::Recheck]
+            }
+            (Event::Rechecked { .. }, PublishState::Checking) if self.cancel_requested => self.stopped(Step::Check),
+            (Event::Rechecked { blockers }, PublishState::Checking) => {
+                self.blockers = blockers;
+                if blockers > 0 {
+                    return self.fail(Step::Check, CHANGED, None, false, false);
+                }
+                self.state = PublishState::Connecting;
                 vec![Effect::StartSteam]
             }
             (Event::Cancel, state) if self.is_uploading() => {
@@ -300,52 +325,8 @@ impl PublishFlow {
                     _ => Vec::new(),
                 }
             }
-            (Event::SteamStarted { ok, detail }, PublishState::Connecting) => {
-                if !ok {
-                    return self.fail(
-                        Step::Connect,
-                        NOT_RUNNING,
-                        (!detail.trim().is_empty()).then_some(detail),
-                        true,
-                        false,
-                    );
-                }
-                if self.cancel_requested {
-                    return self.stopped(Step::Connect);
-                }
-                match self.resume_id {
-                    Some(file_id) => {
-                        self.state = PublishState::Preparing { file_id };
-                        vec![Effect::Prepare { file_id }]
-                    }
-                    None => {
-                        self.state = PublishState::CreatingItem;
-                        vec![Effect::CreateItem { pending_key: self.pending_key.clone() }]
-                    }
-                }
-            }
-            (Event::Created(result), PublishState::CreatingItem) => match result {
-                Ok(created) if created.file_id != 0 => {
-                    self.needs_legal_agreement = created.needs_legal_agreement;
-                    self.resume_id = Some(created.file_id);
-                    self.state = PublishState::Preparing { file_id: created.file_id };
-                    vec![Effect::Prepare { file_id: created.file_id }]
-                }
-                Ok(refused) => self.fail(
-                    Step::CreateItem,
-                    format!(
-                        "Steam didn't create the Workshop item, so nothing was uploaded. {}",
-                        refused.result.describe()
-                    ),
-                    None,
-                    true,
-                    false,
-                ),
-                Err(error) => {
-                    let stopped = error == CreateError::Cancelled;
-                    self.fail(Step::CreateItem, error.to_string(), None, true, stopped)
-                }
-            },
+            (Event::SteamStarted { ok, detail }, PublishState::Connecting) => self.connected(ok, detail),
+            (Event::Created(result), PublishState::CreatingItem) => self.created(result),
             (Event::Prepared(result), PublishState::Preparing { file_id }) => match result {
                 Err(failure) => self.fail(
                     Step::Prepare,
@@ -366,6 +347,50 @@ impl PublishFlow {
             }
             (Event::Uploaded(result), PublishState::Uploading { file_id, .. }) => self.uploaded(file_id, result),
             _ => Vec::new(),
+        }
+    }
+
+    fn connected(&mut self, ok: bool, detail: String) -> Vec<Effect> {
+        if !ok {
+            return self.fail(Step::Connect, NOT_RUNNING, (!detail.trim().is_empty()).then_some(detail), true, false);
+        }
+        if self.cancel_requested {
+            return self.stopped(Step::Connect);
+        }
+        match self.resume_id {
+            Some(file_id) => {
+                self.state = PublishState::Preparing { file_id };
+                vec![Effect::Prepare { file_id }]
+            }
+            None => {
+                self.state = PublishState::CreatingItem;
+                vec![Effect::CreateItem { pending_key: self.pending_key.clone() }]
+            }
+        }
+    }
+
+    fn created(&mut self, result: Result<CreateResult, CreateError>) -> Vec<Effect> {
+        match result {
+            Ok(created) if created.file_id != 0 => {
+                self.needs_legal_agreement = created.needs_legal_agreement;
+                self.resume_id = Some(created.file_id);
+                self.state = PublishState::Preparing { file_id: created.file_id };
+                vec![Effect::Prepare { file_id: created.file_id }]
+            }
+            Ok(refused) => self.fail(
+                Step::CreateItem,
+                format!(
+                    "Steam didn't create the Workshop item, so nothing was uploaded. {}",
+                    refused.result.describe()
+                ),
+                None,
+                true,
+                false,
+            ),
+            Err(error) => {
+                let stopped = error == CreateError::Cancelled;
+                self.fail(Step::CreateItem, error.to_string(), None, true, stopped)
+            }
         }
     }
 
@@ -401,6 +426,7 @@ impl PublishFlow {
     pub fn status_text(&self) -> Option<String> {
         let preparing = if self.began_new { "Creating Workshop item…" } else { "Preparing upload…" };
         match self.state {
+            PublishState::Checking => Some("Checking the project…".into()),
             PublishState::Connecting | PublishState::CreatingItem | PublishState::Preparing { .. } => {
                 Some(preparing.into())
             }

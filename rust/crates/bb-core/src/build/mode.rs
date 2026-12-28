@@ -170,8 +170,9 @@ mod tests {
 
     #[test]
     fn bb_build_14_saved_indices() {
-        for mode in BuildMode::ALL {
-            assert_eq!(BuildMode::from_index(mode.index()), mode);
+        let saved = [(0, BuildMode::BuildAndRun), (1, BuildMode::Build), (2, BuildMode::BuildAndRunIgnoringErrors)];
+        for (index, mode) in saved {
+            assert_eq!((BuildMode::from_index(index), mode.index()), (mode, index));
         }
         assert_eq!(BuildMode::from_index(9), BuildMode::BuildAndRun);
     }

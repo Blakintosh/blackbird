@@ -9,7 +9,6 @@ use super::command::{Command, LinkOutcome, ProgressFlag, Step, StepInput, StepKi
 use super::crucible::Compiler;
 use super::dragon::{self, DragonInfo, Next};
 use super::gate::SKIPPED_LINE;
-use super::modules::join_names;
 use super::outcome::{self, BuildStatus, DiagnosticCounter};
 use super::progress::{LinkerEvent, LinkerProgress};
 use super::text::Stamp;
@@ -250,8 +249,7 @@ impl BuildState {
 }
 
 /// The reducer.
-pub fn reduce(state: &BuildState, event: BuildEvent) -> (BuildState, Vec<BuildEffect>) {
-    let mut next = state.clone();
+pub fn reduce(mut next: BuildState, event: BuildEvent) -> (BuildState, Vec<BuildEffect>) {
     let mut fx = Vec::new();
     match event {
         BuildEvent::GameRunning(running) => next.game_running = running,
@@ -596,7 +594,7 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     let Some(step) = batch.current.queue.get(index).cloned() else { return };
     let link = step.link();
     let next = match link {
-        Some(l) if l.fallback.is_some() => dragon::after_step(exit_code, l.carry.is_some(), !l.modules.is_empty()),
+        Some(l) if l.fallback.is_some() => dragon::after_step(exit_code, l.carry.is_some(), l.only_dragon.is_some()),
         _ => Next::Accept,
     };
     if step.kind == StepKind::GdtDb {
@@ -622,8 +620,8 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
         log(state, fx, format!("\n[launcher] {}\n", dragon::carry_failure_message(exit_code, carry.as_ref())));
         true
     } else if next == Next::FailModules {
-        let modules = link.map(|l| join_names(&l.modules)).unwrap_or_default();
-        log(state, fx, format!("\n[launcher] {}\n", dragon::modules_failure_message(exit_code, &modules)));
+        let what = link.and_then(|l| l.only_dragon.as_deref()).unwrap_or_default();
+        log(state, fx, format!("\n[launcher] {}\n", dragon::modules_failure_message(exit_code, what)));
         true
     } else {
         let tail = state.batch.as_ref().and_then(|b| b.current.tail.clone());

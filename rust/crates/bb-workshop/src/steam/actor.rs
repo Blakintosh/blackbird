@@ -230,7 +230,8 @@ impl<B: SteamBackend> Worker<B> {
                 for completion in self.backend.run_callbacks() {
                     self.complete(completion);
                 }
-                self.tick(Instant::now());
+                let now = self.backend.now();
+                self.tick(now);
             }
         }
         if self.initialized {
@@ -252,7 +253,7 @@ impl<B: SteamBackend> Worker<B> {
                     return;
                 }
                 let (query, call) = self.backend.send_details_query(file_id, true);
-                let deadline = Instant::now() + self.config.query_timeout;
+                let deadline = self.backend.now() + self.config.query_timeout;
                 self.queries.push(QueryOp { file_id, query, call, deadline, cancel, reply });
             }
             Command::Shutdown => {}
@@ -282,7 +283,7 @@ impl<B: SteamBackend> Worker<B> {
             return;
         }
         let key = key.to_lowercase();
-        let deadline = Instant::now() + self.config.create_timeout;
+        let deadline = self.backend.now() + self.config.create_timeout;
         if let Some(pending) = self.creates.get_mut(&key) {
             if let Some(result) = pending.result {
                 self.creates.remove(&key);
@@ -317,7 +318,7 @@ impl<B: SteamBackend> Worker<B> {
             return;
         }
         let (query, call) = self.backend.send_details_query(request.file_id, false);
-        let deadline = Instant::now() + self.config.query_timeout;
+        let deadline = self.backend.now() + self.config.query_timeout;
         self.updates.push(UpdateOp {
             request,
             progress,
@@ -367,7 +368,7 @@ impl<B: SteamBackend> Worker<B> {
             return;
         }
         let call = b.submit_item_update(handle, &r.change_note);
-        let deadline = Instant::now() + self.config.update_timeout;
+        let deadline = self.backend.now() + self.config.update_timeout;
         self.updates.push(UpdateOp {
             request,
             progress,

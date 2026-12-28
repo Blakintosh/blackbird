@@ -393,6 +393,11 @@ impl Manager {
         gsi_engine::setup_lock::try_acquire(&self.local).map_err(|e| anyhow!("{e}"))
     }
 
+    /// Whether BO3 Mod Tools Setup, or another Blackbird, is installing or removing something right now.
+    pub fn is_setup_busy(local: &Path) -> bool {
+        matches!(gsi_engine::setup_lock::try_acquire(local), Err(gsi_engine::setup_lock::LockError::Busy))
+    }
+
     /// Reads and verifies a module ZIP, and resolves what installing it here would do. Changes nothing.
     pub fn inspect_zip(&self, path: &Path) -> Result<ZipSummary> {
         let (release, sha256) = load_zip(path)?;

@@ -130,7 +130,15 @@ impl RenameForm {
         let new_name = form::value(&self.name, cx);
         let (target, game, display) = (self.target.clone(), self.game.clone(), self.display.clone());
         let job_name = new_name.clone();
+        let held = match self.ops.read(cx).hold() {
+            Ok(held) => held,
+            Err(wait) => {
+                self.submission = Submission::Failed(wait);
+                return cx.notify();
+            }
+        };
         let job = cx.guarded_spawn(async move {
+            let _held = held;
             bb_fsops::rename_project(&ProjectChange {
                 game: &game,
                 kind: target.kind,

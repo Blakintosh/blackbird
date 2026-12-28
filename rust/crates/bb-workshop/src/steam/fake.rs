@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::backend::{CallId, Completion, ItemUpdateStatus, Payload, QueryHandle, SteamBackend, UpdateHandle};
 use super::{ActorConfig, EResult, SteamActor};
@@ -42,6 +43,8 @@ struct State {
     uploads: HashMap<u64, Upload>,
     queries: HashMap<u64, u64>,
     shut_down: bool,
+    /// How far its clock is ahead of the real one.
+    ahead: Duration,
 }
 
 impl Default for State {
@@ -63,6 +66,7 @@ impl Default for State {
             uploads: HashMap::new(),
             queries: HashMap::new(),
             shut_down: false,
+            ahead: Duration::ZERO,
         }
     }
 }
@@ -128,6 +132,11 @@ impl FakeControl {
         self.state().held_queries = hold;
     }
 
+    /// Lets `time` pass for the actor's deadlines.
+    pub fn skip(&self, time: Duration) {
+        self.state().ahead += time;
+    }
+
     /// Answers every held create and upload on the next pump (with an OK result unless scripted otherwise).
     pub fn release_held(&self) {
         let mut state = self.state();
@@ -184,6 +193,10 @@ fn next_call(state: &mut State) -> CallId {
 }
 
 impl SteamBackend for FakeSteam {
+    fn now(&self) -> Instant {
+        Instant::now() + self.state().ahead
+    }
+
     fn init(&mut self) -> Result<String, String> {
         let mut state = self.state();
         state.log.push("Init".into());

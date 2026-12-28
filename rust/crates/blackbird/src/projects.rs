@@ -290,9 +290,8 @@ impl Projects {
         if project.kind == ProjectKind::Map {
             return vec![project.name.clone()];
         }
-        let saved =
-            self.settings.read(cx).snapshot.project(project.key().as_str()).and_then(|s| s.checked_zones.clone());
-        project.zones.iter().map(|z| z.name.clone()).filter(|z| saved.as_ref().is_none_or(|s| s.contains(z))).collect()
+        let saved = self.settings.read(cx).snapshot.project_or_default(project.key().as_str());
+        project.zones.iter().map(|z| z.name.clone()).filter(|z| saved.builds_zone(z)).collect()
     }
 
     pub fn selected_projects(&self) -> Vec<&Project> {
@@ -617,7 +616,7 @@ impl Projects {
                     self.settings.update(cx, |s, cx| {
                         s.update_project(&key, cx, |p| {
                             let mut zones = p.checked_zones.clone().unwrap_or_else(|| all.clone());
-                            zones.retain(|n| n != &zone);
+                            zones.retain(|n| !n.eq_ignore_ascii_case(&zone));
                             if checked {
                                 zones.push(zone.clone());
                             }
@@ -759,10 +758,7 @@ impl TreeSource for Projects {
                 let p = &self.projects[*i];
                 let zone = &p.zones[*z].name;
                 let key = format!("{}:{}", p.key(), zone).into();
-                let checked = settings
-                    .project(p.key().as_str())
-                    .and_then(|s| s.checked_zones.as_ref())
-                    .is_none_or(|zones| zones.iter().any(|n| n == zone));
+                let checked = settings.project(p.key().as_str()).is_none_or(|s| s.builds_zone(zone));
                 // A mod that isn't being built keeps its ticks, dimmed, so they never read as part of this build.
                 TreeRow::Check { key, label: zone.clone().into(), checked, quiet: !self.selected.contains(&p.key()) }
             }

@@ -15,6 +15,7 @@ use crate::guard::GuardedSpawn as _;
 use std::path::PathBuf;
 
 use bb_core::names::NameKind;
+use bb_services::lease::{Held, ToolsLease, Work};
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
@@ -57,6 +58,7 @@ pub struct ProjectOps {
     pub(crate) settings: Entity<SettingsModel>,
     pub(crate) projects: Entity<Projects>,
     /// Delete or Clean XPaks while the Recycle Bin works; a second one replaces the first.
+    lease: ToolsLease,
     work: Option<Task<()>>,
     /// Loading Project info's Workshop versions before the dialog opens.
     details_load: Option<Task<()>>,
@@ -68,7 +70,12 @@ pub struct ProjectOps {
 }
 
 impl ProjectOps {
-    pub fn new(settings: Entity<SettingsModel>, projects: Entity<Projects>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        settings: Entity<SettingsModel>,
+        projects: Entity<Projects>,
+        lease: ToolsLease,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscriptions = vec![cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
             ProjectsEvent::SelectionChanged { .. } => {
                 if let Some(text) = this.pending_status.take() {
@@ -79,6 +86,7 @@ impl ProjectOps {
         ProjectOps {
             settings,
             projects,
+            lease,
             work: None,
             details_load: None,
             housekeeping: None,
@@ -111,6 +119,11 @@ impl ProjectOps {
     /// Why the project's files can't change right now (C# `ModifyProjectBlockedReason`).
     pub fn blocked(&self, cx: &App) -> Option<SharedString> {
         self.projects.read(cx).locked.clone()
+    }
+
+    /// Keeps builds, uploads and installs off the project's files; whoever changes them holds it until it's done.
+    pub(crate) fn hold(&self) -> Result<Held, SharedString> {
+        self.lease.take(Work::Project).map_err(|other| other.wait().into())
     }
 
     /// Every project's name, for the name rules' "already exists".
@@ -175,12 +188,16 @@ impl ProjectOps {
     /// Delete project: to the Recycle Bin, no confirmation (BB-OPS-06).
     pub fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.active(cx) else { return };
-        if self.blocked(cx).is_some() {
-            return;
-        }
+        let held = match self.hold() {
+            Ok(held) => held,
+            Err(wait) => return self.status(wait, cx),
+        };
         let shown = settings_edits::shown_name(&self.settings.read(cx).snapshot, target.kind, &target.name);
         let folder = target.folder.clone();
-        let task = cx.guarded_spawn(async move { bb_fsops::recycle_project(&folder, &bb_fsops::ShellRecycleBin) });
+        let task = cx.guarded_spawn(async move {
+            let _held = held;
+            bb_fsops::recycle_project(&folder, &bb_fsops::ShellRecycleBin)
+        });
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
             this.update_in(cx, |this, window, cx| match outcome {
@@ -208,12 +225,16 @@ impl ProjectOps {
     /// Clean XPaks: the project's generated .xpak files to the Recycle Bin, no confirmation (BB-OPS-06).
     pub fn clean_xpaks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.active(cx) else { return };
-        if self.blocked(cx).is_some() {
-            return;
-        }
+        let held = match self.hold() {
+            Ok(held) => held,
+            Err(wait) => return self.status(wait, cx),
+        };
         let shown = settings_edits::shown_name(&self.settings.read(cx).snapshot, target.kind, &target.name);
         let folder = target.folder.clone();
-        let task = cx.guarded_spawn(async move { bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin) });
+        let task = cx.guarded_spawn(async move {
+            let _held = held;
+            bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin)
+        });
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = task.await;
             this.update_in(cx, |this, window, cx| match outcome {

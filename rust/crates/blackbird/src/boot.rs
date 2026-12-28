@@ -22,9 +22,17 @@ pub fn start() -> Option<Option<InstanceGuard>> {
     // Made absolute here: a running Blackbird has its own working folder.
     let handoff = crate::handoff::parse(std::env::args_os().skip(1)).map(|p| std::path::absolute(&p).unwrap_or(p));
     if let Some(zip) = &handoff {
-        bb_services::handoff::forward(&data, zip).ok();
+        // This start may be about to hand over and exit, so nothing else would say that the module was lost.
+        if let Err(error) = bb_services::handoff::forward(&data, zip) {
+            let text = format!(
+                "Blackbird couldn't open the module from BO3 Mod Tools Setup: {error}\n\nIn Blackbird, choose Tools > \
+                 Modules, then Install from ZIP, and pick:\n{}",
+                zip.display()
+            );
+            winx::message_box::show_fatal_error("Blackbird", &text).ok();
+        }
     }
-    let guard = match winx::single_instance::acquire(&mutex_name()) {
+    let guard = match winx::single_instance::acquire(&mutex_name(std::env::var("BLACKBIRD_DATA_DIR").ok())) {
         Ok(Instance::First(guard)) => Some(guard),
         Ok(Instance::AlreadyRunning) => {
             winx::single_instance::activate_running_instance();
@@ -39,8 +47,8 @@ pub fn start() -> Option<Option<InstanceGuard>> {
 
 /// Two Blackbirds would race each other's settings and logs, so the mutex is per data folder: the usual one for
 /// `%APPDATA%\Blackbird`, and its own for a `BLACKBIRD_DATA_DIR` copy (a dev or test run beside the real app).
-fn mutex_name() -> String {
-    match std::env::var("BLACKBIRD_DATA_DIR").ok().filter(|d| !d.is_empty()) {
+fn mutex_name(data_dir: Option<String>) -> String {
+    match data_dir.filter(|d| !d.is_empty()) {
         Some(dir) => {
             let hash = dir
                 .to_lowercase()
@@ -79,11 +87,11 @@ mod tests {
 
     #[test]
     fn bb_boot_03_the_mutex_is_per_data_folder() {
-        // The variable is read, not set, here: the default name is the C# one.
-        if std::env::var_os("BLACKBIRD_DATA_DIR").is_none() {
-            assert_eq!(mutex_name(), r"Local\Blackbird.SingleInstance");
-        } else {
-            assert!(mutex_name().starts_with(r"Local\Blackbird.SingleInstance."));
-        }
+        let name = |dir: &str| mutex_name(Some(dir.into()));
+        // The C# app's name, so the two never run at once over the same settings.
+        assert_eq!(mutex_name(None), r"Local\Blackbird.SingleInstance");
+        assert_eq!(name(""), mutex_name(None));
+        assert_eq!(name(r"D:\Data"), name(r"d:\data"));
+        assert!(name(r"D:\Data") != mutex_name(None) && name(r"D:\Data") != name(r"D:\Other"));
     }
 }

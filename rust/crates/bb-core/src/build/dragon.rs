@@ -293,24 +293,25 @@ pub fn means_use_stock(exit_code: i32) -> bool {
 }
 
 /// The one fallback rule (BB-BUILD-09).
-pub fn after_step(exit_code: i32, depends_on_carry: bool, has_modules: bool) -> Next {
+pub fn after_step(exit_code: i32, depends_on_carry: bool, only_dragon: bool) -> Next {
     if exit_code == EXIT_STOCK_CARRY {
         Next::FailStockCarry
     } else if !means_use_stock(exit_code) {
         Next::Accept
     } else if depends_on_carry {
         Next::FailStockCarry
-    } else if has_modules {
+    } else if only_dragon {
         Next::FailModules
     } else {
         Next::UseStockLinker
     }
 }
 
-/// The line after Dragon couldn't link a project that has modules on.
-pub fn modules_failure_message(exit_code: i32, modules: &str) -> String {
+/// The line after Dragon couldn't link a project the stock linker can't stand in for. `what` is
+/// [`only_dragon_can`](super::modules::ProjectModules::only_dragon_can).
+pub fn modules_failure_message(exit_code: i32, what: &str) -> String {
     format!(
-        "Dragon couldn't link this project (exit {}), and the stock linker can't add {modules}, so it wasn't used. Turn modules off to link without Dragon.",
+        "Dragon couldn't link this project (exit {}), and the stock linker can't {what}, so it wasn't used.",
         hex_exit(exit_code)
     )
 }

@@ -172,7 +172,7 @@ impl BuildSession {
     }
 
     pub(crate) fn dispatch(&mut self, event: BuildEvent, cx: &mut Context<Self>) {
-        let (next, effects) = reduce(&self.state, event);
+        let (next, effects) = reduce(std::mem::take(&mut self.state), event);
         self.state = next;
         for effect in effects {
             self.perform(effect, cx);
@@ -201,24 +201,25 @@ impl BuildSession {
             }
             BuildEffect::Log { project, text } => self.append(&project, &text, cx),
             BuildEffect::ProbeDragon { key, exe, env } => {
-                let probe = cx.guarded_spawn(async move { bb_services::dragon_probe::probe_dragon(&exe, &env) });
+                let probe = cx.guarded_try(async move { bb_services::dragon_probe::probe_dragon(&exe, &env) });
                 self.tasks.push(cx.spawn(async move |this, cx| {
-                    let probe = probe.await;
+                    let probe = probe.await.unwrap_or_default();
                     this.update(cx, |this, cx| this.dispatch(BuildEvent::DragonProbed { key, probe }, cx)).ok();
                 }));
             }
             BuildEffect::CheckGate { key } => {
                 let Some(gate) = self.gate.clone() else { return };
                 // Behind the last build's record, so the check reads the state it left.
-                let check = cx.guarded_spawn(writes::after_saves(move || {
+                let check = cx.guarded_try(writes::after_saves(move || {
                     let mut gate = gate;
                     let up_to_date = gate.check();
                     (gate, up_to_date)
                 }));
                 self.tasks.push(cx.spawn(async move |this, cx| {
-                    let (gate, up_to_date) = check.await;
+                    // A check that broke down is no reason to skip the update.
+                    let (gate, up_to_date) = check.await.map_or((None, false), |(gate, same)| (Some(gate), same));
                     this.update(cx, |this, cx| {
-                        this.gate = Some(gate);
+                        this.gate = gate;
                         this.dispatch(BuildEvent::GateChecked { key, up_to_date }, cx);
                     })
                     .ok();
@@ -280,16 +281,20 @@ impl BuildSession {
         progress: Option<ProgressFlag>,
         cx: &mut Context<Self>,
     ) {
+        // The step before has ended: from here Cancel means this one.
+        self.step = None;
         self.starting = Some(key);
         self.kill_on_start = false;
-        let start = cx.guarded_spawn(async move {
+        let start = cx.guarded_try(async move {
             if let Some(input) = input {
-                write_input(&input).map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
+                bb_services::build_inputs::write_input(&input)
+                    .map_err(|e| format!("Couldn't write {}: {e}", input.path))?;
             }
-            let (progress_tx, progress_rx) = smol::channel::unbounded::<LinkerEvent>();
+            // Only the newest matters: a linker that reports faster than the window draws replaces its own news.
+            let (progress_tx, progress_rx) = smol::channel::bounded::<LinkerEvent>(1);
             // Without the pipe the step still runs, just without a percentage.
             let listener = progress.and_then(|flag| {
-                let listener = Listener::start(move |event| drop(progress_tx.try_send(event))).ok()?;
+                let listener = Listener::start(move |event| drop(progress_tx.force_send(event))).ok()?;
                 flag.add_to(&mut spec.args, listener.target());
                 Some(listener)
             });
@@ -298,7 +303,7 @@ impl BuildSession {
             Ok::<_, String>((process, listener, rx, progress_rx))
         });
         self.tasks.push(cx.spawn(async move |this, cx| {
-            let started = start.await;
+            let started = start.await.unwrap_or_else(|| Err("Starting it stopped unexpectedly.".into()));
             this.update(cx, |this, cx| match started {
                 Ok((process, listener, rx, progress_rx)) => {
                     this.starting = None;
@@ -363,6 +368,7 @@ impl BuildSession {
                                     cx,
                                 );
                             }
+                            this.step = None;
                             let at_ms = this.now_ms();
                             this.dispatch(BuildEvent::StepExited { key, exit_code: code.unwrap_or(1), at_ms }, cx);
                         })
@@ -421,14 +427,6 @@ impl BuildSession {
         let key = project.to_string();
         writes::queue(move || bb_services::logs::save_log(&bb_services::logs::data_dir(), &key, &text).ok());
     }
-}
-
-pub(crate) fn write_input(input: &StepInput) -> std::io::Result<()> {
-    let path = std::path::Path::new(&input.path);
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    bb_fsops::atomic::write(path, &input.contents)
 }
 
 /// Takes the complete lines from `carry` (dropping `\r`), leaving a partial last line.

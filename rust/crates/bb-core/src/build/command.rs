@@ -113,8 +113,8 @@ pub struct LinkStep {
     pub header: Option<String>,
     /// Runs instead when Dragon exits with one of its "use the stock linker" codes.
     pub fallback: Option<Box<Step>>,
-    /// The project's modules that only Dragon can link: with any, nothing falls back to the stock linker.
-    pub modules: Vec<String>,
+    /// What the stock linker can't do for this link ("add Livewire"): with this, nothing falls back to it.
+    pub only_dragon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

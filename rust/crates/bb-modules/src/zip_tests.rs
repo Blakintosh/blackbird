@@ -313,12 +313,15 @@ fn default_catalogue_reads_each_release_and_skips_the_rest_quietly() {
 
 #[test]
 fn blackbirds_own_manifest_is_bo3mt_components_1() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../components.json");
+    let file = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../../components.json");
     let m = parse(&fs::read(file).unwrap()).unwrap();
     assert_eq!((m.schema.as_str(), m.release.as_str()), (SCHEMA, "blackbird"));
     let c = &m.components[0];
     let provides: Vec<_> = c.provides.iter().map(ToString::to_string).collect();
     assert_eq!(provides, ["host.component-manager@1", "host.build-profiles@1"]);
     assert_eq!(c.busy, ["modlauncher.exe"]);
-    assert_eq!(c.files.len(), 2);
+    // What the installer puts there is what the app's own updater replaces.
+    let installed: Vec<String> = c.files.iter().map(|f| f.path().unwrap().to_string().replace('\\', "/")).collect();
+    let updated = bb_updates::app::AppUpdateOptions::blackbird("1.0.0", Path::new("data")).bundle_files;
+    assert_eq!(installed, updated);
 }

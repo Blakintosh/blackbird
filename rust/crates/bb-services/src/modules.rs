@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use bb_core::build::dragon;
-use bb_core::build::modules::Deployed;
+use bb_core::build::modules::{Deployed, ProjectModules};
 use bb_core::build::plan::DragonSetup;
 use bb_modules::ContributionCatalogue;
 use bb_settings::ProjectSettings;
 use bo3::project::{Project, ProjectKind};
-use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::build_inputs::{Install, dragon_exe, launch_config};
 
@@ -46,6 +46,11 @@ fn with_dragon(mut catalogue: ContributionCatalogue, install: &Install) -> Contr
     catalogue
 }
 
+/// Whether BO3 Mod Tools Setup is changing the Mod Tools right now.
+pub fn is_setup_busy() -> bool {
+    local_dir().is_some_and(|local| bb_modules::Manager::is_setup_busy(&local))
+}
+
 pub fn context(kind: ProjectKind, ps: &ProjectSettings) -> bb_modules::Context<'_> {
     bb_modules::Context {
         kind: match kind {
@@ -57,50 +62,35 @@ pub fn context(kind: ProjectKind, ps: &ProjectSettings) -> bb_modules::Context<'
     }
 }
 
+/// Whether the installed Dragon can take out what an earlier link left, asked when no module is installed.
+pub fn can_remove(deployed: &Deployed, install: &Install) -> bool {
+    deployed.modules && takes_modules(&with_dragon(ContributionCatalogue::default(), install))
+}
+
+fn takes_modules(catalogue: &ContributionCatalogue) -> bool {
+    catalogue.capabilities.contains("link.runtime-modules@1")
+}
+
 /// Dragon as the plan sees it: `exe` is the one that exists.
 pub fn dragon_setup<'a>(use_dragon: bool, exe: Option<&'a str>, catalogue: &ContributionCatalogue) -> DragonSetup<'a> {
-    let runtime_modules = catalogue.capabilities.contains("link.runtime-modules@1");
-    DragonSetup { use_dragon, exe, runtime_modules }
+    DragonSetup { use_dragon, exe, runtime_modules: takes_modules(catalogue) }
 }
 
-/// What `linker.lock` says Dragon put in the project's output folders, and which development files are still there.
-pub fn deployed(project: &Path) -> Deployed {
-    let lock = std::fs::read(project.join("linker.lock")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    let Some(files) = lock.as_ref().and_then(|l| l["deployed"]["files"].as_array()) else { return Deployed::default() };
-    let left = |f: &&Value| {
-        let zone = f["zone"].as_str().map_or_else(|| project.join("zone"), Into::into);
-        f["dev_only"] == true && f["file"].as_str().is_some_and(|name| zone.join(name).is_file())
-    };
-    Deployed {
-        // A record without a module belongs to another of Dragon's features.
-        any: files.iter().any(|f| f["module"].is_string()),
-        dev_only: files.iter().filter(left).filter_map(|f| f["file"].as_str()).map(str::to_string).collect(),
+/// A project's modules with what is in its output from earlier links, and where its request to Dragon goes. The
+/// request's name comes from what it says, so a command keeps meaning what it did when it was planned or copied.
+pub fn for_link(
+    catalogue: &ContributionCatalogue,
+    context: bb_modules::Context<'_>,
+    project: &Project,
+    install: &Install,
+) -> ProjectModules {
+    let mut modules = catalogue.resolve(context);
+    modules.deployed = bb_fsops::linker_lock::deployed(&project.path);
+    if let Some(request) = modules.request(&install.tools) {
+        let hash = format!("{:x}", Sha256::digest(request.as_bytes()));
+        let key = crate::logs::safe_file_name(project.key().as_str());
+        let file = format!("{key}-{}.json", hash.get(..12).unwrap_or_default());
+        modules.request_path = crate::logs::data_dir().join("modules").join(file).to_string_lossy().into_owned();
     }
-}
-
-/// Where a project's request to Dragon is written: one file per project, rewritten by each link.
-pub fn request_path(project: &Project) -> String {
-    let key = project.key().to_string();
-    let file = format!("{}.json", crate::logs::safe_file_name(&key));
-    crate::logs::data_dir().join("modules").join(file).to_string_lossy().into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deployed_reads_what_dragon_recorded_and_what_is_still_there() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(deployed(dir.path()), Deployed::default());
-        let zone = dir.path().join("zone");
-        std::fs::create_dir_all(&zone).unwrap();
-        std::fs::write(zone.join("livewire.dll"), b"MZ").unwrap();
-        let file = |name: &str, dev: bool| serde_json::json!({"module":"M","file":name,"zone":zone,"dev_only":dev});
-        let lock = serde_json::json!({"deployed":{"files":[
-            file("livewire.dll", true), file("gone.dll", true), file("weapon_tech.dll", false)
-        ]}});
-        std::fs::write(dir.path().join("linker.lock"), lock.to_string()).unwrap();
-        assert_eq!(deployed(dir.path()), Deployed { any: true, dev_only: vec!["livewire.dll".into()] });
-    }
+    modules
 }

@@ -83,7 +83,7 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
 
 impl BatchReport {
     /// The status line when a batch of more than one ends (BB-BATCH-08): "Built 3 projects · 2 succeeded ·
-    /// 1 with errors". Counts that are 0 are left out. A single project's line is [`outcome::status_line`].
+    /// 1 with errors", or "Cancelled · finished 1 of 3 projects · 1 succeeded". Counts that are 0 are left out. A single project's line is [`outcome::status_line`].
     pub fn summary(&self) -> String {
         let failure = |key: &str, result: &ProjectResult| {
             let name = key.split_once(':').map_or(key, |(_, name)| name);
@@ -100,17 +100,15 @@ impl BatchReport {
         let with_errors =
             count(&|s| matches!(s, Some(BuildStatus::CompletedWithErrors | BuildStatus::PublishPrepWithErrors)));
         let failed = count(&|s| matches!(s, Some(BuildStatus::Failed | BuildStatus::PublishPrepFailed)));
-        let cancelled = count(&|s| matches!(s, Some(BuildStatus::Cancelled | BuildStatus::PublishPrepCancelled)));
-        let not_built = count(&|s| s.is_none());
         let n = self.results.len();
-        let mut parts = vec![format!("Built {n} project{}", if n == 1 { "" } else { "s" })];
-        for (count, what) in [
-            (succeeded, "succeeded"),
-            (with_errors, "with errors"),
-            (failed, "failed"),
-            (cancelled, "cancelled"),
-            (not_built, "not built"),
-        ] {
+        let finished = succeeded + with_errors + failed;
+        // Only Cancel leaves projects unfinished.
+        let mut parts = vec![if finished < n {
+            format!("Cancelled · finished {finished} of {n} projects")
+        } else {
+            format!("Built {n} projects")
+        }];
+        for (count, what) in [(succeeded, "succeeded"), (with_errors, "with errors"), (failed, "failed")] {
             if count > 0 {
                 parts.push(format!("{count} {what}"));
             }

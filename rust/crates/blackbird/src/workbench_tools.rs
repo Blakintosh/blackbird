@@ -2,7 +2,7 @@
 //! the first frame (BB-BOOT-08), quitting (settings flushed, an update installed on close), Pin a tool, the compiler
 //! and linker choices, and About.
 
-use bb_services::lease::Work;
+use bb_services::lease::ToolsLease;
 use titanium::prelude::*;
 
 use crate::projects::{InstallState, Projects};
@@ -17,11 +17,12 @@ pub const GSCODE_LIBRARY_URL: &str = "https://gscode.net/library";
 pub(crate) fn create(
     settings: &Entity<SettingsModel>,
     projects: &Entity<Projects>,
+    lease: ToolsLease,
     window: &mut Window,
     cx: &mut Context<Workbench>,
 ) -> (Entity<Tools>, Entity<Updates>, Vec<Subscription>) {
     let tools = cx.new(|cx| Tools::new(settings.clone(), cx));
-    let updates = cx.new(|_| Updates::new(settings.clone()));
+    let updates = cx.new(|_| Updates::new(settings.clone(), lease));
     let subscriptions = vec![
         cx.observe(&tools, |_, _, cx| cx.notify()),
         cx.observe(&updates, |_, _, cx| cx.notify()),
@@ -123,15 +124,5 @@ impl Workbench {
                 DialogSpec::message("Blackbird", text(Text::Body, message.clone()), "Close")
             });
         });
-    }
-}
-
-impl Workbench {
-    /// The publish flow's upload started or ended: builds and installs wait for it (BB-COMP-10).
-    pub(crate) fn set_uploading(&mut self, uploading: bool, cx: &mut Context<Self>) {
-        if self.uploading != uploading {
-            self.uploading = uploading;
-            self.upload_lease = uploading.then(|| self.updates.read(cx).lease.take(Work::Upload).ok()).flatten();
-        }
     }
 }

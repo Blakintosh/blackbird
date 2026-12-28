@@ -77,11 +77,7 @@ impl PublishModel {
             }
             _ => (form::publish_verb(&item).into(), Box::new(act(m, |model, window, cx| model.publish(window, cx)))),
         };
-        let blocked = match &state {
-            PublishState::Preflight { reason } => Some(SharedString::from(*reason)),
-            _ if self.pulling => Some("Publishing unlocks once the pull from Workshop finishes.".into()),
-            _ => None,
-        };
+        let blocked = self.flow.lock_reason().filter(|_| !uploading && !published).map(SharedString::from);
         let cancel = match state {
             _ if uploading => "Cancel",
             PublishState::Published { .. } => "Done",

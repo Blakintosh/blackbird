@@ -40,10 +40,18 @@ pub struct LinkModule {
 /// What Dragon left in a project's output on an earlier link (`linker.lock`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Deployed {
-    pub any: bool,
-    /// Development-only files still there.
+    /// It has records of modules, whether or not their files are still there.
+    pub modules: bool,
+    /// The files still there, without the user's own configs.
+    pub left: Vec<String>,
+    /// The ones of those a published build mustn't have.
     pub dev_only: Vec<String>,
+    /// The record is there but can't be read, so what is left isn't known.
+    pub unreadable: bool,
 }
+
+/// What to do about a `linker.lock` that can't be read.
+pub const UNREADABLE_LOCK: &str = "linker.lock in this project can't be read, so Blackbird can't tell which of Dragon's files are in its zone folder. Delete linker.lock and any module DLLs in the zone folder.";
 
 /// Everything a project's modules add to its build.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,7 +73,18 @@ pub struct ProjectModules {
 impl ProjectModules {
     /// Whether the link has to be Dragon's: for the modules that are on, or to take out ones that no longer are.
     pub fn wants_dragon(&self) -> bool {
-        !self.need_dragon.is_empty() || self.deployed.any
+        !self.need_dragon.is_empty() || self.deployed.modules
+    }
+
+    /// What the stock linker can't do for this link, to end "the stock linker can't": a link that needs it never
+    /// falls back.
+    pub fn only_dragon_can(&self, ship: bool) -> Option<String> {
+        if !self.need_dragon.is_empty() {
+            Some(format!("add {}", join_names(&self.need_dragon)))
+        } else {
+            (ship && !self.deployed.left.is_empty())
+                .then(|| format!("take {} out of the project", join_names(&self.deployed.left)))
+        }
     }
 
     /// The request, listing every module the project has on: Dragon removes the rest. None when there is nothing to
@@ -77,7 +96,7 @@ impl ProjectModules {
             install: &'a str,
             modules: &'a [LinkModule],
         }
-        if self.modules.is_empty() && !self.deployed.any {
+        if self.modules.is_empty() && !self.deployed.modules {
             return None;
         }
         serde_json::to_string_pretty(&Request { schema: SCHEMA, install, modules: &self.modules }).ok()
@@ -88,16 +107,22 @@ impl ProjectModules {
         if self.problem.is_some() {
             return self.problem.clone();
         }
-        let ready = dragon.use_dragon && dragon.exe.is_some();
+        if ship && self.deployed.unreadable {
+            return Some(UNREADABLE_LOCK.to_string());
+        }
         if self.need_dragon.is_empty() {
-            let left = (ship && !ready).then(|| self.deployed.dev_only.first()).flatten()?;
+            let left = self.deployed.left.first().filter(|_| ship)?;
+            let what_to_do = if dragon.exe.is_none() {
+                "Install Dragon from Tools > Components."
+            } else if !dragon.use_dragon {
+                "Choose Dragon as the linker."
+            } else if self.deployed.modules && !dragon.runtime_modules {
+                "This Dragon is too old to. Update it from Tools > Components."
+            } else {
+                return None;
+            };
             return Some(format!(
-                "{left} from a development build is still in this project, and only Dragon can take it out. {}",
-                if dragon.exe.is_some() {
-                    "Choose Dragon as the linker."
-                } else {
-                    "Install Dragon from Tools > Components."
-                }
+                "{left} from an earlier build is still in this project, and only Dragon can take it out. {what_to_do}"
             ));
         }
         let names = join_names(&self.need_dragon);
@@ -163,15 +188,25 @@ mod tests {
     }
 
     #[test]
-    fn a_ship_build_never_leaves_a_development_dll_behind() {
-        let left = ProjectModules {
-            deployed: Deployed { any: true, dev_only: vec!["livewire.dll".into()] },
-            ..Default::default()
-        };
-        let stock = DragonSetup { use_dragon: false, ..READY };
-        assert!(left.blocked(stock, true).unwrap().starts_with("livewire.dll from a development build is still"));
-        assert_eq!(left.blocked(stock, false), None);
+    fn a_ship_build_never_leaves_a_module_that_is_off_behind() {
+        let deployed = Deployed { modules: true, left: vec!["livewire.dll".into()], ..Default::default() };
+        let left = ProjectModules { deployed, ..Default::default() };
+        for (dragon, what_to_do) in [
+            (DragonSetup { use_dragon: false, ..READY }, "Choose Dragon"),
+            (DragonSetup { exe: None, ..READY }, "Install Dragon"),
+            (DragonSetup { runtime_modules: false, ..READY }, "This Dragon is too old"),
+        ] {
+            let why = left.blocked(dragon, true).unwrap();
+            assert!(why.starts_with("livewire.dll from an earlier build is still"), "{why}");
+            assert!(why.contains(what_to_do), "{why}");
+            assert_eq!(left.blocked(dragon, false), None);
+        }
         assert_eq!(left.blocked(READY, true), None);
+        assert_eq!(left.only_dragon_can(true).as_deref(), Some("take livewire.dll out of the project"));
+        assert_eq!(left.only_dragon_can(false), None);
+        let unknown =
+            ProjectModules { deployed: Deployed { unreadable: true, ..Default::default() }, ..Default::default() };
+        assert_eq!(unknown.blocked(READY, true).as_deref(), Some(UNREADABLE_LOCK));
         // Dragon is asked for the empty set, which takes it out.
         assert!(left.request("C:\\BO3").unwrap().contains(r#""modules": []"#));
         assert_eq!(ProjectModules::default().request("C:\\BO3"), None);

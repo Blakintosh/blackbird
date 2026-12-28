@@ -52,7 +52,7 @@ impl Sim {
     }
 
     fn send(&mut self, event: BuildEvent) -> Vec<BuildEffect> {
-        let (next, fx) = reduce(&self.state, event);
+        let (next, fx) = reduce(self.state.clone(), event);
         self.state = next;
         self.effects.extend(fx.iter().cloned());
         fx
@@ -335,7 +335,7 @@ fn bb_build_12_cancel_kills_and_marks_the_rest_not_built() {
             ("map:zm_c", None),
         ]
     );
-    assert_eq!(report.summary(), "Built 3 projects · 1 succeeded · 1 cancelled · 1 not built");
+    assert_eq!(report.summary(), "Cancelled · finished 1 of 3 projects · 1 succeeded");
     // A late event for the old run changes nothing.
     let before = sim.state.clone();
     sim.send(BuildEvent::StepExited { key: key(1, 1), exit_code: 0, at_ms: 9_500 });

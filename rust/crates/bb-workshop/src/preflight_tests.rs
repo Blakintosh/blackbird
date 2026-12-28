@@ -13,10 +13,10 @@ fn snapshot() -> PreflightSnapshot {
         zone: PathBuf::from(r"C:\BO3\mods\demo\zone"),
         zone_exists: true,
         zone_has_content: true,
-        last_publish_prep: Some(LocalTime { year: 2026, month: 3, day: 5, hour: 9, minute: 7 }),
+        last_publish_prep: LastPrep::Clean(LocalTime { year: 2026, month: 3, day: 5, hour: 9, minute: 7 }),
         ship_language: "All".into(),
         xpak_count: 0,
-        development_files: Vec::new(),
+        deployed: Deployed::default(),
         project: ProjectFacts::Mod {
             zones: vec![ModZone { name: "core_mod".into(), selected: true, file_exists: true }],
         },
@@ -59,10 +59,9 @@ fn bb_ws_07_every_project_row_golden() {
         steam_detail: "SteamAPI.Init() returned false.".into(),
         corrupt_file: Some(PathBuf::from(r"C:\BO3\mods\demo\zone\workshop.json")),
         zone_has_content: false,
-        last_publish_prep: None,
+        last_publish_prep: LastPrep::None,
         ship_language: "english".into(),
         xpak_count: 1234,
-        development_files: Vec::new(),
         project: ProjectFacts::Mod {
             zones: vec![
                 ModZone { name: "core_mod".into(), selected: true, file_exists: false },
@@ -92,7 +91,6 @@ fn bb_ws_07_missing_zone_map_rows_and_one_xpak() {
         zone_exists: false,
         zone_has_content: false,
         xpak_count: 1,
-        development_files: Vec::new(),
         project: ProjectFacts::Map {
             name: "zm_demo".into(),
             zone_source_exists: false,
@@ -215,7 +213,7 @@ fn bb_ws_07_thumbnail_rows() {
 #[test]
 fn bb_ws_07_replace_section_check_keeps_one_row_in_place() {
     let mut checks = vec![
-        publish_prep_check(None),
+        publish_prep_check(LastPrep::None),
         title_check("").unwrap(),
         Check::new(Severity::Warning, "Ship language", "x"),
         title_check("").unwrap(),
@@ -255,14 +253,13 @@ fn bb_ws_07_gather_reads_zone_content() {
     let input = GatherInput {
         project: &project,
         game_path: dir.path(),
-        selected_zones: &["core_mod".to_owned()],
+        builds_zone: &|zone| zone == "core_mod",
         setup_healthy: true,
         steam_initialized: true,
         steam_detail: String::new(),
-        last_publish_prep: None,
+        last_publish_prep: LastPrep::None,
         ship_language: "All".into(),
         xpak_count: 0,
-        development_files: Vec::new(),
     };
     let s = gather(&input);
     assert!(s.zone_exists);
@@ -274,8 +271,21 @@ fn bb_ws_07_gather_reads_zone_content() {
 
 #[test]
 fn a_development_dll_left_in_the_zone_folder_blocks_publishing() {
-    let left = PreflightSnapshot { development_files: vec!["livewire.dll".into()], ..snapshot() };
-    let row = build(&left).into_iter().find(|c| c.title == "Development modules").unwrap();
-    assert_eq!(row.severity, Severity::Blocker);
-    assert_eq!(row.primary.unwrap().kind, ActionKind::ReadyForPublish);
+    let row = |deployed| {
+        build(&PreflightSnapshot { deployed, ..snapshot() }).into_iter().find(|c| c.title == "Development modules")
+    };
+    let left = row(Deployed { dev_only: vec!["livewire.dll".into()], ..Deployed::default() }).unwrap();
+    assert_eq!((left.severity, left.primary.unwrap().kind), (Severity::Blocker, ActionKind::ReadyForPublish));
+    // What isn't known isn't clean.
+    assert_eq!(row(Deployed { unreadable: true, ..Deployed::default() }).unwrap().severity, Severity::Blocker);
+    // What the stock linker ships is fine.
+    assert!(row(Deployed { modules: true, left: vec!["weapon_tech.dll".into()], ..Deployed::default() }).is_none());
+}
+
+#[test]
+fn a_prepare_that_reported_errors_still_warns() {
+    let at = LocalTime { year: 2026, month: 3, day: 5, hour: 9, minute: 7 };
+    let row = publish_prep_check(LastPrep::WithErrors(at));
+    assert_eq!(row.severity, Severity::Warning);
+    assert!(row.detail.starts_with("It finished with errors 5 Mar 2026 at 09:07."), "{}", row.detail);
 }
