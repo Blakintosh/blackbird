@@ -1,63 +1,49 @@
 //! The launcher's end of Dragon's `-progress` pipe (BB-BUILD-10). Ported from `LinkerProgressListener`.
 //!
-//! The pipe is created before the linker starts; a reader thread waits for the linker to connect, parses each
-//! line with bb-core's [`ProgressParser`] and hands events to `sink`. Reading never blocks the build: a linker
-//! that never connects costs a parked thread until the listener is dropped.
+//! The pipe exists before the linker starts. Its reader parses each line with bb-core's [`ProgressParser`] and hands
+//! events to `sink`; reading never blocks the build. Dropping the listener ends the reader, whether the linker never
+//! connected, went quiet, or left the pipe open in a child.
 
-use std::io::{BufRead, BufReader};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use bb_core::build::command::progress_pipe_name;
 use bb_core::build::progress::{LinkerEvent, ProgressParser};
-use winx::pipes::{self, InboundPipe};
+use winx::pipes::Server;
 
-/// Owns the pipe's name; dropping it releases a reader still waiting for a client.
+/// The longest progress line taken: a zone name and a label.
+const MAX_LINE: usize = 64 * 1024;
+/// A link may think for hours between lines, so only dropping the listener ends the reading.
+const READ_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// The open pipe and its reader.
 pub struct Listener {
     target: String,
-    connected: Arc<AtomicBool>,
+    _server: Server,
 }
 
 impl Listener {
-    /// Creates the pipe and starts the reader. `sink` returns false when nobody is listening any more.
-    pub fn start(sink: impl Fn(LinkerEvent) -> bool + Send + 'static) -> Result<Self, String> {
+    /// Creates the pipe and starts the reader.
+    pub fn start(sink: impl Fn(LinkerEvent) + Send + Sync + 'static) -> Result<Self, String> {
         let target = match stable_tag() {
             Some(tag) => progress_pipe_name(0, &format!("{tag}{:04x}", next())),
             None => progress_pipe_name(std::process::id(), &unique_hex()),
         };
-        let pipe = InboundPipe::create(&target).map_err(|e| e.to_string())?;
-        let connected = Arc::new(AtomicBool::new(false));
-        let flag = connected.clone();
-        std::thread::Builder::new()
-            .name("linker-progress".into())
-            .spawn(move || {
-                let Ok(file) = pipe.accept() else { return };
-                flag.store(true, Ordering::Release);
-                let mut parser = ProgressParser::default();
-                for line in BufReader::new(file).lines() {
-                    let Ok(line) = line else { break };
-                    if let Some(event) = parser.apply(&line)
-                        && !sink(event)
-                    {
-                        break;
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Listener { target, connected })
+        let parser = Mutex::new(ProgressParser::default());
+        let server = Server::with_read_timeout(&target, 1, MAX_LINE, READ_FOR, move |line| {
+            let event = parser.lock().ok().and_then(|mut p| p.apply(&line));
+            if let Some(event) = event {
+                sink(event);
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(Listener { target, _server: server })
     }
 
     /// The value for the linker's `-progress` argument.
     pub fn target(&self) -> &str {
         &self.target
-    }
-}
-
-impl Drop for Listener {
-    fn drop(&mut self) {
-        if !self.connected.load(Ordering::Acquire) {
-            pipes::release(&self.target);
-        }
     }
 }
 
@@ -95,7 +81,7 @@ mod tests {
     #[test]
     fn bb_build_10_progress_lines_become_events() {
         let (tx, rx) = mpsc::channel();
-        let listener = Listener::start(move |e| tx.send(e).is_ok()).unwrap();
+        let listener = Listener::start(move |e| drop(tx.send(e))).unwrap();
         let mut client = std::fs::OpenOptions::new().write(true).open(listener.target()).unwrap();
         for line in [
             r#"{"event":"run","zones":1}"#,
@@ -110,15 +96,14 @@ mod tests {
     }
 
     #[test]
-    fn dropping_an_unconnected_listener_ends_its_reader() {
-        let listener = Listener::start(|_| true).unwrap();
-        let target = listener.target().to_string();
-        drop(listener);
-        // The name is free again once the reader's handle closes.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while InboundPipe::create(&target).is_err() {
-            assert!(std::time::Instant::now() < deadline, "the reader still holds the pipe");
-            std::thread::park_timeout(Duration::from_millis(1));
+    fn dropping_the_listener_ends_its_reader_with_or_without_a_silent_linker() {
+        for connects in [false, true] {
+            let listener = Listener::start(|_| {}).unwrap();
+            let target = listener.target().to_string();
+            let silent = connects.then(|| std::fs::OpenOptions::new().write(true).open(&target).unwrap());
+            drop(listener);
+            assert!(std::fs::OpenOptions::new().write(true).open(&target).is_err(), "the pipe is still there");
+            drop(silent);
         }
     }
 }

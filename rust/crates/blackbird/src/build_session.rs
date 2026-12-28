@@ -69,6 +69,13 @@ pub struct BuildSession {
 
 impl EventEmitter<SessionEvent> for BuildSession {}
 
+/// What a running step's pump hears next.
+enum Next {
+    Progress(LinkerEvent),
+    Process(Output),
+    Gone,
+}
+
 impl BuildSession {
     pub fn new(settings: Entity<SettingsModel>, log: Entity<LogModel>) -> Self {
         BuildSession {
@@ -282,7 +289,7 @@ impl BuildSession {
             let (progress_tx, progress_rx) = smol::channel::unbounded::<LinkerEvent>();
             // Without the pipe the step still runs, just without a percentage.
             let listener = progress.and_then(|flag| {
-                let listener = Listener::start(move |event| progress_tx.send_blocking(event).is_ok()).ok()?;
+                let listener = Listener::start(move |event| drop(progress_tx.try_send(event))).ok()?;
                 flag.add_to(&mut spec.args, listener.target());
                 Some(listener)
             });
@@ -323,19 +330,22 @@ impl BuildSession {
             let mut carry = String::new();
             loop {
                 // Progress first: it's cheap, and a late event for a finished step is ignored by the reducer.
-                while let Ok(event) = progress_rx.try_recv() {
-                    if this.update(cx, |this, cx| this.dispatch(BuildEvent::Progress { key, event }, cx)).is_err() {
-                        return;
+                let progress = async {
+                    match progress_rx.recv().await {
+                        Ok(event) => Next::Progress(event),
+                        // No pipe, or it closed: only the process is left to hear from.
+                        Err(_) => std::future::pending().await,
                     }
-                }
-                let next = smol::future::or(async { Some(rx.recv().await) }, async {
-                    smol::Timer::after(Duration::from_millis(100)).await;
-                    None
-                })
-                .await;
+                };
+                let next =
+                    smol::future::or(progress, async { rx.recv().await.map_or(Next::Gone, Next::Process) }).await;
                 match next {
-                    None => {}
-                    Some(Ok(Output::Text(text))) => {
+                    Next::Progress(event) => {
+                        if this.update(cx, |this, cx| this.dispatch(BuildEvent::Progress { key, event }, cx)).is_err() {
+                            return;
+                        }
+                    }
+                    Next::Process(Output::Text(text)) => {
                         carry.push_str(&text);
                         let lines = take_lines(&mut carry);
                         if !lines.is_empty()
@@ -344,7 +354,7 @@ impl BuildSession {
                             return;
                         }
                     }
-                    Some(Ok(Output::Exited { code })) => {
+                    Next::Process(Output::Exited { code }) => {
                         let rest = std::mem::take(&mut carry);
                         this.update(cx, |this, cx| {
                             if !rest.is_empty() {
@@ -359,7 +369,7 @@ impl BuildSession {
                         .ok();
                         return;
                     }
-                    Some(Ok(Output::Failed(message))) => {
+                    Next::Process(Output::Failed(message)) => {
                         this.update(cx, |this, cx| {
                             let at_ms = this.now_ms();
                             this.dispatch(BuildEvent::StepFailedToStart { key, message, at_ms }, cx);
@@ -367,7 +377,7 @@ impl BuildSession {
                         .ok();
                         return;
                     }
-                    Some(Err(_)) => return,
+                    Next::Gone => return,
                 }
             }
         })
