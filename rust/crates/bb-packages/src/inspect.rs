@@ -47,6 +47,8 @@ pub struct Inspection {
     pub duplicates: Vec<Duplicate>,
     /// The version installed now, when a package with this name is ("" when it has no version).
     pub installed: Option<String>,
+    /// What was looked at, so an install can tell that the ZIP has changed since.
+    pub(crate) fingerprint: String,
 }
 
 impl Inspection {
@@ -70,6 +72,14 @@ pub(crate) struct Contents {
     sizes: Vec<u64>,
     /// The GDTs that can be merged, by path.
     pub gdts: HashMap<String, Gdt>,
+}
+
+impl Contents {
+    /// Everything about the package that decides what installing it does.
+    pub fn fingerprint(&self) -> String {
+        let files = self.files.iter().map(|f| format!("{}\n{}\n{}\n", f.path, f.sha256, f.modified));
+        hash_bytes(files.fold(format!("{:?}\n", self.info), |all, file| all + &file).as_bytes())
+    }
 }
 
 /// Reads the whole package, and unpacks it into the store when `unpack` has the Mod Tools folder.
@@ -131,7 +141,7 @@ pub(crate) fn read(package: &Path, activity: &Activity, unpack: Option<&Path>) -
 pub fn inspect(tools: &Path, package: &Path, activity: &Activity) -> Result<Inspection> {
     let state = State::load(tools)?;
     let mut contents = read(package, activity, None)?;
-    let info = contents.info.clone();
+    let (info, fingerprint) = (contents.info.clone(), contents.fingerprint());
     let (readme, license) = (contents.readme.take(), contents.license.take());
     let installed =
         state.packages.iter().rfind(|p| p.is_named(&info.name)).map(|p| p.version.clone().unwrap_or_default());
@@ -146,7 +156,8 @@ pub fn inspect(tools: &Path, package: &Path, activity: &Activity) -> Result<Insp
         file.state = plan.compare(&file.path, sha256);
     }
     let (shared, duplicates) = (plan.shared, plan.duplicates);
-    Ok(Inspection { package: package.to_path_buf(), info, readme, license, files, shared, duplicates, installed })
+    let package = package.to_path_buf();
+    Ok(Inspection { package, info, readme, license, files, shared, duplicates, installed, fingerprint })
 }
 
 pub(crate) fn hash(path: &Path) -> Result<String> {

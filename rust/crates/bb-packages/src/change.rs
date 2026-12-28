@@ -79,22 +79,23 @@ pub(crate) fn commit(
         return Ok(());
     };
     match undo(tools, started) {
-        Ok(()) => Err(error.context("Nothing was changed")),
+        Ok(_) => Err(error.context("Nothing was changed")),
         Err(left) => Err(anyhow!(
             "{error:#}. Putting the files back failed too ({left:#}). Close the Mod Tools and open Packages again to retry"
         )),
     }
 }
 
-/// Undoes a change that was cut off, and deletes what it left in the store.
-pub(crate) fn recover(tools: &Path) -> Result<State> {
+/// Undoes a change that was cut off, and deletes what it left in the store. Also where it moved files the user saved
+/// in the meantime.
+pub(crate) fn recover(tools: &Path) -> Result<(State, Vec<PathBuf>)> {
     let state = State::load(tools)?;
     if state.change.is_empty() {
         state.clean(tools);
-        return Ok(state);
+        return Ok((state, Vec::new()));
     }
-    undo(tools, state)?;
-    State::load(tools)
+    let edited = undo(tools, state)?;
+    Ok((State::load(tools)?, edited))
 }
 
 fn apply(tools: &Path, step: &Step) -> Result<()> {
@@ -123,23 +124,28 @@ fn apply(tools: &Path, step: &Step) -> Result<()> {
     Ok(())
 }
 
-/// Safe to run again after a failure: what has moved shows in which copies are in the store. A new file that was
-/// edited since stays where it is, or moves to the backups when an older one has to go back there.
-fn undo(tools: &Path, mut state: State) -> Result<()> {
+/// Safe to run again after a failure: what has moved shows in which copies are in the store. A file saved there since
+/// stays where it is, or moves to the backups when the one from before has to go back. Returns those backups.
+fn undo(tools: &Path, mut state: State) -> Result<Vec<PathBuf>> {
+    let mut backups = Vec::new();
     for step in state.change.iter().rev() {
         let target = join(tools, &step.path);
         let from = step.from.as_ref().map(|from| stored(tools, &step.path, from));
-        let started = from.as_ref().is_none_or(|from| from.exists());
-        if let Some(to) = step.to.as_ref().map(|to| stored(tools, &step.path, to)).filter(|to| started && !to.exists())
-            && target.exists()
-        {
-            if hash(&target)? == *step.to.as_deref().unwrap_or_default() {
-                move_file(&target, &to)?;
-            } else if from.is_some() {
-                move_file(&target, &edited(tools, &step.path))?;
+        let to = step.to.as_ref().map(|to| (to, stored(tools, &step.path, to)));
+        // With the old version still in place, this step never started.
+        if from.as_ref().is_none_or(|from| from.exists()) && target.exists() {
+            match to.filter(|(_, kept)| !kept.exists()) {
+                Some((to, kept)) if hash(&target)? == *to => move_file(&target, &kept)?,
+                _ if from.is_some() => {
+                    let backup = edited(tools, &step.path);
+                    move_file(&target, &backup)?;
+                    backups.push(backup);
+                }
+                _ => {}
             }
         }
         if let Some(from) = from.filter(|from| from.exists()) {
+            ensure!(!target.exists(), "{} was saved while this ran", step.path);
             move_file(&from, &target)?;
         }
         prune(tools, &target);
@@ -147,7 +153,7 @@ fn undo(tools: &Path, mut state: State) -> Result<()> {
     state.change.clear();
     state.save(tools)?;
     state.clean(tools);
-    Ok(())
+    Ok(backups)
 }
 
 /// A free place under the backups for the user's edit of `path`.

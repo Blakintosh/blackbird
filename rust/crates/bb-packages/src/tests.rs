@@ -78,7 +78,7 @@ impl Fixture {
     }
 
     fn prefer(&self, package: &Path, prefer: Prefer) -> Package {
-        install(&self.tools, package, prefer, &Activity::default()).unwrap().package
+        install(&self.tools, &self.inspect(package), prefer, &Activity::default()).unwrap().package
     }
 
     fn inspect(&self, package: &Path) -> Inspection {
@@ -90,7 +90,10 @@ impl Fixture {
     }
 
     fn error(&self, package: &Path) -> String {
-        format!("{:#}", install(&self.tools, package, Prefer::Newest, &Activity::default()).unwrap_err())
+        let activity = Activity::default();
+        let result = inspect(&self.tools, package, &activity)
+            .and_then(|reviewed| install(&self.tools, &reviewed, Prefer::Newest, &activity));
+        format!("{:#}", result.unwrap_err())
     }
 
     /// Everything under the Mod Tools folder except Blackbird's own records.
@@ -290,9 +293,10 @@ fn a_damaged_or_cancelled_package_changes_nothing() {
     fs::write(&damaged, "not a package").unwrap();
     assert!(f.error(&damaged).contains("isn't a package"));
 
+    let reviewed = f.inspect(&package);
     let activity = Activity::default();
     activity.cancel();
-    assert!(install(&f.tools, &package, Prefer::Newest, &activity).is_err());
+    assert!(install(&f.tools, &reviewed, Prefer::Newest, &activity).is_err());
     assert_eq!(f.files(), before);
     assert_eq!(f.leftovers(), 0);
 }
@@ -383,6 +387,42 @@ fn an_install_cut_off_part_way_is_undone_next_time() {
     assert_eq!(f.get(names[0]).as_deref(), Some("edited"));
     assert_eq!(f.get(names[1]).as_deref(), Some("mine"));
     assert_eq!(f.get(".blackbird/backups/Edited/texture_assets/a.png").as_deref(), Some("edited"));
+    assert_eq!(f.leftovers(), 0);
+
+    // Saved before the package's version was put there.
+    cut_off();
+    f.put(names[1], "saved since");
+    let backup = join(&f.tools, ".blackbird/backups/Edited-2/texture_assets/a.png");
+    assert_eq!(recover(&f.tools).unwrap(), std::slice::from_ref(&backup));
+    assert_eq!(f.get(names[1]).as_deref(), Some("mine"));
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "saved since");
+    assert!(recover(&f.tools).unwrap().is_empty());
+}
+
+#[test]
+fn a_file_saved_over_a_cut_off_removal_is_kept() {
+    let f = Fixture::new();
+    let (path, old) = ("texture_assets/camo.png", hash_bytes(b"old"));
+    let step = Step { path: path.into(), from: Some(old.clone()), to: None, touch: false };
+    let mut state = State::default();
+    state.change = vec![step];
+    state.save(&f.tools).unwrap();
+    fs::write(stored(&f.tools, path, &old), "old").unwrap();
+    f.put(path, "new work");
+    let kept = recover(&f.tools).unwrap();
+    assert_eq!(f.get(path).as_deref(), Some("old"));
+    assert_eq!(fs::read_to_string(&kept[0]).unwrap(), "new work");
+}
+
+#[test]
+fn a_package_that_changed_since_it_was_checked_isnt_installed() {
+    let f = Fixture::new();
+    let package = f.package("a", "1", &[("texture_assets/foo.png", "looked at")]);
+    let reviewed = f.inspect(&package);
+    f.package("a", "1", &[("texture_assets/foo.png", "something else")]);
+    let error = install(&f.tools, &reviewed, Prefer::Newest, &Activity::default()).unwrap_err();
+    assert!(format!("{error:#}").contains("changed since it was checked"), "{error:#}");
+    assert!(f.files().is_empty());
     assert_eq!(f.leftovers(), 0);
 }
 

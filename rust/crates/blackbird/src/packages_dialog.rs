@@ -186,7 +186,14 @@ impl Packages {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.view = View::Checking;
-        self.run(cx, |tools, _| bb_packages::recover(tools), |this, ()| this.view = View::Installed);
+        self.run(
+            cx,
+            |tools, _| bb_packages::recover(tools),
+            |this, edited| {
+                this.view = View::Installed;
+                this.message = put_back(&edited);
+            },
+        );
     }
 
     fn check(&mut self, package: PathBuf, cx: &mut Context<Self>) {
@@ -194,14 +201,15 @@ impl Packages {
         self.run(
             cx,
             move |tools, activity| {
-                bb_packages::recover(tools)?;
+                let edited = bb_packages::recover(tools)?;
                 anyhow::ensure!(
                     !bb_modules::is_module_zip(&package),
                     "This ZIP is a module. Install it from Tools > Modules…"
                 );
-                bb_packages::inspect(tools, &package, activity)
+                Ok((bb_packages::inspect(tools, &package, activity)?, edited))
             },
-            |this, package| {
+            |this, (package, edited)| {
+                this.error = put_back(&edited);
                 let ready = Ready {
                     readme: package.readme.as_deref().and_then(shown),
                     license: package.license.as_deref().and_then(shown),
@@ -227,11 +235,11 @@ impl Packages {
 
     fn install(&mut self, cx: &mut Context<Self>) {
         let View::Ready(ready) = &self.view else { return };
-        let (path, prefer) = (ready.package.package.clone(), self.prefer);
+        let (package, prefer) = (ready.package.clone(), self.prefer);
         self.view = View::Installing(ready.clone());
         self.run(
             cx,
-            move |tools, activity| bb_packages::install(tools, &path, prefer, activity),
+            move |tools, activity| bb_packages::install(tools, &package, prefer, activity),
             |this, done| {
                 this.view = View::Installed;
                 this.message = Some(with_kept(format!("Installed {}.", titled(&done.package)), &done.previous));
@@ -261,6 +269,18 @@ fn shown(text: &str) -> Option<SharedString> {
 
 fn titled(package: &Package) -> String {
     format!("{} {}", package.name, package.version.as_deref().unwrap_or_default()).trim_end().to_string()
+}
+
+/// What finishing off an interrupted change did with files saved since.
+fn put_back(edited: &[PathBuf]) -> Option<SharedString> {
+    let folder = edited.first()?.parent()?.display();
+    Some(
+        format!(
+            "The last change was cut off, so it was undone. {} you saved since is in {folder}.",
+            files(edited.len())
+        )
+        .into(),
+    )
 }
 
 /// Adds which files were left alone because the user has changed them.
