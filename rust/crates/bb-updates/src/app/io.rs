@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::state::download_error;
 use super::{
@@ -15,11 +16,13 @@ use crate::text::normalize_bundle_path;
 #[derive(Clone, Debug)]
 pub struct AppUpdateIo {
     pub options: AppUpdateOptions,
+    /// Held while files are swapped; true once the app is closing and no new swap may start.
+    closing: Arc<Mutex<bool>>,
 }
 
 impl AppUpdateIo {
     pub fn new(options: AppUpdateOptions) -> Self {
-        Self { options }
+        Self { options, closing: Arc::default() }
     }
 
     fn user_agent(&self) -> String {
@@ -37,6 +40,7 @@ impl AppUpdateIo {
             }
             UpdateEffect::Swap(bundle) => send(UpdateEvent::Swapped(self.swap(&bundle))),
             UpdateEffect::Log(message) => self.log(&message),
+            UpdateEffect::FinishSwap => *self.closing.lock().unwrap_or_else(PoisonError::into_inner) = true,
             UpdateEffect::SwapOnExit(bundle) => {
                 if let Some(error) = self.swap(&bundle) {
                     self.log(&format!("Install on close failed: {error}"));
@@ -197,13 +201,17 @@ impl AppUpdateIo {
     /// Puts the bundle's files in place: each new file is written beside its target as `.new`, then every existing
     /// file is renamed to `.old` and the new one moved in. Any failure puts every file back. None, or why it failed.
     pub fn swap(&self, zip_path: &Path) -> Option<String> {
+        let closing = self.closing.lock().unwrap_or_else(PoisonError::into_inner);
+        if *closing {
+            return Some(format!("{} is closing. Nothing was changed.", self.options.display_name));
+        }
         let root = self.bo3_root();
         let mut placed: Vec<Placed> = Vec::new();
         match self.try_swap(zip_path, &root, &mut placed) {
             Ok(None) => None,
             Ok(Some(refusal)) => Some(refusal),
             Err(error) => {
-                let rolled_back = roll_back(&placed, None);
+                let rolled_back = roll_back(&placed);
                 self.log(&format!(
                     "Install failed: {error}{}",
                     if rolled_back { "" } else { " (some files couldn't be put back)" }
@@ -257,10 +265,16 @@ impl AppUpdateIo {
                 std::fs::create_dir_all(parent)?;
             }
             let staged = with_suffix(target, ".new");
+            // Known before it's written, so a copy that stops halfway is cleaned up too.
+            placed.push(Placed {
+                target: target.clone(),
+                staged: staged.clone(),
+                had_old: target.is_file(),
+                moved: false,
+            });
             let mut entry = archive.by_index(*index).map_err(io::Error::other)?;
             let mut out = std::fs::File::create(&staged)?;
             io::copy(&mut entry, &mut out)?;
-            placed.push(Placed { target: target.clone(), staged, had_old: target.is_file(), moved: false });
         }
         move_in(placed)?;
         Ok(None)
@@ -326,30 +340,23 @@ pub(crate) fn move_in(placed: &mut [Placed]) -> io::Result<()> {
     Ok(())
 }
 
-/// Puts every file back, last first: the new file goes, the `.old` (or, for components, the private backup) comes
-/// back, the staged `.new` is removed. False when something couldn't be put back.
-pub(crate) fn roll_back(placed: &[Placed], backup_of: Option<&dyn Fn(&Path) -> PathBuf>) -> bool {
+/// Puts every file back, last first: the new file goes, the `.old` comes back, the staged `.new` is removed. False
+/// when something couldn't be put back.
+fn roll_back(placed: &[Placed]) -> bool {
     let mut ok = true;
     for p in placed.iter().rev() {
-        let step = || -> io::Result<bool> {
+        let step = || -> io::Result<()> {
             if p.moved {
                 std::fs::remove_file(&p.target)?;
             }
-            let mut restored = true;
-            if p.had_old && !p.target.is_file() {
-                let old = with_suffix(&p.target, ".old");
-                if old.is_file() {
-                    std::fs::rename(&old, &p.target)?;
-                } else if let Some(backup) = backup_of.map(|f| f(&p.target)).filter(|b| b.is_file()) {
-                    std::fs::copy(backup, &p.target)?;
-                } else if backup_of.is_some() {
-                    restored = false;
-                }
+            let old = with_suffix(&p.target, ".old");
+            if p.had_old && !p.target.is_file() && old.is_file() {
+                std::fs::rename(&old, &p.target)?;
             }
             feed::try_delete(&p.staged);
-            Ok(restored)
+            Ok(())
         };
-        if !step().unwrap_or(false) {
+        if step().is_err() {
             ok = false;
         }
     }

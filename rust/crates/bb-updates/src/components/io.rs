@@ -182,7 +182,11 @@ impl ComponentIo {
             ComponentEffect::Install(item) => {
                 // The files are swapped only while nothing else uses the tools: a build may have started since the check.
                 let error = match self.busy.reserve() {
-                    Ok(_held) => self.install(&item),
+                    // Another program may have opened the files since the last look, or since the item before this one.
+                    Ok(_held) => match self.in_use.in_use_reason(&self.root_of(item.spec), &[item.spec]) {
+                        Some(blocker) => Some(blocker),
+                        None => self.install(&item),
+                    },
                     Err(busy) => Some(format!("{}. Try again when that finishes.", crate::text::capitalize(&busy))),
                 };
                 send(ComponentEvent::Installed { id: item.id().to_string(), error });
@@ -422,13 +426,20 @@ impl ComponentIo {
     /// Clears what an earlier install left beside the components' files, putting back one that was cut off.
     pub fn clean_leftovers(&self) {
         for spec in specs() {
-            self.recover(spec);
+            // It has logged why, and the next check or install tries again.
+            self.recover(spec).ok();
         }
     }
 
-    /// Clears `spec`'s `.old` and `.new` files. A swap that was cut off (a file moved away with nothing in its place,
-    /// or new files still waiting beside ones already swapped) is undone first, so its files are all one version.
-    pub(super) fn recover(&self, spec: &ComponentSpec) {
+    /// Undoes an install of `spec` that was cut off or couldn't be put back, from its journal or else from the `.old`
+    /// files beside the new ones, then clears those. An error (logged) means it still has to be undone.
+    pub(super) fn recover(&self, spec: &ComponentSpec) -> std::io::Result<()> {
+        let undone = super::journal::undo(&self.backups(spec)).inspect_err(|error| {
+            self.log(&format!("{}: an earlier install couldn't be undone: {error}", spec.display_name));
+        })?;
+        if undone {
+            self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
+        }
         let beside = |target: &Path, suffix| crate::app::io::with_suffix(target, suffix);
         let targets: Vec<PathBuf> = spec
             .files
@@ -447,7 +458,7 @@ impl ComponentIo {
                         target.display()
                     ));
                     // Kept for the next try.
-                    return;
+                    return Err(error);
                 }
             }
             self.log(&format!("{}: an interrupted install was undone; the old files are back.", spec.display_name));
@@ -456,6 +467,7 @@ impl ComponentIo {
             feed::try_delete(&beside(target, ".old"));
             feed::try_delete(&beside(target, ".new"));
         }
+        Ok(())
     }
 }
 

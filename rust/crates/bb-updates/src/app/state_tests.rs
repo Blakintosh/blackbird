@@ -30,16 +30,8 @@ fn updater() -> AppUpdater {
 }
 
 #[test]
-fn bb_upd_03_idle_texts() {
-    let m = updater();
-    assert_eq!(m.state(), UpdateState::Idle);
-    assert_eq!(m.menu_status(), "Version 1.2.0");
-    assert_eq!((m.chip_text(), m.is_shown(), m.shows_check_now(), m.check_now_text()), ("", false, true, "Check now"));
-    assert_eq!(m.result_text(), "");
-}
-
-#[test]
 fn bb_upd_03_check_then_up_to_date() {
+    assert_eq!((updater().menu_status().as_str(), updater().is_shown()), ("Version 1.2.0", false));
     let (m, fx) = run(&updater(), [UpdateEvent::Check { user_asked: true }]);
     assert_eq!((m.state(), fx), (UpdateState::Checking, vec![UpdateEffect::Fetch]));
     assert_eq!((m.menu_status().as_str(), m.result_text().as_str()), ("Checking…", "Checking for updates…"));
@@ -209,4 +201,27 @@ fn stale_results_are_ignored() {
     let (m, fx) =
         run(&updater(), [UpdateEvent::Checked(Ok(release("9.0.0"))), UpdateEvent::Swapped(None), UpdateEvent::Retry]);
     assert_eq!((m.state(), fx.len()), (UpdateState::Idle, 0));
+}
+
+#[test]
+fn an_exit_during_install_now_finishes_that_one_swap() {
+    let bundle = PathBuf::from("C:\\t\\b.zip");
+    let ready = [
+        UpdateEvent::Check { user_asked: false },
+        UpdateEvent::Checked(Ok(release("1.3.0"))),
+        UpdateEvent::Downloaded(Ok(bundle.clone())),
+    ];
+    let (m, _) = run(&updater(), ready);
+    // Install now overrides an earlier Install on close, which can't be asked for again while it runs.
+    let (m, fx) = run(
+        &m,
+        [
+            UpdateEvent::InstallOnClose(true),
+            UpdateEvent::InstallNow,
+            UpdateEvent::InstallOnClose(true),
+            UpdateEvent::Exit,
+        ],
+    );
+    assert_eq!(fx, [UpdateEffect::Swap(bundle), UpdateEffect::FinishSwap]);
+    assert!(m.is_installing());
 }

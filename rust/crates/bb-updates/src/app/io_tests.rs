@@ -227,6 +227,18 @@ fn bb_upd_03_install_on_close_swaps_at_exit() {
 }
 
 #[test]
+fn a_swap_that_hasnt_started_when_the_app_closes_doesnt() {
+    let fx = fixture("1.0.0");
+    let zip = fx.root.join("b.zip");
+    make_zip(&zip, &[("bin/modlauncher.exe", b"new")]);
+    // The clone is the one the background work holds.
+    let worker = fx.io.clone();
+    fx.io.run(UpdateEffect::FinishSwap, &mut |_| {});
+    assert!(worker.swap(&zip).is_some());
+    assert_eq!(fx.read("bin/modlauncher.exe").as_deref(), Some("old exe"));
+}
+
+#[test]
 fn bb_boot_02_finish_leaves_a_dev_copy_alone() {
     let mut fx = fixture("1.0.0");
     std::fs::write(fx.root.join("BO3").join("bin").join("modlauncher.exe.old"), "x").unwrap();

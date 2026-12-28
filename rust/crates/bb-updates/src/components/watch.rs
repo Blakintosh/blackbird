@@ -122,8 +122,8 @@ impl UpdateItem {
 pub enum ProbePurpose {
     /// Install was pressed (for one component, or all).
     Install { only: Option<String> },
-    /// The watcher's next look.
-    Watch,
+    /// The watcher's next look. A look started before what is watched changed says nothing about it now.
+    Watch { round: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -202,7 +202,8 @@ pub struct ComponentUpdates {
     items: Vec<UpdateItem>,
     status_text: String,
     snoozed: bool,
-    watching: bool,
+    /// Counts what the watcher has been asked to look at, so an answer to an earlier question is dropped.
+    watch_round: u32,
     blocker: String,
     fail_title: String,
     fail_reason: String,
@@ -299,24 +300,13 @@ impl ComponentUpdates {
             }
             ComponentEvent::Install { id } => self.install(id, fx),
             ComponentEvent::BlockerProbed { purpose: ProbePurpose::Install { only }, blocker } => {
-                if !matches!(self.phase, P::Ready | P::Failed) {
-                    return;
-                }
-                match blocker {
-                    Some(blocker) => {
-                        self.blocker.clone_from(&blocker);
-                        self.status_text = blocker;
-                        self.pending_id = only;
-                        self.phase = P::Waiting;
-                        self.start_watch(fx);
-                    }
-                    None => {
-                        let targets = self.install_targets(only.as_deref());
-                        self.apply_installs(targets, fx);
-                    }
+                self.install_probed(only, blocker, fx);
+            }
+            ComponentEvent::BlockerProbed { purpose: ProbePurpose::Watch { round }, blocker } => {
+                if round == self.watch_round {
+                    self.watch_tick(blocker, fx);
                 }
             }
-            ComponentEvent::BlockerProbed { purpose: ProbePurpose::Watch, blocker } => self.watch_tick(blocker, fx),
             ComponentEvent::Installed { id, error }
                 if self.phase == P::Installing && self.queue.first() == Some(&id) =>
             {
@@ -394,6 +384,23 @@ impl ComponentUpdates {
         }
     }
 
+    /// What's in the way of the install just asked for: it waits for that, or starts.
+    fn install_probed(&mut self, only: Option<String>, blocker: Option<String>, fx: &mut Vec<ComponentEffect>) {
+        if !matches!(self.phase, ComponentPhase::Ready | ComponentPhase::Failed) {
+            return;
+        }
+        let Some(blocker) = blocker else {
+            let targets = self.install_targets(only.as_deref());
+            self.apply_installs(targets, fx);
+            return;
+        };
+        self.blocker.clone_from(&blocker);
+        self.status_text = blocker;
+        self.pending_id = only;
+        self.phase = ComponentPhase::Waiting;
+        self.start_watch(fx);
+    }
+
     fn install_targets(&self, only: Option<&str>) -> Vec<String> {
         self.items
             .iter()
@@ -425,32 +432,34 @@ impl ComponentUpdates {
         });
     }
 
+    /// Looks at what has to be free now, whatever the watcher was looking at before.
     fn start_watch(&mut self, fx: &mut Vec<ComponentEffect>) {
-        if self.watching {
-            return;
-        }
-        self.watching = true;
-        let ids = self.install_targets(None);
-        fx.push(ComponentEffect::ProbeBlocker { ids, after: Duration::ZERO, purpose: ProbePurpose::Watch });
+        self.watch_round = self.watch_round.wrapping_add(1);
+        self.look(Duration::ZERO, fx);
+    }
+
+    /// While an install waits, only what it will replace counts; otherwise every update that is ready.
+    fn look(&self, after: Duration, fx: &mut Vec<ComponentEffect>) {
+        let only = if self.phase == ComponentPhase::Waiting { self.pending_id.as_deref() } else { None };
+        let purpose = ProbePurpose::Watch { round: self.watch_round };
+        fx.push(ComponentEffect::ProbeBlocker { ids: self.install_targets(only), after, purpose });
     }
 
     /// One turn of the C# `WatchAsync` loop.
     fn watch_tick(&mut self, blocker: Option<String>, fx: &mut Vec<ComponentEffect>) {
         use ComponentPhase as P;
         if !matches!(self.phase, P::Ready | P::Waiting) {
-            self.watching = false;
             return;
         }
         self.blocker = blocker.clone().unwrap_or_default();
         if self.phase == P::Waiting && blocker.is_none() {
-            self.watching = false;
             let targets = self.install_targets(self.pending_id.clone().as_deref());
             self.apply_installs(targets, fx);
             return;
         }
         let after =
             if blocker.is_none() && self.phase == P::Ready { self.intervals.poll * 3 } else { self.intervals.poll };
-        fx.push(ComponentEffect::ProbeBlocker { ids: self.install_targets(None), after, purpose: ProbePurpose::Watch });
+        self.look(after, fx);
     }
 
     fn apply_installs(&mut self, targets: Vec<String>, fx: &mut Vec<ComponentEffect>) {

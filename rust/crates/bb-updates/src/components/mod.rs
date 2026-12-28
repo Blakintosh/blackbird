@@ -11,6 +11,7 @@
 pub mod contract;
 mod install;
 pub mod io;
+mod journal;
 pub mod registry;
 pub mod scan;
 pub mod spec;

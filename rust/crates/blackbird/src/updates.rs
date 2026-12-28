@@ -69,7 +69,7 @@ impl Updates {
         self.install.as_ref().map(|(game, _)| game.as_str())
     }
 
-    pub fn new(settings: Entity<SettingsModel>) -> Self {
+    pub fn new(settings: Entity<SettingsModel>, lease: ToolsLease) -> Self {
         let data = bb_services::logs::data_dir();
         let io = AppUpdateIo::new(AppUpdateOptions::blackbird(APP_VERSION, &data));
         let blocked = io.blocked_reason();
@@ -87,7 +87,7 @@ impl Updates {
             comp_watch: None,
             comp_open: false,
             install: None,
-            lease: ToolsLease::default(),
+            lease,
             registry: None,
             components_scan: None,
             components_report: None,
@@ -235,7 +235,7 @@ impl Updates {
         match effect {
             UpdateEffect::RequestRestart => cx.emit(UpdatesEvent::Restart),
             // Exit effects run in `exit`, synchronously.
-            UpdateEffect::SwapOnExit(_) | UpdateEffect::Relaunch => {}
+            UpdateEffect::SwapOnExit(_) | UpdateEffect::FinishSwap | UpdateEffect::Relaunch => {}
             UpdateEffect::Log(line) => {
                 // detach: one line appended to updates.log; nothing waits for it.
                 cx.guarded_spawn(async move { io.log(&line) }).detach();
@@ -309,7 +309,7 @@ impl Updates {
             ComponentEffect::ProbeBusy { after } | ComponentEffect::ProbeBlocker { after, .. } => *after,
             _ => Duration::ZERO,
         };
-        let watch = matches!(&effect, ComponentEffect::ProbeBlocker { purpose: ProbePurpose::Watch, .. });
+        let watch = matches!(&effect, ComponentEffect::ProbeBlocker { purpose: ProbePurpose::Watch { .. }, .. });
         let timer = cx.background_executor().timer(after);
         let (tx, rx) = smol::channel::unbounded();
         let task = cx.spawn(async move |this, cx| {

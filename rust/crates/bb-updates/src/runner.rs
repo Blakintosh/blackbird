@@ -112,15 +112,15 @@ mod tests {
 
     #[test]
     fn bb_comp_07_std_runner_collects_output_and_times_out() {
-        let cmd = Path::new("C:\\Windows\\System32\\cmd.exe");
+        let cmd = Path::new("cmd");
         let args = vec!["/c".to_string(), "echo current=%BB_X%".to_string()];
         let result = StdToolRunner.run(cmd, &args, &[("BB_X".into(), "1.2.3".into())], CLI_TIMEOUT);
         assert!(result.started);
         assert_eq!(result.exit_code, 0);
         assert_eq!(result.stdout.trim_end(), "current=1.2.3", "{result:?}");
 
-        let slow = vec!["/c".to_string(), "ping -n 30 127.0.0.1 >nul".to_string()];
-        let result = StdToolRunner.run(cmd, &slow, &[], Duration::from_millis(300));
+        let slow = vec!["/c".to_string(), "ping -n 60 127.0.0.1 >nul".to_string()];
+        let result = StdToolRunner.run(cmd, &slow, &[], Duration::from_millis(50));
         assert_eq!((result.started, result.exit_code, result.output().as_str()), (true, -1, ""));
 
         let missing = StdToolRunner.run(Path::new("C:\\nope\\missing.exe"), &[], &[], CLI_TIMEOUT);

@@ -59,6 +59,8 @@ pub enum UpdateEffect {
     Log(String),
     /// Install now worked: close the app (it relaunches on exit).
     RequestRestart,
+    /// At exit while Install now is swapping: wait for it, or keep it from starting. No event follows.
+    FinishSwap,
     /// At exit: swap the bundle in, logging a failure ("Install on close failed: …"). No event follows.
     SwapOnExit(PathBuf),
     /// At exit after Install now: start the new version with `GSCODE_UPDATE_PARENT`.
@@ -181,6 +183,8 @@ impl AppUpdater {
                     && !self.installing
                 {
                     next.installing = true;
+                    // This is the one install: a promise to install on close is spent.
+                    next.state = S::Ready;
                     effects.push(UpdateEffect::Swap(bundle.clone()));
                 }
             }
@@ -196,7 +200,7 @@ impl AppUpdater {
                 }
             }
             UpdateEvent::InstallOnClose(on) => {
-                if matches!(self.state, S::Ready | S::InstallOnClose) && self.can_install() {
+                if matches!(self.state, S::Ready | S::InstallOnClose) && self.install_enabled() {
                     next.state = if on { S::InstallOnClose } else { S::Ready };
                 }
             }
@@ -206,7 +210,9 @@ impl AppUpdater {
                 }
             }
             UpdateEvent::Exit => {
-                if self.state == S::InstallOnClose
+                if self.installing {
+                    effects.push(UpdateEffect::FinishSwap);
+                } else if self.state == S::InstallOnClose
                     && let Some(bundle) = &self.bundle
                 {
                     effects.push(UpdateEffect::SwapOnExit(bundle.clone()));

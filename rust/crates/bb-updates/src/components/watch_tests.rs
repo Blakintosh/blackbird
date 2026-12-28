@@ -36,8 +36,10 @@ fn downloaded(id: &str) -> ComponentEvent {
     ComponentEvent::Downloaded { id: id.into(), result: Ok(PathBuf::from(format!("C:\\t\\{id}.zip"))) }
 }
 
-fn watch(blocker: Option<&str>) -> ComponentEvent {
-    ComponentEvent::BlockerProbed { purpose: ProbePurpose::Watch, blocker: blocker.map(String::from) }
+/// The answer to the look the watcher last asked for.
+fn watch(m: &ComponentUpdates, blocker: Option<&str>) -> ComponentEvent {
+    let purpose = ProbePurpose::Watch { round: m.watch_round };
+    ComponentEvent::BlockerProbed { purpose, blocker: blocker.map(String::from) }
 }
 
 /// Checked with Dragon and Stock Library updates, both downloaded: Ready.
@@ -116,7 +118,7 @@ fn bb_comp_11_download_then_ready_texts() {
         vec![ComponentEffect::ProbeBlocker {
             ids: vec!["dragon".into(), "stocklib".into()],
             after: Duration::ZERO,
-            purpose: ProbePurpose::Watch
+            purpose: ProbePurpose::Watch { round: 1 }
         }]
     );
     assert_eq!(m.chip_text(), "2 component updates");
@@ -134,9 +136,9 @@ fn bb_comp_11_download_then_ready_texts() {
 #[test]
 fn bb_comp_10_watch_polls_2s_or_6s() {
     let m = ready();
-    let (m, fx) = step(&m, [watch(None)]);
+    let (m, fx) = step(&m, [watch(&m, None)]);
     assert!(matches!(&fx[0], ComponentEffect::ProbeBlocker { after, .. } if *after == Duration::from_secs(6)));
-    let (m, fx) = step(&m, [watch(Some("A build is running. It installs when that finishes."))]);
+    let (m, fx) = step(&m, [watch(&m, Some("A build is running. It installs when that finishes."))]);
     assert!(matches!(&fx[0], ComponentEffect::ProbeBlocker { after, .. } if *after == Duration::from_secs(2)));
     assert_eq!(
         (m.install_text(), m.install_tip()),
@@ -169,9 +171,9 @@ fn bb_comp_10_install_waits_while_busy_then_installs() {
     );
     assert_eq!((m.detail().as_str(), m.later_text(), m.status_text()), (busy, "Don't wait", busy));
     // Still busy: look again in 2 s. Then free: install.
-    let (m, fx) = step(&m, [watch(Some(busy))]);
+    let (m, fx) = step(&m, [watch(&m, Some(busy))]);
     assert!(matches!(&fx[0], ComponentEffect::ProbeBlocker { after, .. } if *after == Duration::from_secs(2)));
-    let (m, fx) = step(&m, [watch(None)]);
+    let (m, fx) = step(&m, [watch(&m, None)]);
     assert_eq!(m.phase(), ComponentPhase::Installing);
     assert!(matches!(&fx[0], ComponentEffect::Install(i) if i.id() == "dragon"));
     assert_eq!(
@@ -217,6 +219,29 @@ fn bb_comp_13_one_from_its_row_leaves_the_other_ready() {
     assert_eq!(m.phase(), ComponentPhase::Ready);
     assert_eq!(m.items().len(), 1);
     assert_eq!((m.chip_text().as_str(), m.title().as_str()), ("Dragon update", "Dragon 1.0.1 is available"));
+}
+
+#[test]
+fn a_waiting_install_waits_only_for_what_it_replaces() {
+    let m = ready();
+    let before = watch(&m, None);
+    let only = || Some("stocklib".to_string());
+    let (m, fx) = step(
+        &m,
+        [
+            ComponentEvent::Install { id: only() },
+            ComponentEvent::BlockerProbed {
+                purpose: ProbePurpose::Install { only: only() },
+                blocker: Some("Radiant has it open.".into()),
+            },
+        ],
+    );
+    assert!(matches!(fx.last(), Some(ComponentEffect::ProbeBlocker { ids, .. }) if ids == &["stocklib"]), "{fx:?}");
+    // A look from before the install was asked for says nothing about it.
+    let (m, fx) = step(&m, [before]);
+    assert_eq!((m.phase(), fx.len()), (ComponentPhase::Waiting, 0));
+    let (m, _) = step(&m, [watch(&m, None)]);
+    assert_eq!(m.find("stocklib").unwrap().state, ItemState::Installing);
 }
 
 #[test]
