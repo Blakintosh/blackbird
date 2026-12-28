@@ -117,20 +117,6 @@ pub fn column(
             .map(|control| module_control(&bench, &key, control))
     };
     let ColumnMenus { preset: (preset_label, preset_entries), launch: (launch_label, launch_entries) } = menus;
-    let set = |f: fn(&mut Steps, usize), bench: &Entity<Workbench>, key: &str| {
-        let bench = bench.clone();
-        let key = key.to_string();
-        move |value: usize, _: &mut Window, cx: &mut App| {
-            bench.update(cx, |b, cx| b.set_steps(&key, cx, |s| f(s, value)))
-        }
-    };
-    let check = |f: fn(&mut Steps, bool), bench: &Entity<Workbench>, key: &str| {
-        let bench = bench.clone();
-        let key = key.to_string();
-        move |value: bool, _: &mut Window, cx: &mut App| {
-            bench.update(cx, |b, cx| b.set_steps(&key, cx, |s| f(s, value)))
-        }
-    };
     // The project this column builds, as the batch column says how many it builds.
     let icon = crate::projects::icon(kind);
     let heading = hstack()
@@ -155,7 +141,7 @@ pub fn column(
         body = body
             .child(
                 row()
-                    .child(Checkbox::new("step-compile", "Compile", steps.compile).on_toggle(check(
+                    .child(Checkbox::new("step-compile", "Compile", steps.compile).on_toggle(on_step(
                         |s, v| s.compile = v,
                         &bench,
                         &key,
@@ -168,14 +154,14 @@ pub fn column(
                             usize::from(steps.compile_full),
                         )
                         .compact()
-                        .on_pick(set(|s, v| s.compile_full = v == 1, &bench, &key)),
+                        .on_pick(on_step(|s, v| s.compile_full = v == 1, &bench, &key)),
                     ),
             )
             .children(target.compiler.map(compiler_row))
             .children(slot(AfterCompile))
             .child(
                 row()
-                    .child(Checkbox::new("step-light", "Light", steps.light).on_toggle(check(
+                    .child(Checkbox::new("step-light", "Light", steps.light).on_toggle(on_step(
                         |s, v| s.light = v,
                         &bench,
                         &key,
@@ -188,7 +174,7 @@ pub fn column(
                             steps.light_quality,
                         )
                         .compact()
-                        .on_pick(set(|s, v| s.light_quality = v, &bench, &key)),
+                        .on_pick(on_step(|s, v| s.light_quality = v, &bench, &key)),
                     ),
             );
     }
@@ -197,7 +183,7 @@ pub fn column(
     }
     body = body.children(slot(AfterLight)).child(
         row()
-            .child(Checkbox::new("step-link", "Link", steps.link).on_toggle(check(|s, v| s.link = v, &bench, &key)))
+            .child(Checkbox::new("step-link", "Link", steps.link).on_toggle(on_step(|s, v| s.link = v, &bench, &key)))
             .child(tool_menu("linker", "Linker", target.linker)),
     );
     if kind == ProjectKind::Mod {
@@ -215,19 +201,32 @@ pub fn column(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),
         ),
     );
-    if let Some(state) = run_map {
-        let bench = bench.clone();
-        let mut picker = Button::new("run-map", short_option(&state.title()))
-            .accessible_name(state.accessible_name())
-            .size(ControlSize::Compact)
-            .tooltip(state.tooltip())
-            .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
-        if state.is_missing() {
-            picker = picker.icon(Icon::Warning);
-        }
-        body = body.child(row().child(text(Text::Body, "Run map").fg(Fg::Muted)).child(picker));
-    }
+    body = body.children(run_map.map(|state| run_map_row(&bench, &state)));
     rail(body, &bench, faces)
+}
+
+/// What a step's control does: writes its choice to the project's settings.
+fn on_step<V: 'static>(
+    set: fn(&mut Steps, V),
+    bench: &Entity<Workbench>,
+    key: &str,
+) -> impl Fn(V, &mut Window, &mut App) + 'static {
+    let (bench, key) = (bench.clone(), key.to_string());
+    move |value, _, cx| bench.update(cx, |b, cx| b.set_steps(&key, cx, |s| set(s, value)))
+}
+
+/// The map a mod runs in.
+fn run_map_row(bench: &Entity<Workbench>, state: &bb_core::runmap::RunMapState) -> Stack {
+    let bench = bench.clone();
+    let mut picker = Button::new("run-map", short_option(&state.title()))
+        .accessible_name(state.accessible_name())
+        .size(ControlSize::Compact)
+        .tooltip(state.tooltip())
+        .on_click(move |_, window, cx| bench.update(cx, |b, cx| b.open_run_map_picker(window, cx)));
+    if state.is_missing() {
+        picker = picker.icon(Icon::Warning);
+    }
+    labelled("Run map", picker)
 }
 
 /// The rail with nothing selected: what to do next, where the steps will appear.

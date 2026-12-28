@@ -467,7 +467,9 @@ fn show(modules: Entity<Modules>, window: &mut Window, cx: &mut App) {
         };
         let pick = modules.clone();
         DialogSpec::message("Modules", body(state, &modules), "Close")
-            .subtitle("Extra features Dragon can add to a map or mod. Turn them on for a project under Link.")
+            .subtitle(
+                "Extra features Dragon can add to a map or mod. You turn them on per project, beside its build steps.",
+            )
             .width(Width::Dialog560)
             .status(text(Text::Caption, status))
             .error(state.error.clone())

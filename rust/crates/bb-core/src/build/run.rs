@@ -642,11 +642,9 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
         }
         batch.current.exited_with_errors |= exit_code != 0;
     }
-    if failed {
-        if !ignore {
-            end_project(state, fx, End::Steps(false), at_ms);
-            return;
-        }
+    if failed && !ignore {
+        end_project(state, fx, End::Steps(false), at_ms);
+        return;
     }
     advance(state, fx, index + 1);
 }

@@ -29,3 +29,27 @@ jobs:
           name: shots
           path: Blackbird.Shots/shots/
           if-no-files-found: ignore
+
+  rust:
+    runs-on: windows-latest
+    env:
+      # The lint fixture is a workspace of its own; one build folder lets it reuse the GPUI already built.
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target/build
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      # Every step of `cargo xtask check` except `scenarios`, which opens real windows and needs a desktop with a GPU:
+      # run the whole of it before merging.
+      - name: Check
+        run: cargo xtask check fmt copy tiers deny clippy lints-fire test

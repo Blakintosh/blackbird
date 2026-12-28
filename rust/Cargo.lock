@@ -2165,9 +2165,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -3435,6 +3435,7 @@ dependencies = [
 [[package]]
 name = "gsi-engine"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/bo3mt-installer?rev=bde8410275eb0dff6117a4f887ab19db938f6633#bde8410275eb0dff6117a4f887ab19db938f6633"
 dependencies = [
  "gsi-facts",
  "gsi-manifest",
@@ -3448,6 +3449,7 @@ dependencies = [
 [[package]]
 name = "gsi-facts"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/bo3mt-installer?rev=bde8410275eb0dff6117a4f887ab19db938f6633#bde8410275eb0dff6117a4f887ab19db938f6633"
 dependencies = [
  "gsi-manifest",
  "gsi-resolve",
@@ -3460,6 +3462,7 @@ dependencies = [
 [[package]]
 name = "gsi-manifest"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/bo3mt-installer?rev=bde8410275eb0dff6117a4f887ab19db938f6633#bde8410275eb0dff6117a4f887ab19db938f6633"
 dependencies = [
  "semver",
  "serde",
@@ -3469,6 +3472,7 @@ dependencies = [
 [[package]]
 name = "gsi-resolve"
 version = "0.1.0"
+source = "git+https://github.com/Blakintosh/bo3mt-installer?rev=bde8410275eb0dff6117a4f887ab19db938f6633#bde8410275eb0dff6117a4f887ab19db938f6633"
 dependencies = [
  "gsi-manifest",
  "semver",
@@ -6619,9 +6623,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.15"
+version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "ring",
  "rustls-pki-types",
@@ -6823,9 +6827,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap",
@@ -7302,7 +7306,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -7469,6 +7473,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "titanium-lint"
+version = "0.1.0"
+source = "git+https://github.com/Blakintosh/titanium-kit?rev=1cb0f09ae7d263aff9ef68fb8d46d5a703922a6b#1cb0f09ae7d263aff9ef68fb8d46d5a703922a6b"
+dependencies = [
+ "anyhow",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "tokio"
 version = "1.53.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7514,6 +7531,7 @@ version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
 dependencies = [
+ "indexmap",
  "serde",
  "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
@@ -7847,9 +7865,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -8198,9 +8216,9 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
@@ -9106,6 +9124,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "titanium-lint",
 ]
 
 [[package]]

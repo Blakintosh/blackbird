@@ -60,7 +60,7 @@ pub enum Command {
     OpenWorkshopJson,
     OpenWorkshopPage,
     CopyWorkshopUrl,
-    CopyRunCommand,
+    CopyRunLine,
     CopyBuildCommands,
     OpenScripts,
     OpenLui,
@@ -167,7 +167,7 @@ impl Command {
         Command::OpenWorkshopJson,
         Command::OpenWorkshopPage,
         Command::CopyWorkshopUrl,
-        Command::CopyRunCommand,
+        Command::CopyRunLine,
         Command::CopyBuildCommands,
         Command::OpenScripts,
         Command::OpenLui,
@@ -176,6 +176,8 @@ impl Command {
         Command::Palette,
     ];
 
+    // One table: splitting it would hide a command from the others it must not clash with.
+    #[allow(clippy::too_many_lines)]
     pub fn spec(self) -> Spec {
         use Command::*;
         match self {
@@ -553,7 +555,7 @@ impl Command {
                 "copy workshop steam url link clipboard published file id",
                 63
             ),
-            CopyRunCommand => spec!(
+            CopyRunLine => spec!(
                 "copy-run-command",
                 "Copy run command",
                 "Copy the exact Black Ops III launch command",

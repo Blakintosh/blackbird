@@ -63,6 +63,8 @@ pub struct Workbench {
     pub(crate) build_lease: Option<bb_services::lease::Held>,
     pub(crate) upload_lease: Option<bb_services::lease::Held>,
     pub(crate) run_map_task: Option<Task<()>>,
+    /// Looks for a file or folder, then opens it.
+    pub(crate) open_task: Option<Task<()>>,
     /// A build is being planned: nothing else may start, and the selection holds still.
     pub(crate) planning: bool,
     /// A Workshop upload is running (BB-COMP-10).
@@ -92,36 +94,6 @@ impl Workbench {
         let filter_input = cx.new(|cx| text_input("Filter projects", window, cx));
         let find_input = cx.new(|cx| text_input("Find in log", window, cx));
         let (tools, updates, chrome_subscriptions) = crate::workbench_tools::create(&settings, &projects, window, cx);
-        let mut subscriptions = vec![
-            crate::appearance::follow_windows(window, cx),
-            cx.observe_in(&projects, window, |this, projects, window, cx| this.install_changed(&projects, window, cx)),
-            cx.subscribe(&session, |this, _, event: &SessionEvent, cx| match event {
-                SessionEvent::Status(text) => this.set_status(text, cx),
-                // A build may have made the map a mod runs in.
-                SessionEvent::Persisted => {
-                    this.refresh_launch_env(cx);
-                    cx.notify();
-                }
-                SessionEvent::LinkRecorded { project, outcome } => {
-                    let (project, outcome) = (project.clone(), *outcome);
-                    this.updates.update(cx, |u, cx| u.record_link(project, outcome, cx));
-                }
-            }),
-            cx.observe(&session, |this, _, cx| this.session_changed(cx)),
-            cx.observe(&settings, |this, _, cx| this.follow_launch_env(cx)),
-            cx.subscribe_in(&ops, window, |this, _, event: &OpsEvent, window, cx| match event {
-                OpsEvent::Status(text) => {
-                    this.status = Some(text.clone());
-                    cx.notify();
-                }
-                OpsEvent::Run(command) => this.run_command(*command, window, cx),
-            }),
-            cx.subscribe(&projects, |this, _, event: &ProjectsEvent, cx| match event {
-                ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
-            }),
-        ];
-        subscriptions.extend(Self::search_subscriptions(&filter_input, &find_input, cx));
-        subscriptions.extend(chrome_subscriptions.into_iter().chain([Self::save_placement(window, cx)]));
         let weak = cx.entity().downgrade();
         let palette = cx.new(|_| PaletteModel::new(weak));
         let focus = cx.focus_handle();
@@ -155,34 +127,20 @@ impl Workbench {
             planning: false,
             uploading: false,
             renders: 0,
+            open_task: None,
             launch: Default::default(),
             first_run_offered: false,
-            _subscriptions: subscriptions,
+            _subscriptions: chrome_subscriptions,
             filter_delay: None,
             find_delay: None,
             log_task: None,
             save_failures: None,
         };
+        this.follow_models(window, cx);
+        this.follow_window(window, cx);
         this.sync_install(cx);
         // An action's background work that fails unexpectedly says so here (BB-BOOT-04).
         crate::guard::report_failures(window, cx).detach();
-        // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
-        // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
-        // A focused control that goes away (a closed menu, Cancel once the build ends) hands focus back, so shortcuts
-        // keep working.
-        this._subscriptions.push(cx.on_focus_lost(window, |this, window, cx| {
-            if !titanium::overlay::is_dialog_open(window, cx) {
-                this.focus.focus(window, cx);
-            }
-        }));
-        this._subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.tools.update(cx, |t, cx| t.recheck(cx));
-                this.refresh_launch_env(cx);
-                // A second start with `--install-module` brings this window forward with its ZIP.
-                this.show_handoff(window, cx);
-            }
-        }));
         // A damaged or locked settings file says so once, over the window (BB-SET-05).
         if let Some(message) = this.settings.read(cx).load_message.clone() {
             window.defer(cx, move |window, cx| titanium::overlay::message(window, cx, "Blackbird's settings", message));
@@ -200,6 +158,64 @@ impl Workbench {
             }));
         }
         this
+    }
+
+    /// What the models tell the window.
+    fn follow_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = Self::search_subscriptions(&self.filter_input, &self.find_input, cx);
+        self._subscriptions.extend(search);
+        self._subscriptions.extend([
+            crate::appearance::follow_windows(window, cx),
+            cx.observe_in(&self.projects, window, |this, projects, window, cx| {
+                this.install_changed(&projects, window, cx)
+            }),
+            cx.subscribe(&self.session, |this, _, event: &SessionEvent, cx| match event {
+                SessionEvent::Status(text) => this.set_status(text, cx),
+                // A build may have made the map a mod runs in.
+                SessionEvent::Persisted => {
+                    this.refresh_launch_env(cx);
+                    cx.notify();
+                }
+                SessionEvent::LinkRecorded { project, outcome } => {
+                    let (project, outcome) = (project.clone(), *outcome);
+                    this.updates.update(cx, |u, cx| u.record_link(project, outcome, cx));
+                }
+            }),
+            cx.observe(&self.session, |this, _, cx| this.session_changed(cx)),
+            cx.observe(&self.settings, |this, _, cx| this.follow_launch_env(cx)),
+            cx.subscribe_in(&self.ops, window, |this, _, event: &OpsEvent, window, cx| match event {
+                OpsEvent::Status(text) => {
+                    this.status = Some(text.clone());
+                    cx.notify();
+                }
+                OpsEvent::Run(command) => this.run_command(*command, window, cx),
+            }),
+            cx.subscribe(&self.projects, |this, _, event: &ProjectsEvent, cx| match event {
+                ProjectsEvent::SelectionChanged { reveal } => this.selection_changed(*reveal, cx),
+            }),
+        ]);
+    }
+
+    /// The window's focus, activation and placement.
+    fn follow_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A focused control that goes away (a closed menu, Cancel once the build ends) hands focus back, so shortcuts
+        // keep working.
+        let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
+            if !titanium::overlay::is_dialog_open(window, cx) {
+                this.focus.focus(window, cx);
+            }
+        });
+        // Coming back to the window looks for Dragon and the tools again, and re-reads what launching needs
+        // (BB-BUILD-08: Dragon may have been installed or removed meanwhile).
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.tools.update(cx, |t, cx| t.recheck(cx));
+                this.refresh_launch_env(cx);
+                // A second start with `--install-module` brings this window forward with its ZIP.
+                this.show_handoff(window, cx);
+            }
+        });
+        self._subscriptions.extend([focus_lost, activation, Self::save_placement(window, cx)]);
     }
 
     fn search_subscriptions(

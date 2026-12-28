@@ -1,6 +1,6 @@
 //! Running commands from any entry point (palette, menus, buttons, shortcuts) and deciding which can run now.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bb_core::build::BuildMode;
 use bb_services::launchers::ToolsProbe;
@@ -8,6 +8,7 @@ use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
 
 use crate::commands::Command;
+use crate::guard::GuardedSpawn;
 use crate::log_actions::LogExport;
 use crate::project_ops::ProjectOps;
 use crate::projects::InstallState;
@@ -99,7 +100,7 @@ impl Workbench {
             | OpenZoneSourceFolder
             | OpenWorkshopContentFolder
             | OpenWorkshopJson
-            | CopyRunCommand => one(),
+            | CopyRunLine => one(),
         }
     }
 
@@ -143,6 +144,8 @@ impl Workbench {
         cx.notify();
     }
 
+    // One arm per command.
+    #[allow(clippy::too_many_lines)]
     pub fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(reason) = self.blocked(command, cx) {
             self.set_status(&reason, cx);
@@ -198,7 +201,7 @@ impl Workbench {
                     self.project_place(command, &project, &game, cx);
                 }
             }
-            CopyRunCommand => self.copy_run_command(cx),
+            CopyRunLine => self.copy_run_command(cx),
             OpenGameRoot | OpenToolsRoot => {
                 if let Some((game, tools)) = install {
                     let root = if command == OpenGameRoot { game } else { tools };
@@ -256,12 +259,16 @@ impl Workbench {
     }
 
     /// Opens a file or folder of the project in its program, or says it isn't there.
-    fn open_path(&mut self, path: &Path, what: &str, cx: &mut Context<Self>) {
-        if path.exists() {
-            cx.open_with_system(path);
-        } else {
-            self.set_status(&format!("This project has no {what}."), cx);
-        }
+    fn open_path(&mut self, path: PathBuf, what: &'static str, cx: &mut Context<Self>) {
+        let look = cx.guarded_spawn(async move { bb_services::tools::is_there(&path).then_some(path) });
+        self.open_task = Some(cx.spawn(async move |this, cx| {
+            let found = look.await;
+            this.update(cx, |this, cx| match found {
+                Some(path) => cx.open_with_system(&path),
+                None => this.set_status(&format!("This project has no {what}."), cx),
+            })
+            .ok();
+        }));
     }
 
     /// Opens or copies a place that belongs to the project.
@@ -270,40 +277,49 @@ impl Workbench {
         let map_source = PathBuf::from(bb_core::build::plan::map_source_path(game, &project.name));
         let zone_source = project.path.join("zone_source");
         match command {
-            OpenFolder => self.open_path(&project.path, "folder", cx),
-            OpenZoneSourceFolder => self.open_path(&zone_source, "zone_source folder", cx),
+            OpenFolder => self.open_path(project.path.clone(), "folder", cx),
+            OpenZoneSourceFolder => self.open_path(zone_source, "zone_source folder", cx),
             OpenZone => {
                 let zone = project.zones.first().map_or(project.name.as_str(), |z| z.name.as_str());
-                self.open_path(&zone_source.join(format!("{zone}.zone")), "zone file", cx);
+                self.open_path(zone_source.join(format!("{zone}.zone")), "zone file", cx);
             }
-            OpenMapSource => self.open_path(&map_source, "map source file", cx),
-            OpenMapSourceFolder => self.open_path(map_source.parent().unwrap_or(&map_source), "map source folder", cx),
+            OpenMapSource => self.open_path(map_source, "map source file", cx),
+            OpenMapSourceFolder => {
+                self.open_path(map_source.parent().unwrap_or(&map_source).to_path_buf(), "map source folder", cx)
+            }
             OpenSzc => {
                 let szc = project.path.join("sound").join("zoneconfig").join(format!("{}.szc", project.name));
-                self.open_path(&szc, "sound zone config", cx);
+                self.open_path(szc, "sound zone config", cx);
             }
             OpenWorkshopContentFolder => {
-                self.open_path(&project.path.join("zone"), "Workshop content folder yet. Build it first", cx)
+                self.open_path(project.path.join("zone"), "Workshop content folder yet. Build it first", cx)
             }
             OpenWorkshopJson => self.open_path(
-                &project.path.join("zone").join("workshop.json"),
+                project.path.join("zone").join("workshop.json"),
                 "workshop.json yet. Publish writes it",
                 cx,
             ),
-            OpenWorkshopPage | CopyWorkshopUrl => match bb_workshop::published::project_workshop_file_id(&project.path)
-            {
-                Some(id) => {
-                    let url = bb_workshop::published::page_url(id);
-                    if command == OpenWorkshopPage {
-                        cx.open_url(&url);
-                    } else {
-                        cx.write_to_clipboard(ClipboardItem::new_string(url));
-                        self.set_status("Copied the Workshop URL.", cx);
-                    }
-                }
-                None => self.set_status("This project isn't on the Workshop yet.", cx),
-            },
+            OpenWorkshopPage | CopyWorkshopUrl => {
+                self.workshop_page(project.path.clone(), command == CopyWorkshopUrl, cx)
+            }
             _ => {}
         }
+    }
+
+    /// Opens the project's Workshop page, or copies its link.
+    fn workshop_page(&mut self, folder: PathBuf, copy: bool, cx: &mut Context<Self>) {
+        let look = cx.guarded_spawn(async move { bb_workshop::published::project_workshop_file_id(&folder) });
+        self.open_task = Some(cx.spawn(async move |this, cx| {
+            let url = look.await.map(bb_workshop::published::page_url);
+            this.update(cx, |this, cx| match url {
+                Some(url) if copy => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url));
+                    this.set_status("Copied the Workshop URL.", cx);
+                }
+                Some(url) => cx.open_url(&url),
+                None => this.set_status("This project isn't on the Workshop yet.", cx),
+            })
+            .ok();
+        }));
     }
 }

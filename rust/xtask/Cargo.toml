@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+titanium-lint.workspace = true
 
 [lints]
 workspace = true

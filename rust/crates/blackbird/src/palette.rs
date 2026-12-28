@@ -15,21 +15,84 @@ enum Entry {
     Tool(std::path::PathBuf),
 }
 
-/// Pinned tools for the palette: (exe, name, detail, keywords), as the C# lists them at priority 35.
-fn pinned_tools(bench: &crate::workbench::Workbench, cx: &App) -> Vec<(std::path::PathBuf, String, String, String)> {
-    bench
-        .tools
-        .read(cx)
-        .pinned
-        .iter()
-        .map(|t| {
-            let exe = t.exe.to_string_lossy();
-            let detail = if t.arguments.trim().is_empty() { exe.to_string() } else { format!("{exe} {}", t.arguments) };
-            let keywords =
-                format!("custom tool launch run open exe shortcut external {} {exe} {}", t.name, t.arguments);
-            (t.exe.clone(), t.name.clone(), detail, keywords)
-        })
-        .collect()
+/// Everything the palette can offer now, before a query ranks it.
+struct Candidate {
+    entry: Entry,
+    item: PaletteItem,
+    /// Where it stands among the actions with nothing typed; projects come after them all.
+    order: usize,
+    /// Words besides its title that find it. A project is found by its name only.
+    keywords: Option<String>,
+}
+
+impl Candidate {
+    fn is_project(&self) -> bool {
+        matches!(self.entry, Entry::Project(_))
+    }
+
+    fn score(&self, query: &str) -> Option<usize> {
+        let words = |text: &str| self.keywords.is_some().then(|| text_score(text, query)).flatten();
+        let keywords = self.keywords.as_deref().unwrap_or_default();
+        best([name_score(&self.item.title, query), words(&self.item.detail), words(keywords)])
+    }
+}
+
+/// Recently run actions come first, then the rest by priority (C# `CommandPaletteDialogViewModel`, BB-PAL-02).
+fn candidates(bench: &Workbench, cx: &App) -> Vec<Candidate> {
+    let settings = &bench.settings.read(cx).snapshot;
+    let position = |list: &[String], id: &str| list.iter().position(|r| r.eq_ignore_ascii_case(id));
+    let order =
+        |id: &str, priority: u16| position(&settings.recent_command_actions, id).unwrap_or(usize::from(priority) + 100);
+    let mut all = Vec::new();
+    for command in Command::ALL {
+        let spec = command.spec();
+        if !spec.in_palette || bench.blocked(command, cx).is_some() {
+            continue;
+        }
+        all.push(Candidate {
+            entry: Entry::Command(command),
+            item: PaletteItem {
+                title: spec.label.into(),
+                detail: spec.detail.into(),
+                shortcut: (!spec.shortcut.is_empty()).then(|| spec.shortcut.replace('+', " ").into()),
+                ..Default::default()
+            },
+            order: order(spec.id, spec.priority),
+            keywords: Some(spec.keywords.into()),
+        });
+    }
+    all.extend(bench.palette_extras(cx).into_iter().map(|e| Candidate {
+        order: order(&e.id, e.priority),
+        entry: Entry::Extra(e.id),
+        item: PaletteItem { title: e.title.into(), detail: e.detail.into(), ..Default::default() },
+        keywords: Some(e.keywords),
+    }));
+    all.extend(bench.tools.read(cx).pinned.iter().map(|tool| {
+        let exe = tool.exe.to_string_lossy();
+        Candidate {
+            entry: Entry::Tool(tool.exe.clone()),
+            item: PaletteItem {
+                title: tool.name.clone().into(),
+                detail: format!("{exe} {}", tool.arguments).trim_end().to_string().into(),
+                badge: Some("TOOL".into()),
+                ..Default::default()
+            },
+            order: 135,
+            keywords: Some("custom tool launch run open exe shortcut external".into()),
+        }
+    }));
+    all.extend(bench.palette_projects(cx).into_iter().map(|(key, name, kind)| Candidate {
+        order: position(&settings.recent_projects, &key).unwrap_or(usize::MAX),
+        item: PaletteItem {
+            title: name.into(),
+            detail: key.clone().into(),
+            badge: Some(kind.into()),
+            ..Default::default()
+        },
+        entry: Entry::Project(key),
+        keywords: None,
+    }));
+    all
 }
 
 pub struct PaletteModel {
@@ -46,118 +109,24 @@ impl PaletteModel {
 impl PaletteSource for PaletteModel {
     fn items(&mut self, query: &str, cx: &mut App) -> Vec<PaletteItem> {
         let Some(bench) = self.bench.upgrade() else { return Vec::new() };
-        let bench = bench.read(cx);
-        let commands: Vec<Command> =
-            Command::ALL.into_iter().filter(|c| c.spec().in_palette && bench.blocked(*c, cx).is_none()).collect();
-        let projects: Vec<(String, String, &'static str)> = bench.palette_projects(cx);
-        let extras = bench.palette_extras(cx);
-        let tools = pinned_tools(bench, cx);
+        let all = candidates(bench.read(cx), cx);
         let query = query.trim();
-        let mut ranked: Vec<(usize, u8, String, Entry)> = Vec::new();
-        if query.is_empty() {
-            // Nothing typed: recently run actions first, then by priority; then recent projects, then the rest
-            // (C# `CommandPaletteDialogViewModel`, BB-PAL-02).
-            let settings = &bench.settings.read(cx).snapshot;
-            let recent = |id: &str| settings.recent_command_actions.iter().position(|r| r.eq_ignore_ascii_case(id));
-            let order = |id: &str, priority: u16| recent(id).map_or(priority + 100, |i| u16::try_from(i).unwrap_or(0));
-            let mut browse: Vec<(u16, String, Entry)> = commands
-                .into_iter()
-                .map(|c| (order(c.spec().id, c.spec().priority), c.spec().label.to_lowercase(), Entry::Command(c)))
-                .collect();
-            browse.extend(
-                extras.iter().map(|e| (order(&e.id, e.priority), e.title.to_lowercase(), Entry::Extra(e.id.clone()))),
-            );
-            browse.extend(tools.iter().map(|(exe, name, _, _)| (135, name.to_lowercase(), Entry::Tool(exe.clone()))));
-            browse.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-            for (_, _, entry) in browse {
-                ranked.push((0, 0, String::new(), entry));
-            }
-            let recent_project = |key: &str| {
-                settings.recent_projects.iter().position(|r| r.eq_ignore_ascii_case(key)).unwrap_or(usize::MAX)
-            };
-            let mut listed: Vec<&(String, String, &'static str)> = projects.iter().collect();
-            listed.sort_by_key(|(key, name, _)| (recent_project(key), name.to_lowercase()));
-            for (key, name, _) in listed {
-                ranked.push((1, 0, name.to_lowercase(), Entry::Project(key.clone())));
-            }
-        } else {
-            for c in commands {
-                let s = c.spec();
-                if let Some(score) =
-                    best([name_score(s.label, query), text_score(s.detail, query), text_score(s.keywords, query)])
-                {
-                    ranked.push((score, 1, s.label.to_lowercase(), Entry::Command(c)));
-                }
-            }
-            for e in &extras {
-                if let Some(score) =
-                    best([name_score(&e.title, query), text_score(&e.detail, query), text_score(&e.keywords, query)])
-                {
-                    ranked.push((score, 1, e.title.to_lowercase(), Entry::Extra(e.id.clone())));
-                }
-            }
-            for (exe, name, detail, keywords) in &tools {
-                if let Some(score) =
-                    best([name_score(name, query), text_score(detail, query), text_score(keywords, query)])
-                {
-                    ranked.push((score, 1, name.to_lowercase(), Entry::Tool(exe.clone())));
-                }
-            }
-            for (key, name, _) in &projects {
-                if let Some(score) = name_score(name, query) {
-                    ranked.push((score, 0, name.to_lowercase(), Entry::Project(key.clone())));
-                }
-            }
-            ranked.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
-        }
-        let mut items = Vec::new();
-        self.shown.clear();
-        for (_, _, _, entry) in ranked {
-            let item = match &entry {
-                Entry::Command(c) => {
-                    let s = c.spec();
-                    PaletteItem {
-                        title: s.label.into(),
-                        detail: s.detail.into(),
-                        badge: None,
-                        shortcut: (!s.shortcut.is_empty()).then(|| s.shortcut.replace('+', " ").into()),
-                        ..Default::default()
-                    }
-                }
-                Entry::Extra(id) => {
-                    let e = extras.iter().find(|e| &e.id == id);
-                    PaletteItem {
-                        title: e.map(|e| e.title.clone()).unwrap_or_default().into(),
-                        detail: e.map(|e| e.detail.clone()).unwrap_or_default().into(),
-                        badge: None,
-                        shortcut: None,
-                        ..Default::default()
-                    }
-                }
-                Entry::Project(key) => {
-                    let (_, name, kind) = projects.iter().find(|(k, _, _)| k == key).cloned().unwrap_or_default();
-                    PaletteItem {
-                        title: name.into(),
-                        detail: key.clone().into(),
-                        badge: Some(kind.into()),
-                        shortcut: None,
-                        ..Default::default()
-                    }
-                }
-                Entry::Tool(exe) => {
-                    let (_, name, detail, _) = tools.iter().find(|(e, _, _, _)| e == exe).cloned().unwrap_or_default();
-                    PaletteItem {
-                        title: name.into(),
-                        detail: detail.into(),
-                        badge: Some("TOOL".into()),
-                        shortcut: None,
-                        ..Default::default()
-                    }
-                }
-            };
-            items.push(item);
-            self.shown.push(entry);
-        }
+        let mut ranked: Vec<((bool, usize, bool, String), Candidate)> = all
+            .into_iter()
+            .filter_map(|c| {
+                let title = c.item.title.to_lowercase();
+                // Nothing typed: actions, then projects. Otherwise the best match, a project before an equal action.
+                let rank = if query.is_empty() {
+                    (c.is_project(), c.order, false, title)
+                } else {
+                    (false, c.score(query)?, !c.is_project(), title)
+                };
+                Some((rank, c))
+            })
+            .collect();
+        ranked.sort_by(|a, b| a.0.cmp(&b.0));
+        let (shown, items) = ranked.into_iter().map(|(_, c)| (c.entry, c.item)).unzip();
+        self.shown = shown;
         items
     }
 

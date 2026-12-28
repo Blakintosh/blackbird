@@ -34,6 +34,11 @@ pub fn open_in_vscode(file: &Path, line: usize) -> Result<(), String> {
     start_detached(&Spec { program: PathBuf::from("cmd.exe"), args, ..Spec::default() })
 }
 
+/// Whether a file or folder a command wants to open exists.
+pub fn is_there(path: &Path) -> bool {
+    path.exists()
+}
+
 /// What Analyze's Open falls back to: the file when it exists, else its folder when that does.
 pub fn open_target(file: &Path) -> Option<PathBuf> {
     if file.exists() {

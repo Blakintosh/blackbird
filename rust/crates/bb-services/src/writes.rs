@@ -66,6 +66,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     #[test]
+    #[allow(clippy::panic)] // One queued save panics on purpose.
     fn a_slow_save_lands_before_the_newer_one_and_a_panic_loses_only_itself() {
         let landed = Arc::new(Mutex::new(Vec::new()));
         let (release, held) = mpsc::channel::<()>();

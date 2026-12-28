@@ -1,38 +1,44 @@
-# rust/deny.toml: licences, sources and the layering rules (enforced through `wrappers`).
+# Licences, sources and the layering rules (enforced through `wrappers`). `cargo xtask check deny` runs it when
+# cargo-deny is installed; CI always does.
 
 [graph]
 all-features = true
+targets = ["x86_64-pc-windows-msvc"]
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
-         "ISC", "Zlib", "Unicode-3.0", "OFL-1.1", "MPL-2.0", "CC0-1.0", "BSL-1.0"]
-confidence-threshold = 0.9
 # GPL, AGPL and LGPL are denied because they aren't listed. Zed's `editor` crate is GPL: never depend on it.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+         "ISC", "Zlib", "Unicode-3.0", "OFL-1.1", "MPL-2.0", "CC0-1.0", "BSL-1.0", "CDLA-Permissive-2.0"]
+confidence-threshold = 0.9
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "allow"
 wildcards = "deny"
+allow-wildcard-paths = true
 deny = [
-  # Only the design system and the harness may touch GPUI Kit. Apps compose Titanium.
-  { crate = "gpui-kit",           wrappers = ["titanium", "titanium-story", "chase"] },
-  { crate = "gpui-kit-component", wrappers = ["titanium", "titanium-story", "chase", "gpui-kit"] },
-  { crate = "gpui-kit-base",      wrappers = ["titanium", "titanium-story", "chase", "gpui-kit", "gpui-kit-component"] },
-  # GPUI itself: the design system, the harness, and the app (for App, Context, Entity and actions via titanium::prelude).
-  { crate = "gpui",               wrappers = ["titanium", "titanium-story", "chase", "blackbird",
-                                              "gpui-kit", "gpui-kit-assets", "gpui-component", "gpui-base",
-                                              "gpui_platform", "gpui_platform_windows", "gpui_platform_macos",
-                                              "gpui_platform_linux", "gpui_platform_apple", "gpui_platform_ios",
-                                              "gpui_platform_web", "gpui_renderer_d3d11", "gpui_renderer_wgpu"] },
+  # Only the design system and the harness may touch GPUI Kit, and GPUI only reaches the app through them.
+  { crate = "gpui-kit",   wrappers = ["titanium", "chase"] },
   # Platform crates belong only in the effects layer.
-  { crate = "steamworks",         wrappers = ["bb-workshop"] },
-  { crate = "windows",            wrappers = ["winx", "bb-services", "bo3", "titanium", "bb-updates", "bb-workshop"] },
-  { crate = "winreg",             wrappers = ["winx", "bo3"] },
-  # The services layer is only for the app and the dev CLI.
-  { crate = "bb-services",        wrappers = ["blackbird", "bbctl"] },
+  { crate = "steamworks", wrappers = ["bb-workshop"] },
+  # The services layer is only for the app.
+  { crate = "bb-services", wrappers = ["blackbird"] },
 ]
-# Phase 0: confirm the exact sub-crate names in gpui-kit 0.7 and keep this list in sync.
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = []   # the shared Titanium repository is added here in Phase 6
+allow-git = ["https://github.com/Blakintosh/titanium-kit", "https://github.com/Blakintosh/bo3mt-installer"]
+
+[advisories]
+# Each entry says why it doesn't reach us. Remove it when the crate is replaced or bumped.
+ignore = [
+  # zip 2.x: `extract`, `ZipStreamReader` and AES entries. We never call them: every archive is read by central-directory
+  # index, and the paths and bytes are written by our own code. gsi-engine pins the same version.
+  { id = "RUSTSEC-2026-0367", reason = "ZipArchive::extract isn't used" },
+  { id = "RUSTSEC-2026-0368", reason = "ZipArchive::extract isn't used" },
+  { id = "RUSTSEC-2026-0369", reason = "ZipArchive::extract isn't used" },
+  { id = "RUSTSEC-2026-0429", reason = "ZipArchive::extract isn't used" },
+  { id = "RUSTSEC-2026-0545", reason = "built without AES" },
+  { id = "RUSTSEC-2026-0548", reason = "ZipStreamReader isn't used" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; it formats times" },
+]

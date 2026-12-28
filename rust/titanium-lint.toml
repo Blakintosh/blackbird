@@ -62,7 +62,7 @@ ban = [
 [lint]
 proper-nouns = [
   "Blackbird", "Black Ops III", "Workshop", "Steam", "Radiant", "Mod Tools", "Setup Doctor", "Asset Editor", "GSCode",
-  "VS Code", "Export2Rust", "Treyarch", "Dragon", "Stock Library", "Ultrasound",
+  "VS Code", "Export2Rust", "Treyarch", "Dragon", "Stock Library", "Ultrasound", "Build menu",
 ]
 services = ["bb_services"]
 

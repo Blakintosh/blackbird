@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
-gpui-kit = { version = "=0.7.3", default-features = false, features = ["component", "assets"] }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["assets", "gpui-pre"] }
 
 [lints.clippy]
 disallowed_methods = "deny"

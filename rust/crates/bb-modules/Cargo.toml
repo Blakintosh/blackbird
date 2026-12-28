@@ -12,10 +12,10 @@ serde_json.workspace = true
 bb-core = { path = "../bb-core" }
 bb-settings = { path = "../bb-settings" }
 bb-updates = { path = "../bb-updates" }
-gsi-manifest = { path = "../../../../gscode-installer/rust/crates/gsi-manifest" }
-gsi-engine = { path = "../../../../gscode-installer/rust/crates/gsi-engine" }
-gsi-resolve = { path = "../../../../gscode-installer/rust/crates/gsi-resolve" }
-gsi-facts = { path = "../../../../gscode-installer/rust/crates/gsi-facts" }
+gsi-manifest.workspace = true
+gsi-engine.workspace = true
+gsi-resolve.workspace = true
+gsi-facts.workspace = true
 tempfile = "3"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

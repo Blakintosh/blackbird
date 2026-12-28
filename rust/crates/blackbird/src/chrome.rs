@@ -162,7 +162,7 @@ pub fn toolbar(bench: &Workbench, cx: &mut Context<Workbench>) -> impl IntoEleme
     tools.push(
         ToolButton::new("pin-tool", "Pin a tool")
             .fallback(Icon::Pin)
-            .tooltip("Pin a tool… You can also drop an .exe here.")
+            .tooltip("Pin a tool, or drop an .exe here")
             .on_click(run(&this, Command::AddTool))
             .into_any_element(),
     );

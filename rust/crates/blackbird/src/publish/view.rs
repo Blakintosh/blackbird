@@ -179,6 +179,17 @@ impl PublishModel {
     }
 
     fn left_column(&self, m: &Model, cx: &App) -> Stack {
+        vstack()
+            .grow()
+            .gap(Space::S4)
+            .child(self.title_row(m))
+            .child(self.description_block(m, cx))
+            .child(self.changelog_block(m, cx))
+            .child(self.tags_block(m))
+    }
+
+    /// The title and who can see the item.
+    fn title_row(&self, m: &Model) -> Stack {
         let visibility = VISIBILITY_OPTIONS
             .iter()
             .map(|(name, v)| {
@@ -187,23 +198,27 @@ impl PublishModel {
                     .checked(v == self.visibility)
             })
             .collect();
-        let title_row =
-            hstack()
-                .gap(Space::S4)
-                .align(Align::Start)
-                .child(
-                    vstack()
-                        .grow()
-                        .gap(Space::S2)
-                        .child(label("Title"))
-                        .child(TextField::new(&self.title))
-                        .children(problem(&self.checks, Section::Title)),
-                )
-                .child(vstack().width(Width::FieldShort).gap(Space::S2).child(label("Visibility")).child(
+        hstack()
+            .gap(Space::S4)
+            .align(Align::Start)
+            .child(
+                vstack()
+                    .grow()
+                    .gap(Space::S2)
+                    .child(label("Title"))
+                    .child(TextField::new(&self.title))
+                    .children(problem(&self.checks, Section::Title)),
+            )
+            .child(
+                vstack().width(Width::FieldShort).gap(Space::S2).child(label("Visibility")).child(
                     MenuButton::new("visibility", form::visibility_label(self.visibility), visibility).outlined(),
-                ));
+                ),
+            )
+    }
+
+    /// The description with its formatting buttons and a preview beside it.
+    fn description_block(&self, m: &Model, cx: &App) -> Stack {
         let description = self.description.read(cx).value();
-        let changelog = self.changelog.read(cx).value();
         let format = |id: &'static str, name: &'static str, f: Format| {
             Button::new(id, name)
                 .kind(ButtonKind::Ghost)
@@ -220,20 +235,6 @@ impl PublishModel {
             .child(format("bb-list", "List", Format::List))
             .child(format("bb-quote", "Quote", Format::Quote))
             .child(format("bb-code", "Code", Format::Code));
-        let copy = |id: &'static str, what: &'static str, value: SharedString| {
-            Button::new(id, "Copy").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(on(
-                m,
-                move |model, _, cx| {
-                    if value.trim().is_empty() {
-                        model.show_status(format!("The {what} is empty"));
-                    } else {
-                        cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
-                        model.show_status(format!("Copied the {what}"));
-                    }
-                    cx.notify();
-                },
-            ))
-        };
         let (bold, italic, underline) = (m.clone(), m.clone(), m.clone());
         let editor = key_scope("BbCode", &self.bbcode_focus)
             .on_action(move |_: &BbBold, w, cx| {
@@ -246,7 +247,7 @@ impl PublishModel {
                 underline.update(cx, |model, cx| model.format_description(Format::Underline, w, cx))
             })
             .child(TextArea::new(&self.description, AreaHeight::Tall).mono());
-        let description_block = vstack()
+        vstack()
             .gap(Space::S2)
             .child(
                 hstack()
@@ -255,7 +256,7 @@ impl PublishModel {
                     .child(label("Description"))
                     .child(spacer())
                     .child(text(Text::Caption, form::byte_count(&description, DESCRIPTION_MAX_BYTES)).fg(Fg::Muted))
-                    .child(copy("copy-description", "description", description.clone())),
+                    .child(Self::copy_button(m, "copy-description", "description", description.clone())),
             )
             .child(toolbar)
             .child(
@@ -265,8 +266,13 @@ impl PublishModel {
                     .child(vstack().grow().child(editor))
                     .child(self.preview_card()),
             )
-            .children(problem(&self.checks, Section::Description));
-        let changelog_block = vstack()
+            .children(problem(&self.checks, Section::Description))
+    }
+
+    /// What changed, for this upload's change note.
+    fn changelog_block(&self, m: &Model, cx: &App) -> Stack {
+        let changelog = self.changelog.read(cx).value();
+        vstack()
             .gap(Space::S2)
             .child(
                 hstack()
@@ -275,10 +281,30 @@ impl PublishModel {
                     .child(label("Changelog"))
                     .child(spacer())
                     .child(text(Text::Caption, form::byte_count(&changelog, CHANGELOG_MAX_BYTES)).fg(Fg::Muted))
-                    .child(copy("copy-changelog", "changelog", changelog.clone())),
+                    .child(Self::copy_button(m, "copy-changelog", "changelog", changelog.clone())),
             )
             .child(TextArea::new(&self.changelog, AreaHeight::Short))
-            .children(problem(&self.checks, Section::Changelog));
+            .children(problem(&self.checks, Section::Changelog))
+    }
+
+    /// Copies a field's text.
+    fn copy_button(m: &Model, id: &'static str, what: &'static str, value: SharedString) -> Button {
+        Button::new(id, "Copy").kind(ButtonKind::Ghost).size(ControlSize::Compact).on_click(on(
+            m,
+            move |model, _, cx| {
+                if value.trim().is_empty() {
+                    model.show_status(format!("The {what} is empty"));
+                } else {
+                    cx.write_to_clipboard(ClipboardItem::new_string(value.to_string()));
+                    model.show_status(format!("Copied the {what}"));
+                }
+                cx.notify();
+            },
+        ))
+    }
+
+    /// The Workshop tags, six to a row.
+    fn tags_block(&self, m: &Model) -> Stack {
         let selected = self.tags.iter().filter(|t| **t).count();
         let tag_rows = WORKSHOP_TAGS.chunks(6).enumerate().map(|(row, chunk)| {
             hstack().gap(Space::S2).children(chunk.iter().enumerate().map(|(col, tag)| {
@@ -290,7 +316,7 @@ impl PublishModel {
                 )
             }))
         });
-        let tags = vstack()
+        vstack()
             .gap(Space::S2)
             .child(
                 hstack()
@@ -298,8 +324,7 @@ impl PublishModel {
                     .child(label("Tags"))
                     .child(text(Text::Caption, form::tags_selected(selected)).fg(Fg::Muted)),
             )
-            .children(tag_rows);
-        vstack().grow().gap(Space::S4).child(title_row).child(description_block).child(changelog_block).child(tags)
+            .children(tag_rows)
     }
 
     fn preview_card(&self) -> Stack {
@@ -340,6 +365,16 @@ impl PublishModel {
     }
 
     fn right_column(&self, m: &Model, cx: &App) -> Stack {
+        vstack()
+            .width(Width::Aside)
+            .gap(Space::S4)
+            .child(self.version_block(m))
+            .child(self.thumbnail_block(m, cx))
+            .child(self.gallery_block(m))
+    }
+
+    /// Which Workshop item this form publishes to.
+    fn version_block(&self, m: &Model) -> Stack {
         let active = self.active_profile();
         let versions = self
             .profiles
@@ -363,7 +398,7 @@ impl PublishModel {
             MenuEntry::Separator,
             MenuEntry::item("Delete…", super::versions::confirm_delete(m)).disabled(can_delete),
         ];
-        let version = vstack()
+        vstack()
             .gap(Space::S2)
             .child(label("Workshop version"))
             .child(
@@ -376,7 +411,11 @@ impl PublishModel {
                             .outlined(),
                     ),
             )
-            .child(text(Text::Caption, form::workshop_id_label(&active.item())).fg(Fg::Muted));
+            .child(text(Text::Caption, form::workshop_id_label(&active.item())).fg(Fg::Muted))
+    }
+
+    /// The item's picture.
+    fn thumbnail_block(&self, m: &Model, cx: &App) -> Stack {
         let thumb_path = self.thumbnail.read(cx).value().to_string();
         let thumb = (!thumb_path.trim().is_empty()).then(|| std::path::PathBuf::from(thumb_path.trim()));
         let browse = {
@@ -398,12 +437,16 @@ impl PublishModel {
                 });
             })
         };
-        let thumbnail = vstack()
+        vstack()
             .gap(Space::S2)
             .child(label("Thumbnail"))
             .child(Thumbnail::new("thumbnail-preview", thumb, ThumbSize::Large, "No thumbnail"))
             .child(hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(&self.thumbnail))).child(browse))
-            .children(problem(&self.checks, Section::Thumbnail));
+            .children(problem(&self.checks, Section::Thumbnail))
+    }
+
+    /// The extra pictures.
+    fn gallery_block(&self, m: &Model) -> Stack {
         let rows = self.gallery.iter().enumerate().map(|(i, path)| {
             let m = m.clone();
             let name = std::path::Path::new(path)
@@ -450,7 +493,7 @@ impl PublishModel {
             None => open_media
                 .disabled("This project has no workshop_media folder yet. Pulling from the Workshop creates it."),
         };
-        let gallery = vstack()
+        vstack()
             .gap(Space::S2)
             .child(
                 hstack()
@@ -460,7 +503,6 @@ impl PublishModel {
             )
             .child(panel(Surface::Sunken).border(Border::Default).radius(Radius::Md).pad(Space::S1).children(rows))
             .child(hstack().gap(Space::S2).child(add).child(remove).child(spacer()).child(open_media))
-            .children(problem(&self.checks, Section::Gallery));
-        vstack().width(Width::Aside).gap(Space::S4).child(version).child(thumbnail).child(gallery)
+            .children(problem(&self.checks, Section::Gallery))
     }
 }

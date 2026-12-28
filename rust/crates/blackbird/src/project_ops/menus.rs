@@ -66,7 +66,7 @@ pub fn project_actions(
         MenuEntry::submenu(
             "Copy",
             vec![
-                item("Run command", Command::CopyRunCommand),
+                item("Run command", Command::CopyRunLine),
                 item("Build commands", Command::CopyBuildCommands),
                 item("Project name", Command::CopyProjectName),
                 item("Folder path", Command::CopyProjectFolder),

@@ -63,7 +63,10 @@ pub fn report_failures(window: &mut Window, cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx| {
         while rx.recv().await.is_ok() {
             let crash_log = bb_services::logs::data_dir().join("crash.log");
-            let text = format!("The action stopped unexpectedly. Details are in {}.", crash_log.display());
+            let text = format!(
+                "The action stopped unexpectedly. If something still looks busy, restart Blackbird. Details are in {}.",
+                crash_log.display()
+            );
             cx.update_window(handle, |_, window, cx| {
                 if !titanium::overlay::is_dialog_open(window, cx) {
                     titanium::overlay::message(window, cx, "That didn't work", text);

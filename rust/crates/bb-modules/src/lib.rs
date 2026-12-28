@@ -315,8 +315,8 @@ impl ContributionCatalogue {
     /// What the project's modules add to its build. The caller fills in what Dragon left behind and where the request
     /// goes: those come from the project, not from its settings.
     pub fn resolve(&self, ctx: Context<'_>) -> ProjectModules {
-        let mut out = ProjectModules::default();
-        out.problem = self.missing(ctx.settings).next().map(|(id, _)| not_installed(id));
+        let problem = self.missing(ctx.settings).next().map(|(id, _)| not_installed(id));
+        let mut out = ProjectModules { problem, ..Default::default() };
         for (c, b) in self.active(ctx) {
             let id = c.id.as_str();
             let rules = b.build.iter().filter(|r| self.matches(ctx, id, b, r.when.as_ref()));

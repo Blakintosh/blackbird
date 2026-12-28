@@ -1,11 +1,29 @@
-//! Workspace tasks. `cargo xtask <task>`; see docs/rust/rules.md.
-//!
-//! - `lint-selftest`: proves the app-tier clippy rules fire on `lint-fixtures/app-tier`.
+//! Workspace tasks. `cargo xtask check` is the one command to run before a commit; docs/rust/rules.md says what each
+//! step proves.
 
+use std::ffi::OsStr;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::time::Instant;
 
 use anyhow::{Context, bail};
+
+/// One check: its name, and what runs it. Cheap ones first, so a slip shows before anything is built.
+type Step = (&'static str, fn(&Path) -> anyhow::Result<()>);
+
+const STEPS: &[Step] = &[
+    ("fmt", |root| run(cargo(root).args(["fmt", "--all", "--check"]))),
+    ("copy", |root| titanium_lint(root, &["lint"])),
+    ("tiers", |root| titanium_lint(root, &["gen-clippy", "--check"])),
+    ("deny", deny),
+    ("clippy", |root| {
+        run(cargo(root).args(["clippy", "-q", "--workspace", "--all-targets", "--keep-going", "--", "-D", "warnings"]))
+    }),
+    ("lints-fire", lints_fire),
+    ("test", |root| run(cargo(root).args(["test", "-q", "--workspace", "--all-targets"]))),
+    ("scenarios", scenarios),
+];
 
 /// Every rule the app-tier fixture breaks, as clippy names it.
 const APP_TIER_EXPECTED: &[&str] = &[
@@ -19,72 +37,116 @@ const APP_TIER_EXPECTED: &[&str] = &[
 ];
 
 fn main() -> ExitCode {
-    let task = std::env::args().nth(1).unwrap_or_default();
-    let result = match task.as_str() {
-        "lint-selftest" => lint_selftest(),
-        _ => Err(anyhow::anyhow!("usage: cargo xtask lint-selftest")),
-    };
-    match result {
-        Ok(report) => {
-            report_line(&report);
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            report_line(&format!("xtask: {error:#}"));
-            ExitCode::FAILURE
-        }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.split_first() {
+        Some((task, names)) if task == "check" => match pick(names) {
+            Ok(steps) => check(&steps),
+            Err(error) => fail(&format!("{error:#}")),
+        },
+        _ => fail(&format!("usage: cargo xtask check [step…]\nsteps: {}", names())),
     }
 }
 
-fn report_line(text: &str) {
-    use std::io::Write;
+fn names() -> String {
+    STEPS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+}
+
+/// The steps named, or all of them.
+fn pick(wanted: &[String]) -> anyhow::Result<Vec<Step>> {
+    if let Some(unknown) = wanted.iter().find(|w| STEPS.iter().all(|(name, _)| name != w)) {
+        bail!("there is no step `{unknown}`. Steps: {}", names());
+    }
+    Ok(STEPS.iter().filter(|(name, _)| wanted.is_empty() || wanted.iter().any(|w| w == name)).copied().collect())
+}
+
+/// Runs every step, even after one fails, so one run shows everything there is to fix.
+fn check(steps: &[Step]) -> ExitCode {
+    let root = root();
+    let mut failed = Vec::new();
+    for (name, step) in steps {
+        let start = Instant::now();
+        let result = step(&root);
+        let took = start.elapsed().as_secs_f32();
+        match result {
+            Ok(()) => say(&format!("ok    {name} ({took:.1} s)")),
+            Err(error) => {
+                say(&format!("FAIL  {name} ({took:.1} s): {error:#}"));
+                failed.push(*name);
+            }
+        }
+    }
+    if failed.is_empty() { ExitCode::SUCCESS } else { fail(&format!("failed: {}", failed.join(", "))) }
+}
+
+fn say(text: &str) {
     writeln!(std::io::stdout(), "{text}").ok();
 }
 
-fn workspace_root() -> PathBuf {
+fn fail(text: &str) -> ExitCode {
+    say(text);
+    ExitCode::FAILURE
+}
+
+fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-/// The workspace's cargo target folder: `CARGO_TARGET_DIR`, else `target_directory` from `cargo metadata` (a shared
-/// `build.target-dir` in a `.cargo/config.toml` above the repo), else `<root>/target`.
-fn target_dir(root: &Path) -> PathBuf {
-    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
-        return dir.into();
-    }
-    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|o| o.status.success());
-    out.and_then(|o| {
-        let text = String::from_utf8_lossy(&o.stdout).into_owned();
-        let start = text.find("\"target_directory\":\"")? + "\"target_directory\":\"".len();
-        let end = start + text[start..].find('"')?;
-        Some(PathBuf::from(text[start..end].replace("\\\\", "\\")))
-    })
-    .unwrap_or_else(|| root.join("target"))
+fn cargo(root: &Path) -> Command {
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo.current_dir(root);
+    cargo
 }
 
-/// Runs clippy on the broken fixture and checks every expected rule fired.
-fn lint_selftest() -> anyhow::Result<String> {
-    let root = workspace_root();
+fn run(command: &mut Command) -> anyhow::Result<()> {
+    let status = command.status().with_context(|| format!("couldn't start {}", name(command.get_program())))?;
+    if !status.success() {
+        bail!("{} ended with {status}", name(command.get_program()));
+    }
+    Ok(())
+}
+
+fn name(program: &OsStr) -> String {
+    Path::new(program).file_stem().unwrap_or(program).to_string_lossy().into_owned()
+}
+
+/// The kit's own lints, at the kit revision this workspace pins.
+fn titanium_lint(root: &Path, args: &[&str]) -> anyhow::Result<()> {
+    let mut all = vec!["--root".to_string(), root.display().to_string()];
+    all.extend(args.iter().map(ToString::to_string));
+    if titanium_lint::run(all) != ExitCode::SUCCESS {
+        bail!("see above");
+    }
+    Ok(())
+}
+
+fn deny(root: &Path) -> anyhow::Result<()> {
+    if !cargo(root).args(["deny", "--version"]).output().is_ok_and(|out| out.status.success()) {
+        say("      cargo-deny isn't installed, so CI checks this one");
+        return Ok(());
+    }
+    run(cargo(root).args(["deny", "check"]))
+}
+
+/// The app-tier clippy rules still fire. A GPUI bump that renames a method would otherwise switch its rule off quietly.
+fn lints_fire(root: &Path) -> anyhow::Result<()> {
     let fixture = root.join("lint-fixtures/app-tier");
-    // Reuse the workspace's lockfile and target dir so GPUI isn't resolved or compiled a second time.
+    // The workspace's own lockfile, so the fixture gets the GPUI that is already built.
     std::fs::copy(root.join("Cargo.lock"), fixture.join("Cargo.lock")).context("copying Cargo.lock")?;
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+    let output = cargo(root)
         .args(["clippy", "--quiet", "--manifest-path"])
         .arg(fixture.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", target_dir(&root))
         .output()
         .context("running clippy on the fixture")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if output.status.success() {
-        bail!("clippy passed on the broken fixture: the app-tier rules are not being enforced");
-    }
     let missing: Vec<&str> = APP_TIER_EXPECTED.iter().copied().filter(|rule| !stderr.contains(rule)).collect();
     if !missing.is_empty() {
         bail!("these rules didn't fire on the fixture:\n  {}\n\nclippy said:\n{stderr}", missing.join("\n  "));
     }
-    Ok(format!("lint-selftest: all {} app-tier rules fired on lint-fixtures/app-tier", APP_TIER_EXPECTED.len()))
+    Ok(())
+}
+
+/// The real app against the fake install, driven through its real input path. It opens windows.
+fn scenarios(root: &Path) -> anyhow::Result<()> {
+    run(cargo(root).args(["build", "-q", "-p", "blackbird", "-p", "chase", "--features", "blackbird/chase"]))?;
+    run(Command::new(root.join("target/debug/chase")).arg("check").current_dir(root))
 }

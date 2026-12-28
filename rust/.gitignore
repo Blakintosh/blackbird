@@ -3,3 +3,4 @@
 /shots/actual
 /shots/diff
 /lint-fixtures/*/Cargo.lock
+/lint-fixtures/*/target
