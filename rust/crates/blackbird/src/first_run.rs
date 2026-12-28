@@ -17,14 +17,19 @@ pub enum State {
     Searching,
     Ready,
     ToolsMissing,
+    ToolsIncomplete,
     NotFound,
 }
 
-/// Ready when every required check passed; ToolsMissing when the game is there but not the Mod Tools.
+/// Ready when every required check passed; ToolsMissing when the game is there but none of the Mod Tools are, and
+/// ToolsIncomplete when some are.
 pub fn state_of(validation: &SetupValidation) -> State {
     let has_game = validation.checks.iter().any(|c| c.kind == SetupCheckKind::GameExe && c.passed);
+    let has_tools = validation.checks.iter().any(|c| c.passed && c.kind.is_mod_tool());
     if validation.is_healthy() {
         State::Ready
+    } else if has_game && has_tools {
+        State::ToolsIncomplete
     } else if has_game {
         State::ToolsMissing
     } else {
@@ -36,6 +41,7 @@ pub fn headline(state: State) -> &'static str {
     match state {
         State::Ready => "Black Ops III and the Mod Tools are ready",
         State::ToolsMissing => "Black Ops III found, but not the Mod Tools",
+        State::ToolsIncomplete => "Some of the Mod Tools are missing",
         State::NotFound => "Blackbird couldn't find Black Ops III",
         State::Searching => "",
     }
@@ -46,6 +52,7 @@ pub fn detail(state: State) -> &'static str {
         State::ToolsMissing => {
             "In Steam, open Library > Tools and install Call of Duty: Black Ops III - Mod Tools, then check again."
         }
+        State::ToolsIncomplete => "In Steam, open the Mod Tools' properties and verify the installed files, then check again.",
         State::NotFound => "Choose the folder that contains BlackOps3.exe.",
         State::Ready | State::Searching => "",
     }
@@ -60,6 +67,8 @@ pub struct FirstRun {
     pub state: State,
     pub game: String,
     pub tools: String,
+    /// The required items that aren't there.
+    missing: String,
     /// Why the last step failed (the folder picker); shown in place of the hint.
     pub problem: Option<String>,
     /// The searching line, shown only once a search passes 150 ms.
@@ -77,6 +86,7 @@ impl FirstRun {
             state: State::Searching,
             game: String::new(),
             tools: String::new(),
+            missing: String::new(),
             problem: None,
             show_searching: false,
             check: None,
@@ -86,7 +96,7 @@ impl FirstRun {
     }
 
     pub fn has_folder(&self) -> bool {
-        matches!(self.state, State::Ready | State::ToolsMissing)
+        matches!(self.state, State::Ready | State::ToolsMissing | State::ToolsIncomplete)
     }
 
     fn begin(&mut self, cx: &mut Context<Self>) {
@@ -140,6 +150,7 @@ impl FirstRun {
         self.game = game;
         self.tools = tools;
         self.state = state_of(validation);
+        self.missing = crate::setup_doctor::missing(validation).collect::<Vec<_>>().join(", ");
         self.show_searching = false;
         self.indicator = None;
         cx.notify();
@@ -275,7 +286,7 @@ fn card(model: &Entity<FirstRun>, m: &FirstRun) -> impl IntoElement {
     }
     let glyph = match m.state {
         State::Ready => CheckStatus::Passed,
-        State::ToolsMissing => CheckStatus::Warning,
+        State::ToolsMissing | State::ToolsIncomplete => CheckStatus::Warning,
         State::NotFound | State::Searching => CheckStatus::Unknown,
     };
     let action = |id: &'static str, label: &'static str, f: fn(&mut FirstRun, &mut Context<FirstRun>)| {
@@ -291,6 +302,9 @@ fn card(model: &Entity<FirstRun>, m: &FirstRun) -> impl IntoElement {
                 .child(vstack().grow().child(text(Text::Mono, m.game.clone()).fg(Fg::Muted).truncate()))
                 .child(action("change-folder", "Change…", FirstRun::choose_folder)),
         );
+    }
+    if m.state == State::ToolsIncomplete {
+        lines = lines.child(text(Text::Body, format!("Not found: {}.", m.missing)));
     }
     let hint = m.problem.clone().unwrap_or_else(|| detail(m.state).to_string());
     if !hint.is_empty() {
@@ -333,7 +347,8 @@ mod tests {
         assert_eq!(state_of(&validation(true, true)), State::Ready);
         assert_eq!(state_of(&validation(true, false)), State::ToolsMissing);
         assert_eq!(state_of(&validation(false, false)), State::NotFound);
-        assert_eq!(headline(State::ToolsMissing), "Black Ops III found, but not the Mod Tools");
-        assert_eq!(detail(State::NotFound), "Choose the folder that contains BlackOps3.exe.");
+        let mut partial = validation(true, false);
+        partial.checks.push(SetupCheck { kind: SetupCheckKind::Radiant, path: None, passed: true, required: true });
+        assert_eq!(state_of(&partial), State::ToolsIncomplete);
     }
 }

@@ -353,7 +353,7 @@ impl NewItemForm {
     fn template_field(&self, this: &Entity<Self>, busy: bool) -> Field {
         match &self.templates {
             Some(templates) if templates.is_empty() => {
-                let folder = self.tools.join("rex").join("templates").to_string_lossy().into_owned();
+                let folder = self.tools.join("rex").join("templates");
                 let ops = self.ops.clone();
                 Field::new(
                     "Template",
@@ -363,7 +363,7 @@ impl NewItemForm {
                         .child(Button::new("setup-doctor", "Setup Doctor…").on_click(move |_, _, cx| {
                             ops.update(cx, |_, cx| cx.emit(OpsEvent::Run(Command::SetupDoctor)))
                         }))
-                        .child(text(Text::Caption, folder).fg(Fg::Subtle).truncate()),
+                        .child(super::folder_text(Text::Caption, &folder)),
                 )
                 .error(Some("No map templates found."))
             }

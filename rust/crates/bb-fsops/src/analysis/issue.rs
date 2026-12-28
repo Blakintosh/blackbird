@@ -7,8 +7,6 @@ use bo3::ProjectKind;
 /// How serious a finding is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum IssueStatus {
-    #[serde(rename = "OK")]
-    Ok,
     Warning,
     Blocker,
     Info,

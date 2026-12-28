@@ -42,11 +42,10 @@ impl IssueFilter {
     }
 }
 
-/// The C# status name: "Blocker", "Warning", "Info", "OK".
+/// The C# status name: "Blocker", "Warning", "Info".
 #[must_use]
 pub fn status_name(status: IssueStatus) -> &'static str {
     match status {
-        IssueStatus::Ok => "OK",
         IssueStatus::Warning => "Warning",
         IssueStatus::Blocker => "Blocker",
         IssueStatus::Info => "Info",
@@ -58,11 +57,10 @@ fn severity_rank(status: IssueStatus) -> u8 {
         IssueStatus::Blocker => 0,
         IssueStatus::Warning => 1,
         IssueStatus::Info => 2,
-        IssueStatus::Ok => 3,
     }
 }
 
-/// Blockers first, then warnings, info and OK; then by check, file and line.
+/// Blockers first, then warnings and info; then by check, file and line.
 #[must_use]
 pub fn sorted(issues: &[AnalysisIssue]) -> Vec<AnalysisIssue> {
     let mut issues = issues.to_vec();

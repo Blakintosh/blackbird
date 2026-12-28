@@ -603,6 +603,20 @@ impl Workbench {
         crate::steps::column(cx.entity(), key, kind, target, steps, menus, faces, run_map, controls).into_any_element()
     }
 
+    /// The output. While it's filtered, a line's number shows that line among the others.
+    fn log_view(&self, cx: &App) -> LogView<LogModel> {
+        let log = self.log.read(cx);
+        let view = LogView::new("log", &self.log, &log.scroll);
+        if !log.is_filtered() {
+            return view;
+        }
+        let (log, find) = (self.log.clone(), self.find_input.clone());
+        view.on_number(move |line, window, cx| {
+            find.update(cx, |input, cx| input.set_value("", window, cx));
+            log.update(cx, |l, cx| l.show_line(line, cx));
+        })
+    }
+
     fn render_log(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let log = self.log.read(cx);
         let summary = log.store.summary();
@@ -621,19 +635,26 @@ impl Workbench {
                     .pad_y(Space::S1_5)
                     .align(Align::Center)
                     .child(text(Text::BodyStrong, "Output"))
-                    .children(
-                        self.projects
+                    // Always there, so the filters beside it don't move when a build starts or ends.
+                    .child({
+                        let this = cx.entity();
+                        let built = self
+                            .projects
                             .read(cx)
                             .active()
                             .and_then(|p| self.settings.read(cx).snapshot.project(p.key().as_str()))
-                            .filter(|ps| ps.last_build_status.is_some() && !self.session.read(cx).is_running())
-                            .map(|_| {
-                                let this = cx.entity();
-                                IconButton::new("compare-steps", Icon::Compare, "Compare build steps")
-                                    .size(ControlSize::Compact)
-                                    .on_click(move |_, window, cx| this.update(cx, |b, cx| b.compare_steps(window, cx)))
-                            }),
-                    )
+                            .is_some_and(|ps| ps.last_build_status.is_some());
+                        let button = IconButton::new("compare-steps", Icon::Compare, "Compare build steps")
+                            .size(ControlSize::Compact)
+                            .on_click(move |_, window, cx| this.update(cx, |b, cx| b.compare_steps(window, cx)));
+                        if self.session.read(cx).is_running() {
+                            button.disabled("Wait for the build to finish.")
+                        } else if !built {
+                            button.disabled("There's no build to compare with yet.")
+                        } else {
+                            button
+                        }
+                    })
                     .child(divider_vertical())
                     .child(
                         FilterChip::new("errors", summary.errors, Intent::Danger)
@@ -685,6 +706,6 @@ impl Workbench {
                     .child(self.log_menu(cx.entity(), cx)),
             )
             .child(divider())
-            .child(panel(Surface::Sunken).grow().child(LogView::new("log", &self.log, &self.log.read(cx).scroll)))
+            .child(panel(Surface::Sunken).grow().child(self.log_view(cx)))
     }
 }

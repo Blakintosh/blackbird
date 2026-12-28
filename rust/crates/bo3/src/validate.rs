@@ -85,6 +85,14 @@ impl SetupCheckKind {
     }
 }
 
+impl SetupCheckKind {
+    /// Part of Treyarch's Mod Tools, not the game or a folder that's there without them.
+    #[must_use]
+    pub fn is_mod_tool(self) -> bool {
+        matches!(self, Self::AssetEditor | Self::Radiant | Self::Compiler | Self::Linker | Self::GdtDatabaseUpdater | Self::MapTemplates)
+    }
+}
+
 /// One check's outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupCheck {

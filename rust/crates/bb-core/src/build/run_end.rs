@@ -41,6 +41,8 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
 
     let Some(batch) = state.batch.as_mut() else { return };
     let index = batch.current.project;
+    let stopped_at = batch.current.queue.get(batch.current.step).map(|s| s.kind.label());
+    let failed = matches!(status, BuildStatus::Failed | BuildStatus::PublishPrepFailed);
     let key = batch.projects.get(index).map(|p| p.key.clone()).unwrap_or_default();
     let result = ProjectResult {
         status,
@@ -48,6 +50,7 @@ pub(super) fn end_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, end
         warnings: batch.current.diagnostics.warnings,
         duration_ms: at_ms.saturating_sub(batch.current.started_ms),
         linker_note: describe_linkers(&batch.current.links).map(str::to_string),
+        failed_step: batch.current.failed_step.or(stopped_at.filter(|_| failed)),
     };
     let last = cancelled || index + 1 >= batch.projects.len();
 
@@ -82,8 +85,12 @@ impl BatchReport {
     /// The status line when a batch of more than one ends (BB-BATCH-08): "Built 3 projects · 2 succeeded ·
     /// 1 with errors". Counts that are 0 are left out. A single project's line is [`outcome::status_line`].
     pub fn summary(&self) -> String {
-        if let [(_, Some(only))] = self.results.as_slice() {
-            return outcome::status_line(Some(only.status), only.linker_note.as_deref()).1;
+        let failure = |key: &str, result: &ProjectResult| {
+            let name = key.split_once(':').map_or(key, |(_, name)| name);
+            result.failed_step.map(|step| format!("{name} · {step} failed"))
+        };
+        if let [(key, Some(only))] = self.results.as_slice() {
+            return failure(key, only).unwrap_or_else(|| outcome::status_line(Some(only.status), only.linker_note.as_deref()).1);
         }
         let count = |pred: &dyn Fn(Option<BuildStatus>) -> bool| {
             self.results.iter().filter(|(_, r)| pred(r.as_ref().map(|r| r.status))).count()
@@ -102,6 +109,8 @@ impl BatchReport {
                 parts.push(format!("{count} {what}"));
             }
         }
+        // Where to look first.
+        parts.extend(self.results.iter().find_map(|(key, r)| failure(key, r.as_ref()?)));
         parts.join(" · ")
     }
 }

@@ -99,19 +99,10 @@ impl Run<'_> {
     }
 }
 
-/// Analyzes the project. Every finding is an issue; a clean project gets one "OK".
+/// Analyzes the project. A clean project has no issues.
 pub fn analyze_project(input: AnalysisInput<'_>, cancel: &AtomicBool) -> Result<AnalysisResult, Cancelled> {
     let mut result = AnalysisResult::new(input.display_name, input.project.kind);
     analyze_into(input, cancel, &mut result)?;
-    if result.issues.is_empty() {
-        result.issues.push(AnalysisIssue::new(
-            IssueStatus::Ok,
-            "Project analysis",
-            "Zone files, script references, GDT assets, and common project files look consistent.".to_owned(),
-            Path::new(""),
-            0,
-        ));
-    }
     Ok(result)
 }
 

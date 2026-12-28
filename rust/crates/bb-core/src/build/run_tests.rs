@@ -322,7 +322,7 @@ fn bb_batch_05_batch_continues_past_failures_in_order() {
     assert_eq!(sim.state.last.as_ref().unwrap().results[2].1.as_ref().unwrap().errors, 0);
     // Without ignoring errors, a failed project keeps the game from running.
     assert!(!sim.launched());
-    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Built 3 projects · 1 succeeded · 1 with errors · 1 failed");
+    assert_eq!(sim.state.last.as_ref().unwrap().summary(), "Built 3 projects · 1 succeeded · 1 with errors · 1 failed · zm_a · Link failed");
 }
 
 #[test]

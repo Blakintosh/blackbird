@@ -126,6 +126,18 @@ pub enum StepKind {
     Link(LinkStep),
 }
 
+impl StepKind {
+    /// The step as its checkbox names it.
+    pub fn label(&self) -> &'static str {
+        match self {
+            StepKind::GdtDb => "GDT update",
+            StepKind::Compile(_) => "Compile",
+            StepKind::Light => "Light",
+            StepKind::Link(_) => "Link",
+        }
+    }
+}
+
 /// A file a step reads that Blackbird writes just before it starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepInput {

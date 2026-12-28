@@ -188,7 +188,8 @@ pub fn column(
     if kind == ProjectKind::Mod {
         body = body.child(zone_summary(&target.link_scope));
     }
-    body = body.children(target.modules.map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))));
+    // They go in with the link, so they have nothing to do without it.
+    body = body.children(target.modules.filter(|_| steps.link).map(|choice| labelled("Modules", tool_menu("modules", "Modules", choice))));
     body =
         body.children(slot(AfterLink)).child(divider()).children(slot(BeforeRun)).child(row().child(run_after(&bench, faces.mode)).child(
             MenuButton::new("launch-config", launch_label, launch_entries).outlined().size(ControlSize::Compact),

@@ -116,6 +116,8 @@ pub struct ProjectResult {
     pub duration_ms: u64,
     /// "linked with Dragon", for the status line.
     pub linker_note: Option<String>,
+    /// The first step that failed ("Link"), for the status line.
+    pub failed_step: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +145,7 @@ pub struct Current {
     all_succeeded: bool,
     /// A step ran to the end but exited non-zero: it reported errors, whether or not it printed any.
     exited_with_errors: bool,
+    failed_step: Option<&'static str>,
     /// The errors counted before the running step.
     errors_before: usize,
     pub diagnostics: DiagnosticCounter,
@@ -318,7 +321,7 @@ fn start(
         step: 0,
         phase: Phase::Running,
         all_succeeded: true,
-        exited_with_errors: false,
+        exited_with_errors: false, failed_step: None,
         errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
@@ -343,7 +346,7 @@ fn start_project(state: &mut BuildState, fx: &mut Vec<BuildEffect>, index: usize
         step: 0,
         phase: Phase::Preflight(0),
         all_succeeded: true,
-        exited_with_errors: false,
+        exited_with_errors: false, failed_step: None,
         errors_before: 0,
         diagnostics: DiagnosticCounter::default(),
         links: Vec::new(),
@@ -553,6 +556,9 @@ fn step_exited(state: &mut BuildState, fx: &mut Vec<BuildEffect>, exit_code: i32
     }
     if let Some(batch) = state.batch.as_mut() {
         batch.current.all_succeeded &= !failed;
+        if failed {
+            batch.current.failed_step.get_or_insert(step.kind.label());
+        }
         batch.current.exited_with_errors |= exit_code != 0;
     }
     if failed {

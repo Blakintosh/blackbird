@@ -5,7 +5,7 @@
 use crate::guard::GuardedSpawn as _;
 use std::time::Duration;
 
-use bo3::validate::{SetupCheck, SetupValidation};
+use bo3::validate::{SetupCheck, SetupCheckKind, SetupValidation};
 use titanium::prelude::*;
 
 use crate::projects::Projects;
@@ -19,9 +19,17 @@ const NOT_FOUND: &str = "Couldn't find Black Ops III automatically. Choose the f
 pub fn status_text(validation: &SetupValidation) -> String {
     match validation.required_failures() {
         0 => "Everything Blackbird needs is in place.".to_string(),
-        1 => "1 required item is missing.".to_string(),
+        n if n <= 3 => {
+            let missing: Vec<&str> = missing(validation).collect();
+            format!("Missing: {}.", missing.join(", "))
+        }
         n => format!("{n} required items are missing."),
     }
+}
+
+/// The required items that aren't there, by name.
+pub fn missing(validation: &SetupValidation) -> impl Iterator<Item = &'static str> {
+    validation.checks.iter().filter(|c| c.required && !c.passed).map(|c| c.kind.label())
 }
 
 /// A check's glyph and what it means (C# `SetupCheck.StatusText`).
@@ -47,6 +55,8 @@ pub struct SetupDoctor {
     /// The folders last shown or checked; an input event with these values is ours, not typing.
     shown: (String, String),
     pub checks: Vec<SetupCheck>,
+    /// What needs doing first, decided when a folder is opened or found. Typing doesn't move the rows.
+    order: Vec<SetupCheckKind>,
     pub healthy: bool,
     pub status: String,
     pub error: Option<String>,
@@ -85,6 +95,7 @@ impl SetupDoctor {
             tools,
             shown: (s.game_path.clone(), s.tools_path.clone()),
             checks: Vec::new(),
+            order: Vec::new(),
             healthy: false,
             status: String::new(),
             error: None,
@@ -140,6 +151,12 @@ impl SetupDoctor {
         self.healthy = validation.is_healthy();
         self.status = status_text(validation);
         self.checks.clone_from(&validation.checks);
+        if self.order.is_empty() || paths.is_some() {
+            self.checks.sort_by_key(|c| (c.passed, !c.required));
+            self.order = self.checks.iter().map(|c| c.kind).collect();
+        } else {
+            self.checks.sort_by_key(|c| self.order.iter().position(|kind| *kind == c.kind));
+        }
         if let Some((game, tools)) = paths {
             self.shown = (game.clone(), tools.clone());
             // Set after this update so the inputs aren't read while they change.
@@ -327,9 +344,10 @@ fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor) -> impl IntoElement {
                 .filter_map(|i| m.checks.get(i))
                 .map(|c| {
                     let (status, meaning) = check_status(c);
-                    CheckRow::new(SharedString::from(c.kind.label()), Glyph::status(status).label(meaning), c.kind.label(), c.detail())
-                        .mono()
-                        .into_any_element()
+                    let row = CheckRow::new(SharedString::from(c.kind.label()), Glyph::status(status).label(meaning), c.kind.label(), short_path(c, &m.shown))
+                        .tooltip(Some(c.detail()))
+                        .mono();
+                    hstack().pad_x(Space::S3).child(vstack().grow().child(row)).into_any_element()
                 })
                 .collect()
         }
@@ -354,6 +372,17 @@ fn body(model: &Entity<SetupDoctor>, m: &SetupDoctor) -> impl IntoElement {
         )
 }
 
+/// A check's path from its folder on, which is the part that differs. The whole path is in the tooltip.
+fn short_path(check: &SetupCheck, folders: &(String, String)) -> String {
+    let path = check.path.as_deref();
+    [&folders.0, &folders.1]
+        .into_iter()
+        .filter(|folder| !folder.is_empty())
+        .find_map(|folder| path?.strip_prefix(folder).ok())
+        .filter(|rest| !rest.as_os_str().is_empty())
+        .map_or_else(|| check.detail(), |rest| rest.display().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -373,9 +402,9 @@ mod tests {
         assert_eq!(status_text(&v), "Everything Blackbird needs is in place.");
         assert_eq!(check_status(&v.checks[1]), (CheckStatus::Optional, "Not installed (optional)"));
         v.checks.push(check(SetupCheckKind::Linker, false, true));
-        assert_eq!(status_text(&v), "1 required item is missing.");
+        assert_eq!(status_text(&v), "Missing: Linker.");
         v.checks.push(check(SetupCheckKind::Radiant, false, true));
-        assert_eq!(status_text(&v), "2 required items are missing.");
+        assert_eq!(status_text(&v), "Missing: Linker, Radiant.");
         assert_eq!(check_status(&v.checks[2]), (CheckStatus::Missing, "Missing"));
     }
 }

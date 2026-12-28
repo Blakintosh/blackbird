@@ -22,9 +22,9 @@ smol = "2"
 # The design system, the harness and the Win32 helpers Blackbird shares with Apex live in titanium-kit. To work on
 # them alongside Blackbird, patch these to a local checkout from a .cargo/config.toml outside the repo (see
 # titanium-kit's README); bump `rev` when the kit's change is committed.
-titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "f0f07e23464511f91c96990e3f1146a19e631a23" }
-chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "f0f07e23464511f91c96990e3f1146a19e631a23" }
-winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "f0f07e23464511f91c96990e3f1146a19e631a23" }
+titanium = { git = "https://github.com/Blakintosh/titanium-kit", rev = "1cb0f09ae7d263aff9ef68fb8d46d5a703922a6b" }
+chase = { git = "https://github.com/Blakintosh/titanium-kit", rev = "1cb0f09ae7d263aff9ef68fb8d46d5a703922a6b" }
+winx = { git = "https://github.com/Blakintosh/titanium-kit", rev = "1cb0f09ae7d263aff9ef68fb8d46d5a703922a6b" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

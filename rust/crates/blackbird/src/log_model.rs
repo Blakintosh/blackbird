@@ -55,9 +55,9 @@ impl LogModel {
         cx.notify();
     }
 
-    /// Empties the log for a new build, keeping the filter.
+    /// Empties the log for a new build. The search stays; showing only the last build's errors doesn't.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        let filter = self.store.filter().clone();
+        let filter = Filter { severity: Severity::All, ..self.store.filter().clone() };
         self.store = LogStore::new();
         self.store.set_filter(filter);
         self.loading = false;
@@ -80,6 +80,17 @@ impl LogModel {
         filter.severity = if filter.severity == severity { Severity::All } else { severity };
         self.store.set_filter(filter);
         cx.notify();
+    }
+
+    /// Shows every line again, with the 1-based `line` in the middle.
+    pub fn show_line(&mut self, line: usize, cx: &mut Context<Self>) {
+        self.store.set_filter(Filter::default());
+        self.scroll.scroll_to_item_strict(line.saturating_sub(1), ScrollStrategy::Center);
+        cx.notify();
+    }
+
+    pub fn is_filtered(&self) -> bool {
+        *self.store.filter() != Filter::default()
     }
 
     pub fn set_query(&mut self, query: String, cx: &mut Context<Self>) {

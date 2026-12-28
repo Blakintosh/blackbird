@@ -238,7 +238,7 @@ impl InfoForm {
                 .gap(Space::S2)
                 .align(Align::Center)
                 .child(vstack().grow().child(
-                    text(Text::Mono, self.target.folder.to_string_lossy().into_owned()).fg(Fg::Muted).truncate(),
+                    super::folder_text(Text::Mono, &self.target.folder),
                 ))
                 .child(rename_button);
 

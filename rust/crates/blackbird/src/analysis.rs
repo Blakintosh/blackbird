@@ -187,7 +187,7 @@ impl AnalysisWindow {
         self.work = Work::Idle;
         self.progress_visible = false;
         self.reveal = None;
-        self.subtitle = format!("{name} \u{00B7} {}", report::summarize(&result));
+        self.subtitle = if result.issues.is_empty() { name } else { format!("{name} \u{00B7} {}", report::summarize(&result)) };
         self.set_issues(report::sorted(&result.issues));
         if cleaning && self.close_after_cleanup {
             let window = self.handle;
@@ -309,7 +309,6 @@ fn glyph(status: IssueStatus) -> Glyph {
         IssueStatus::Blocker => Glyph::new(Icon::Error, Some(Intent::Danger), name),
         IssueStatus::Warning => Glyph::new(Icon::Warning, Some(Intent::Caution), name),
         IssueStatus::Info => Glyph::new(Icon::Info, Some(Intent::Accent), name),
-        IssueStatus::Ok => Glyph::new(Icon::Check, Some(Intent::Positive), name),
     }
 }
 
@@ -329,7 +328,8 @@ impl Render for AnalysisWindow {
             .child(MenuButton::new("severity", format!("Show: {}", self.filter.label()), filters).outlined())
             .child(vstack().grow().child(SearchField::new(&self.search)))
             .child(text(Text::Caption, report::filter_summary(self.shown.len(), self.issues.len())).fg(Fg::Muted));
-        let body = vstack().gap(Space::S3).fill().child(toolbar).child(self.render_main(cx));
+        // Nothing to filter or search when there's nothing.
+        let body = vstack().gap(Space::S3).fill().children((!self.issues.is_empty()).then_some(toolbar)).child(self.render_main(cx));
 
         let clean_reason = match &self.work {
             Work::Running { cleaning: true, .. } => Some("Cleaning…"),
@@ -400,7 +400,7 @@ impl AnalysisWindow {
         }
         if self.issues.is_empty() && !self.busy() && self.project.is_some() {
             return centred(Glyph::new(Icon::Check, Some(Intent::Positive), "No issues found.").into_any_element())
-                .child(text(Text::Body, "No issues found.").fg(Fg::Muted))
+                .child(text(Text::Body, "No issues found. Zone files, script references and GDT assets look consistent.").fg(Fg::Muted))
                 .into_any_element();
         }
         let rows = self.shown.clone();
