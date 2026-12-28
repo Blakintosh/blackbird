@@ -14,8 +14,10 @@ use std::path::{Path, PathBuf};
 
 use crate::json::to_dotnet_json;
 
+pub use draft::{DraftFiles, SaveOutcome};
 pub use item::{Profile, Profiles, Visibility, WorkshopItem, parse_file_id};
 
+mod draft;
 mod item;
 
 /// Treyarch's file, in `zone`.
@@ -45,6 +47,9 @@ pub enum WorkshopFileError {
         #[source]
         source: io::Error,
     },
+    /// Somebody else changed the draft's files since it last read or wrote them, so they're left alone.
+    #[error("The saved draft was changed outside Publish.")]
+    ChangedOutside,
     /// One of Blackbird's own files couldn't be moved out of `zone` before an upload.
     #[error(
         "{name} is still in the zone folder, so nothing was uploaded (it would ship to subscribers). Close anything using it, then try again."
@@ -160,32 +165,56 @@ fn read_text(path: &Path) -> Result<Option<String>, WorkshopFileError> {
     Ok(Some(String::from_utf8_lossy(bytes).into_owned()))
 }
 
-/// Both files as they are on disk: `workshop.json`, then the project folder's versions, else `zone`'s legacy ones. A
-/// missing file, or a top-level `null`, is `None`; one that can't be read or parsed is an error.
-fn read_files(zone: &Path) -> Result<(Option<WorkshopItem>, Option<Profiles>), WorkshopFileError> {
+/// The text of both files: `workshop.json`, and the project folder's versions, else `zone`'s legacy ones. `None` is a
+/// missing file.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Texts {
+    item: Option<String>,
+    versions: Option<String>,
+}
+
+/// Both files as they are on disk.
+struct OnDisk {
+    texts: Texts,
+    /// `None` for a missing file, or a top-level `null`.
+    item: Option<WorkshopItem>,
+    versions: Option<Profiles>,
+}
+
+impl OnDisk {
+    /// The versions to edit: the versions file's, else one holding `workshop.json`.
+    fn into_profiles(self) -> Profiles {
+        let mut profiles = self.versions.unwrap_or_else(|| Profiles::from_workshop_json(self.item.as_ref()));
+        profiles.normalize(self.item.as_ref());
+        profiles
+    }
+}
+
+/// Reads both files; one that can't be read or parsed is an error.
+fn read_files(zone: &Path) -> Result<OnDisk, WorkshopFileError> {
     fn parse<T: serde::de::DeserializeOwned>(path: &Path, text: &str) -> Result<Option<T>, WorkshopFileError> {
         parse_object(text).map_err(|_| WorkshopFileError::Corrupt { path: path.to_owned() })
     }
     let path = zone.join(WORKSHOP_JSON_NAME);
-    let current = match read_text(&path)? {
-        Some(text) => parse(&path, &text)?,
-        None => None,
-    };
+    let mut found = OnDisk { texts: Texts::default(), item: None, versions: None };
+    if let Some(text) = read_text(&path)? {
+        found.item = parse(&path, &text)?;
+        found.texts.item = Some(text);
+    }
     for path in [profiles_path(zone), legacy_profiles_path(zone)] {
         if let Some(text) = read_text(&path)? {
-            return Ok((current, parse(&path, &text)?));
+            found.versions = parse(&path, &text)?;
+            found.texts.versions = Some(text);
+            break;
         }
     }
-    Ok((current, None))
+    Ok(found)
 }
 
 /// The versions to edit. Unlike [`read_profiles`], a file that can't be read or parsed is an error: saving what was
 /// made up in its place would lose what it holds.
 pub fn load_profiles(zone: &Path) -> Result<Profiles, WorkshopFileError> {
-    let (current, profiles) = read_files(zone)?;
-    let mut profiles = profiles.unwrap_or_else(|| Profiles::from_workshop_json(current.as_ref()));
-    profiles.normalize(current.as_ref());
-    Ok(profiles)
+    read_files(zone).map(OnDisk::into_profiles)
 }
 
 /// `workshop.json` or the versions file when it exists but isn't valid JSON.
@@ -261,16 +290,29 @@ pub fn read_profiles(zone: &Path, fallback: Option<&WorkshopItem>) -> Profiles {
 /// Writes `zone\workshop.json`. Either Workshop file corrupt or unreadable leaves both alone.
 pub fn write_workshop_json(zone: &Path, data: &mut WorkshopItem) -> Result<(), WorkshopFileError> {
     ensure_readable(zone)?;
+    put_workshop_json(zone, data, &mut Texts::default())
+}
+
+/// Writes `zone\workshop.json`, and into `seen` what it now holds.
+fn put_workshop_json(zone: &Path, data: &mut WorkshopItem, seen: &mut Texts) -> Result<(), WorkshopFileError> {
     fs::create_dir_all(zone).map_err(io_err(zone))?;
     remap_media_paths(data, zone, &MovedMedia::default());
     let path = zone.join(WORKSHOP_JSON_NAME);
-    crate::atomic::write(&path, to_dotnet_json(data)).map_err(io_err(&path))
+    let text = to_dotnet_json(data);
+    crate::atomic::write(&path, &text).map_err(io_err(&path))?;
+    seen.item = Some(text);
+    Ok(())
 }
 
 /// Writes the versions file to the project folder. An older build's copy in `zone`, and its `zone\workshop_media`,
 /// move out here, with every path in `data` following.
 pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, WorkshopFileError> {
     ensure_readable(zone)?;
+    put_profiles(zone, data, &mut Texts::default())
+}
+
+/// Writes the versions file, and into `seen` what it now holds.
+fn put_profiles(zone: &Path, data: &mut Profiles, seen: &mut Texts) -> Result<MovedMedia, WorkshopFileError> {
     data.normalize(None);
     let moved = migrate_legacy_media(zone);
     for profile in &mut data.profiles {
@@ -281,7 +323,9 @@ pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, Wo
     let had_project_copy = path.is_file();
     let project = project_folder_of(zone);
     fs::create_dir_all(&project).map_err(io_err(&project))?;
-    crate::atomic::write(&path, to_dotnet_json(data)).map_err(io_err(&path))?;
+    let text = to_dotnet_json(data);
+    crate::atomic::write(&path, &text).map_err(io_err(&path))?;
+    seen.versions = Some(text);
 
     // zone's copy was what this save migrated, unless the project folder already had one: then zone's is a
     // separate older copy, kept beside it rather than lost.
@@ -295,36 +339,6 @@ pub fn write_profiles(zone: &Path, data: &mut Profiles) -> Result<MovedMedia, Wo
         }
     }
     Ok(moved)
-}
-
-/// What a draft save did: media moved out of `zone`, and the media folder that now exists.
-#[derive(Debug, Default)]
-pub struct SaveOutcome {
-    /// Old path → new path for every media file moved.
-    pub moved: MovedMedia,
-    /// The project's media folder, if one exists.
-    pub media_folder: Option<PathBuf>,
-}
-
-/// Saves a draft: the versions file then `workshop.json` (the active version), in that order. The first save also
-/// moves media an older build left in `zone`; both inputs' paths follow it (C# `SaveWorkshopFilesAsync`).
-pub fn save_workshop_files(
-    zone: &Path,
-    profiles: &mut Profiles,
-    active: &mut WorkshopItem,
-) -> Result<SaveOutcome, WorkshopFileError> {
-    // Nothing moves while a Workshop file is corrupt or unreadable; the writes below would refuse anyway.
-    ensure_readable(zone)?;
-    let moved = migrate_legacy_media(zone);
-    for profile in &mut profiles.profiles {
-        remap_media_paths(profile.item_mut(), zone, &moved);
-    }
-    remap_media_paths(active, zone, &moved);
-    let mut moved_more = write_profiles(zone, profiles)?;
-    write_workshop_json(zone, active)?;
-    let mut all = moved;
-    all.0.append(&mut moved_more.0);
-    Ok(SaveOutcome { moved: all, media_folder: existing_media_folder(zone) })
 }
 
 /// Old path → new path for media moved out of `zone`. Lookups ignore case, as Windows does.

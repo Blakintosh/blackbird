@@ -5,17 +5,18 @@
 use crate::guard::GuardedSpawn as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 
 use bb_services::lease::{Held, ToolsLease, Work};
-use bb_services::writes::{self, Queued};
+use bb_services::writes;
 use bb_workshop::bbcode::{self, PreviewLine};
-use bb_workshop::files::{self, MovedMedia};
-use bb_workshop::flow::{Event, PublishFlow};
+use bb_workshop::files::{self, DraftFiles, MovedMedia, SaveOutcome};
+use bb_workshop::flow::{Event, PrepareFailure, PublishFlow};
 use bb_workshop::form::{self, WORKSHOP_TAGS};
 use bb_workshop::model::{Profile, Profiles, RemoteItem, Visibility, WorkshopItem};
 use bb_workshop::preflight::{self, Check, Section};
+use bb_workshop::prepare::Upload;
+use bb_workshop::saves::{DraftSaves, OnDisk};
 use bb_workshop::steam::Cancel;
 use bo3::project::{Project, ProjectKind};
 use titanium::prelude::*;
@@ -28,18 +29,27 @@ use crate::workshop::SteamHandle;
 pub struct Opened {
     pub project: Project,
     pub name: String,
+    pub files: DraftFiles,
     pub profiles: Profiles,
     pub checks: Vec<Check>,
     pub media_folder: Option<PathBuf>,
 }
 
+/// A project's Workshop draft, and the upload that may have its files. There's one per project, and the app keeps it
+/// until it's closed with nothing outstanding (`PublishSlot::drafts`).
 pub struct PublishModel {
     pub(super) bench: WeakEntity<Workbench>,
     pub(super) lease: ToolsLease,
-    /// The project's files are this upload's until it ends. Steam shares the hold until it's finished with them.
-    pub(super) held: Option<Rc<Held>>,
-    /// The item as it goes up, once it's saved and its images are where they stay.
-    pub(super) prepared: Option<WorkshopItem>,
+    /// The draft on disk.
+    pub(super) files: DraftFiles,
+    /// When the draft may be written there. An upload's hold on the project's files is in here.
+    pub(super) saves: DraftSaves<Held>,
+    /// The dialog showing this draft.
+    pub(super) dialog: Option<titanium::overlay::DialogId>,
+    /// The upload as it was confirmed.
+    pub(super) upload: Option<Upload>,
+    /// Steam has the project's files until this ends, however the upload was left.
+    pub(super) steam_files: Option<Task<()>>,
     /// The other work that had the files when it was last looked at.
     busy: Option<Work>,
     pub(super) recheck: Option<Task<()>>,
@@ -47,7 +57,6 @@ pub struct PublishModel {
     pub(super) steam: SteamHandle,
     pub(super) project: Project,
     pub(super) name: String,
-    pub(super) zone: PathBuf,
     pub(super) profiles: Profiles,
     pub(super) active: usize,
     pub(super) title: Entity<TextInput>,
@@ -80,13 +89,6 @@ pub struct PublishModel {
     pub(super) bbcode_focus: titanium::actions::FocusHandle,
     /// A file picker that's open (Browse…, Add…).
     pub(super) picker: Option<Task<()>>,
-    /// The draft on disk is behind the form: an edit is waiting, or the last save failed.
-    pub(super) unsaved: bool,
-    /// Why the last save failed.
-    pub(super) save_failed: Option<String>,
-    /// Open while the newest save is on its way.
-    saving: Option<smol::channel::Receiver<()>>,
-    is_closed: bool,
     autosave: Option<Task<()>>,
     preview_debounce: Option<Task<()>>,
     media_check: Option<Task<()>>,
@@ -104,10 +106,8 @@ impl PublishModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let Opened { project, name, mut profiles, checks, media_folder } = opened;
-        profiles.normalize(None);
-        let active =
-            profiles.profiles.iter().position(|p| p.id.eq_ignore_ascii_case(&profiles.active_profile_id)).unwrap_or(0);
+        let Opened { project, name, files, mut profiles, checks, media_folder } = opened;
+        let active = active_index(&mut profiles);
         let title = cx.new(|cx| text_input("", window, cx));
         let thumbnail = cx.new(|cx| text_input("Image path", window, cx));
         let description = cx.new(|cx| text_area("", window, cx));
@@ -120,24 +120,25 @@ impl PublishModel {
             cx.observe(&bench, |this, _, cx| this.follow_lease(cx)),
             // Quitting: the last edit is on disk before the app goes.
             cx.on_app_quit(|this, cx| {
-                this.flush_autosave(cx);
+                this.save_changes(cx);
                 writes::drain(Duration::from_secs(2));
                 async {}
             }),
         ];
-        let zone = project.path.join("zone");
         let mut this = PublishModel {
             bench: bench.downgrade(),
             busy: lease.current(),
             lease,
-            held: None,
-            prepared: None,
+            files,
+            saves: DraftSaves::default(),
+            dialog: None,
+            upload: None,
+            steam_files: None,
             recheck: None,
             window: window.window_handle(),
             steam,
             project,
             name,
-            zone,
             profiles,
             active,
             title,
@@ -163,10 +164,6 @@ impl PublishModel {
             opened_draft: WorkshopItem::default(),
             bbcode_focus: cx.focus_handle(),
             picker: None,
-            unsaved: false,
-            save_failed: None,
-            saving: None,
-            is_closed: false,
             autosave: None,
             preview_debounce: None,
             media_check: None,
@@ -183,33 +180,42 @@ impl PublishModel {
         this
     }
 
+    /// Why the draft can't be changed now: what's on screen is what's going up, or about to be replaced.
+    pub(super) fn locked(&self) -> Option<&'static str> {
+        if self.flow.is_uploading() {
+            Some(Work::Upload.wait())
+        } else if self.pulling {
+            Some("Wait for the pull from Workshop to finish.")
+        } else {
+            None
+        }
+    }
+
+    /// Everything the user can change goes through here, wherever it came from.
+    pub(super) fn edit(&mut self, change: impl FnOnce(&mut Self)) {
+        if self.locked().is_none() {
+            change(self);
+        }
+    }
+
     pub(super) fn window_handle(&self) -> titanium::actions::gpui::AnyWindowHandle {
         self.window
     }
 
-    /// Cancel or Esc: during an upload it asks first, and the dialog stays open either way.
-    pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.flow.is_uploading() {
-            return true;
+    /// The dialog closed. The draft goes too, unless something of it is outstanding.
+    pub(super) fn closed(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        if self.saves.state() == OnDisk::Waiting {
+            let text = format!("{}'s Workshop draft saves when Steam finishes with the upload.", self.name);
+            self.bench.update(cx, |b, cx| b.set_status(&text, cx)).ok();
         }
-        let model = cx.entity();
-        window.defer(cx, move |window, cx| confirm_stop(model, None, window, cx));
-        false
+        self.forget_if_done(cx);
     }
 
-    /// The dialog closed: an edit still waiting is saved now, and the model stays until that's done, to report a
-    /// failure and for quitting to wait on.
-    pub(super) fn closed(&mut self, cx: &mut Context<Self>) {
-        self.flush_autosave(cx);
-        self.is_closed = true;
-        if let Some(save) = self.save.take() {
-            let this = cx.entity();
-            // detach: only a failure is left to report, in the main window.
-            cx.spawn(async move |_, _| {
-                save.await;
-                drop(this);
-            })
-            .detach();
+    fn forget_if_done(&self, cx: &mut Context<Self>) {
+        if self.dialog.is_none() && !self.saves.outstanding() {
+            let this = cx.entity_id();
+            super::slot(cx).drafts.retain(|d| d.entity_id() != this);
         }
     }
 
@@ -353,7 +359,7 @@ impl PublishModel {
 
     /// Other work with the project's files started or ended: publishing waits for it, and what it left is looked at.
     fn follow_lease(&mut self, cx: &mut Context<Self>) {
-        let busy = self.lease.current().filter(|_| self.held.is_none());
+        let busy = self.lease.current().filter(|_| !self.flow.is_uploading());
         if busy == self.busy {
             return;
         }
@@ -405,94 +411,144 @@ impl PublishModel {
         // Editing moves on from whatever went wrong last.
         self.error = None;
         self.draft_status = form::UNSAVED.into();
-        self.unsaved = true;
+        self.saves.changed();
         self.autosave = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(700)).await;
-                let saved = this.update(cx, |this, cx| {
-                    // `workshop.json` is in the folder Steam is reading: it's written once the upload is over.
-                    let may_write = !this.flow.is_uploading();
-                    if may_write {
-                        this.flush_autosave(cx);
-                    }
-                    may_write
-                });
-                if !matches!(saved, Ok(false)) {
-                    break;
-                }
-            }
+            cx.background_executor().timer(Duration::from_millis(700)).await;
+            this.update(cx, |this, cx| this.save_changes(cx)).ok();
         }));
         cx.notify();
     }
 
-    /// Saves now if the disk is behind (closing the dialog never drops an edit).
-    pub(super) fn flush_autosave(&mut self, cx: &mut Context<Self>) {
-        if !self.unsaved {
+    /// A change that saves straight away.
+    pub(super) fn save_now(&mut self, cx: &mut Context<Self>) {
+        self.saves.changed();
+        self.save_changes(cx);
+    }
+
+    /// Writes what isn't on disk yet, or leaves it for the write or the upload that's in the way.
+    pub(super) fn save_changes(&mut self, cx: &mut Context<Self>) {
+        self.write_changes(None, cx);
+    }
+
+    /// The upload has ended and Steam is finished with the files: the changes that waited go to disk, and then builds,
+    /// installs and renames get the files back.
+    pub(super) fn let_go(&mut self, cx: &mut Context<Self>) {
+        if self.flow.is_uploading() || self.steam_files.is_some() {
             return;
         }
-        let time = bb_services::tools::local_short_time();
-        self.save_draft(Some(format!("Draft autosaved {time}")), cx);
+        if let Some(held) = self.saves.release() {
+            self.write_changes(Some(held), cx);
+            self.forget_if_done(cx);
+        }
     }
 
-    /// For quitting: saves what isn't on disk, and gives what closes once that's done. `None` when there's nothing to
-    /// wait for.
-    pub(super) fn save_now(&mut self, cx: &mut Context<Self>) -> Option<smol::channel::Receiver<()>> {
-        self.flush_autosave(cx);
-        self.saving.clone().filter(|saving| !saving.is_closed())
-    }
-
-    /// Queues the versions file and `workshop.json` as they are now; saves land in the order they're made, even
-    /// after the dialog closes.
-    fn queue_save(&self, cx: &App) -> Queued<Result<files::SaveOutcome, files::WorkshopFileError>> {
-        let zone = self.zone.clone();
-        let mut profiles = self.profiles.clone();
-        let mut active = self.form_item_from(cx);
-        writes::queue(move || files::save_workshop_files(&zone, &mut profiles, &mut active))
-    }
-
-    /// Writes the versions file and `workshop.json` off the UI thread, one save after another. `done` is the
-    /// footer line once it lands.
-    pub(super) fn save_draft(&mut self, done: Option<String>, cx: &mut Context<Self>) {
-        self.store_form(cx);
-        let saved = self.queue_save(cx);
-        self.unsaved = false;
-        self.autosave = None;
-        let previous = self.save.take();
-        let (landed, saving) = smol::channel::bounded::<()>(1);
-        self.saving = Some(saving);
-        self.save = Some(cx.spawn(async move |this, cx| {
-            let _landed = landed;
-            // The one before still has moved media or an error to hand over.
-            if let Some(previous) = previous {
-                previous.await;
-            }
-            let saved = match saved.done().await {
-                Some(saved) => saved.map_err(|e| (e.to_string(), e.detail())),
-                None => Err(("Saving it stopped unexpectedly.".to_owned(), String::new())),
-            };
-            this.update(cx, |this, cx| {
-                this.save_failed = saved.as_ref().err().map(|(why, _)| why.clone());
-                match saved {
-                    Ok(outcome) => {
-                        this.media_moved(&outcome.moved, cx);
-                        this.media_folder = outcome.media_folder;
-                        if let Some(done) = done {
-                            this.draft_status = done;
-                        }
-                    }
-                    Err((why, detail)) => {
-                        // Closing, publishing and quitting try again.
-                        this.unsaved = true;
-                        if this.is_closed {
-                            // With the dialog closed, the main window says so.
-                            let text = format!("Couldn't save {}'s Workshop draft. {why}", this.name);
-                            this.bench.update(cx, |b, cx| b.set_status(&text, cx)).ok();
-                        } else {
-                            this.show_error(format!("Couldn't save the Workshop draft. {why}"), Some(detail));
-                        }
-                    }
-                }
+    /// Queues the versions file and `workshop.json` as they are now. `held` keeps other work off them until it lands.
+    fn write_changes(&mut self, held: Option<Held>, cx: &mut Context<Self>) {
+        if !self.saves.begin() {
+            if self.draft_status == form::UNSAVED && self.saves.is_held() {
+                self.draft_status = form::SAVES_AFTER_UPLOAD.into();
                 cx.notify();
+            }
+            return;
+        }
+        self.store_form(cx);
+        self.autosave = None;
+        let files = self.files.clone();
+        let (mut profiles, mut active) = (self.profiles.clone(), self.active_profile().item());
+        let saved = writes::queue(move || files.save(&mut profiles, &mut active));
+        self.save = Some(cx.spawn(async move |this, cx| {
+            let saved = match saved.done().await {
+                Some(saved) => saved.map_err(|e| PrepareFailure::from(&e)),
+                None => Err(PrepareFailure {
+                    message: "Saving it stopped unexpectedly.".into(),
+                    detail: String::new(),
+                    retryable: true,
+                    changed_outside: false,
+                }),
+            };
+            drop(held);
+            this.update(cx, |this, cx| {
+                this.saved(saved, cx);
+                this.bench.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .ok();
+        }));
+    }
+
+    fn saved(&mut self, saved: Result<SaveOutcome, PrepareFailure>, cx: &mut Context<Self>) {
+        match saved {
+            Ok(outcome) => {
+                self.media_moved(&outcome.moved, cx);
+                self.media_folder = outcome.media_folder;
+                if [form::UNSAVED, form::SAVES_AFTER_UPLOAD].contains(&self.draft_status.as_str()) {
+                    self.draft_status = format!("Draft autosaved {}", bb_services::tools::local_short_time());
+                }
+                self.landed(Ok(()), cx);
+                // A change made meanwhile.
+                self.save_changes(cx);
+            }
+            Err(failure) => {
+                if self.dialog.is_some() {
+                    let text = format!("Couldn't save the Workshop draft. {}", failure.message);
+                    self.show_error(text, Some(failure.detail.clone()));
+                } else {
+                    let text = format!("Couldn't save {}'s Workshop draft. {}", self.name, failure.message);
+                    self.bench.update(cx, |b, cx| b.set_status(&text, cx)).ok();
+                }
+                self.landed(Err(failure), cx);
+            }
+        }
+        self.forget_if_done(cx);
+    }
+
+    /// Records how a write ended; one that met somebody else's change asks whose to keep.
+    pub(super) fn landed(&mut self, result: Result<(), PrepareFailure>, cx: &mut Context<Self>) {
+        let changed_outside = result.as_ref().is_err_and(|failure| failure.changed_outside);
+        let row = changed_outside.then(preflight::changed_outside_check);
+        preflight::replace_section_check(&mut self.checks, Section::Draft, row);
+        self.saves.landed(result);
+        self.checks_changed(cx);
+    }
+
+    /// "Keep my changes": the draft replaces what somebody else saved.
+    pub(super) fn keep_changes(&mut self, cx: &mut Context<Self>) {
+        let files = self.files.clone();
+        writes::queue(move || files.allow_replacing());
+        self.show_status(form::UNSAVED);
+        self.save_now(cx);
+    }
+
+    /// Closing or quitting without the last changes.
+    pub(super) fn discard_changes(&mut self, _: &mut Context<Self>) {
+        self.autosave = None;
+        self.save = None;
+        self.saves.discard();
+    }
+
+    /// "Load from disk": what somebody else saved replaces the draft.
+    pub(super) fn load_from_disk(&mut self, cx: &mut Context<Self>) {
+        let zone = self.files.zone().to_owned();
+        let read = cx.guarded_spawn(writes::after_saves(move || DraftFiles::open(&zone)));
+        let window = self.window;
+        self.sync_task = Some(cx.spawn(async move |this, cx| {
+            let read = read.await;
+            cx.update_window(window, |_, window, cx| {
+                this.update(cx, |this, cx| match read {
+                    Ok((files, mut profiles)) => {
+                        this.discard_changes(cx);
+                        this.active = active_index(&mut profiles);
+                        (this.files, this.profiles) = (files, profiles);
+                        this.load_form(window, cx);
+                        this.landed(Ok(()), cx);
+                        this.refresh_checks(cx);
+                        this.show_status("Loaded the saved draft");
+                    }
+                    Err(error) => {
+                        this.show_error(format!("Couldn't load the saved draft. {error}"), Some(error.detail()));
+                        cx.notify();
+                    }
+                })
+                .ok();
             })
             .ok();
         }));
@@ -501,11 +557,15 @@ impl PublishModel {
     /// Points every version's thumbnail and gallery, and the form, at media moved out of `zone`.
     pub(super) fn media_moved(&mut self, moved: &MovedMedia, cx: &mut Context<Self>) {
         for profile in &mut self.profiles.profiles {
-            files::remap_media_paths(profile.item_mut(), &self.zone, moved);
+            files::remap_media_paths(profile.item_mut(), self.files.zone(), moved);
+        }
+        if let Some(upload) = &mut self.upload {
+            files::remap_media_paths(&mut upload.item, self.files.zone(), moved);
         }
         let thumbnail = self.thumbnail.read(cx).value().to_string();
-        let remapped = files::remap_media_path(&thumbnail, &self.zone, moved);
-        let gallery: Vec<String> = self.gallery.iter().map(|g| files::remap_media_path(g, &self.zone, moved)).collect();
+        let remapped = files::remap_media_path(&thumbnail, self.files.zone(), moved);
+        let gallery: Vec<String> =
+            self.gallery.iter().map(|g| files::remap_media_path(g, self.files.zone(), moved)).collect();
         if remapped != thumbnail {
             self.thumbnail_set(remapped, cx);
         }
@@ -615,7 +675,7 @@ impl PublishModel {
         self.profiles.active_profile_id = id;
         self.load_form(window, cx);
         self.refresh_checks(cx);
-        self.save_draft(None, cx);
+        self.save_now(cx);
     }
 
     /// New version…: a separate Workshop item, starting from a blank page.
@@ -637,7 +697,7 @@ impl PublishModel {
 
     pub(super) fn rename_version(&mut self, name: &str, cx: &mut Context<Self>) {
         self.profiles.profiles[self.active].name = name.trim().to_owned();
-        self.save_draft(None, cx);
+        self.save_now(cx);
         cx.notify();
     }
 
@@ -650,37 +710,15 @@ impl PublishModel {
         self.profiles.active_profile_id = self.profiles.profiles[0].id.clone();
         self.load_form(window, cx);
         self.refresh_checks(cx);
-        self.save_draft(None, cx);
+        self.save_now(cx);
         cx.notify();
     }
 }
 
-/// "Stop the upload?" (BB-WS-09). `leave` quits once it's stopped.
-pub(super) fn confirm_stop(
-    model: Entity<PublishModel>,
-    leave: Option<super::quit::Leave>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    titanium::overlay::confirm(
-        window,
-        cx,
-        bb_workshop::flow::STOP_UPLOAD_TITLE,
-        bb_workshop::flow::STOP_UPLOAD_MESSAGE,
-        Verb::new(bb_workshop::flow::STOP_UPLOAD_BUTTON),
-        true,
-        move |window, cx| {
-            // The upload may have finished while the question was open: nothing left to stop.
-            model.update(cx, |m, cx| {
-                if m.flow.is_uploading() {
-                    m.stop_upload(cx);
-                }
-            });
-            if let Some(leave) = leave {
-                super::quit::leave_when_saved(model.clone(), leave, window, cx);
-            }
-        },
-    );
+/// Which version is showing, once the list is in order.
+fn active_index(profiles: &mut Profiles) -> usize {
+    profiles.normalize(None);
+    profiles.profiles.iter().position(|p| p.id.eq_ignore_ascii_case(&profiles.active_profile_id)).unwrap_or(0)
 }
 
 #[derive(Clone, Copy)]

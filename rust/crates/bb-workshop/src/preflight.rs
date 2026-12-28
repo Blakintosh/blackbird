@@ -63,13 +63,15 @@ pub enum Section {
     Gallery,
     /// The "Workshop sync" row.
     WorkshopSync,
+    /// The saved draft, when somebody else changed it.
+    Draft,
 }
 
 impl Section {
     /// Whether the form has a field for this, so its row shows there.
     #[must_use]
     pub fn is_field(self) -> bool {
-        !matches!(self, Self::PublishPrep | Self::WorkshopSync)
+        !matches!(self, Self::PublishPrep | Self::WorkshopSync | Self::Draft)
     }
 
     /// The C# `RelatedSection` tag.
@@ -83,6 +85,7 @@ impl Section {
             Self::Changelog => "changelog",
             Self::Gallery => "gallery",
             Self::WorkshopSync => "workshop-sync",
+            Self::Draft => "draft",
         }
     }
 }
@@ -106,6 +109,10 @@ pub enum ActionKind {
     ReadyForPublish,
     /// Pull from Workshop.
     PullWorkshop,
+    /// Writes the draft over the files somebody else changed.
+    KeepDraft,
+    /// Replaces the draft with what's on disk.
+    LoadDraft,
     /// Removes the named info row.
     DismissInfo(String),
 }
@@ -123,6 +130,8 @@ impl ActionKind {
             Self::CleanXpaks => "clean-xpaks",
             Self::ReadyForPublish => "ready-for-publish",
             Self::PullWorkshop => "pull-workshop",
+            Self::KeepDraft => "keep-draft",
+            Self::LoadDraft => "load-draft",
             Self::DismissInfo(_) => "dismiss-info",
         }
     }

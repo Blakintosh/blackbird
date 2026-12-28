@@ -3,13 +3,13 @@
 //! shows the two-column dialog. The flow is `bb_workshop::flow`; the Steam calls go through the Steam actor.
 
 mod checks;
+mod leave;
 mod model;
-mod quit;
 mod run;
 mod versions;
 mod view;
 
-pub(crate) use quit::quit;
+pub(crate) use leave::quit;
 
 use crate::guard::GuardedSpawn as _;
 use bb_services::writes;
@@ -24,15 +24,19 @@ use model::{Opened, PublishModel};
 
 actions!(publish, [BbBold, BbItalic, BbUnderline]);
 
-/// The open Publish dialog, and the load that opens it.
+/// The Workshop drafts, and the load that opens one.
 #[derive(Default)]
 struct PublishSlot {
     bound: bool,
     opening: Option<Task<()>>,
     reveal: Option<Task<()>>,
-    model: Option<WeakEntity<PublishModel>>,
-    /// Quitting is waiting for the draft, or asking what to do about it.
-    quitting: Option<Task<()>>,
+    /// One per project: the one on screen, and any closed before Steam was finished with its files or its last change
+    /// reached the disk. Opening Publish again shows that same draft, and quitting saves them all.
+    drafts: Vec<Entity<PublishModel>>,
+    /// Closing or quitting is waiting for a draft, or asking what to do about it.
+    leaving: Option<Task<()>>,
+    /// The last "Stop the upload?", and what takes it away when the upload ends first.
+    asking_to_stop: Option<(titanium::overlay::DialogId, gpui::Subscription)>,
 }
 
 impl gpui::Global for PublishSlot {}
@@ -51,9 +55,8 @@ impl Workbench {
         if slot(cx).opening.is_some() {
             return;
         }
-        if slot(cx).model.as_ref().and_then(WeakEntity::upgrade).is_some_and(|m| m.read(cx).flow.is_uploading()) {
-            self.status = Some("An upload to Steam Workshop is already running.".into());
-            cx.notify();
+        let drafts = slot(cx).drafts.clone();
+        if drafts.iter().any(|d| d.read(cx).dialog.is_some()) {
             return;
         }
         if !slot(cx).bound {
@@ -63,6 +66,13 @@ impl Workbench {
                 KeyBinding::new("ctrl-i", BbItalic, Some("BbCode")),
                 KeyBinding::new("ctrl-u", BbUnderline, Some("BbCode")),
             ]);
+        }
+        if let Some(draft) = drafts.into_iter().find(|d| d.read(cx).project.key() == project.key()) {
+            // After this update: looking at the project reads the workbench.
+            return window.defer(cx, move |window, cx| {
+                draft.update(cx, |draft, cx| draft.look_again(|_, _, _| (), cx));
+                show(draft, window, cx);
+            });
         }
         let name = self.display_name(&project, cx);
         let steam = workshop::steam(cx);
@@ -89,9 +99,9 @@ impl Workbench {
             };
             let opened = cx
                 .guarded_spawn(writes::after_saves(move || {
-                    let (profiles, media_folder) = look.versions()?;
+                    let (files, profiles, media_folder) = look.versions()?;
                     let checks = look.checks((initialized, detail));
-                    Ok(Opened { project: look.project, name, profiles, checks, media_folder })
+                    Ok(Opened { project: look.project, name, files, profiles, checks, media_folder })
                 }))
                 .await;
             this.update_in(cx, |b, window, cx| {
@@ -112,19 +122,26 @@ impl Workbench {
                 };
                 let model = cx.new(|cx| PublishModel::new(opened, steam, (bench, lease), window, cx));
                 model.update(cx, |m, cx| m.start_sync_check(cx));
-                slot(cx).model = Some(model.downgrade());
-                quit::guard_main_window(window, cx);
-                let m = model.clone();
-                titanium::overlay::open_dialog(window, cx, move |_, cx| m.read(cx).spec(&m, cx));
-                // Focus goes to Title once the dialog has taken it on its first frame.
-                let title = model.read(cx).title.clone();
-                window.on_next_frame(move |window, cx| title.update(cx, |t, cx| t.focus(window, cx)));
+                slot(cx).drafts.push(model.clone());
+                leave::guard_main_window(window, cx);
+                show(model, window, cx);
                 cx.notify();
             })
             .ok();
         });
         slot(cx).opening = Some(task);
     }
+}
+
+/// Opens the dialog over `draft`.
+fn show(draft: Entity<PublishModel>, window: &mut Window, cx: &mut App) {
+    let m = draft.clone();
+    titanium::overlay::open_dialog(window, cx, move |_, cx| m.read(cx).spec(&m, cx));
+    let dialog = titanium::overlay::top_dialog(window, cx);
+    draft.update(cx, |draft, _| draft.dialog = dialog);
+    // Focus goes to Title once the dialog has taken it on its first frame.
+    let title = draft.read(cx).title.clone();
+    window.on_next_frame(move |window, cx| title.update(cx, |t, cx| t.focus(window, cx)));
 }
 
 /// The saved versions can't be read, so there's nothing safe to edit: a draft made up in their place would be saved

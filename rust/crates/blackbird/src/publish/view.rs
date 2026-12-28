@@ -8,6 +8,7 @@ use bb_workshop::form::{self, BannerLevel, VISIBILITY_OPTIONS, WORKSHOP_TAGS};
 use bb_workshop::preflight::{CHANGELOG_MAX_BYTES, Check, DESCRIPTION_MAX_BYTES, Section, Severity};
 use titanium::prelude::*;
 
+use super::leave::{Leaving, leave};
 use super::model::PublishModel;
 use super::{BbBold, BbItalic, BbUnderline};
 
@@ -28,6 +29,22 @@ fn act(
 ) -> impl Fn(&mut Window, &mut App) + 'static {
     let m = m.clone();
     move |window: &mut Window, cx: &mut App| m.update(cx, |model, cx| f(model, window, cx))
+}
+
+/// A control that changes the draft.
+fn edits<E: 'static>(
+    m: &Model,
+    f: impl Fn(&mut PublishModel, &mut Window, &mut Context<PublishModel>) + 'static,
+) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+    on(m, move |model, window, cx| model.edit(|model| f(model, window, cx)))
+}
+
+/// `button`, off while the draft is locked.
+fn lockable(button: Button, locked: Option<&'static str>) -> Button {
+    match locked {
+        Some(reason) => button.disabled(reason),
+        None => button,
+    }
 }
 
 /// What's wrong with a field, on the line under it.
@@ -84,7 +101,6 @@ impl PublishModel {
             _ => "Close",
         };
         let subtitle = form::header_subtitle(&[&self.name, self.type_label()]);
-        let guard = m.clone();
         let closing = m.clone();
         DialogSpec::new("Publish to Workshop", body, Verb::new(verb), move |window, cx| primary(window, cx))
             .subtitle(subtitle)
@@ -94,8 +110,12 @@ impl PublishModel {
             .cancel(cancel)
             .error(if published { None } else { self.error.as_ref().map(|(e, _)| SharedString::from(e.clone())) })
             .status(self.footer_status(published))
-            .guard_close(move |window, cx| guard.update(cx, |model, cx| model.may_close(window, cx)))
-            .on_close(move |_, cx| closing.update(cx, |model, cx| model.closed(cx)))
+            // It closes itself once the draft is saved.
+            .guard_close(move |window, cx| {
+                let leaving = Leaving::Publish(closing.clone(), None);
+                window.defer(cx, move |window, cx| leave(leaving, window, cx));
+                false
+            })
     }
 
     fn footer_status(&self, published: bool) -> AnyElement {
@@ -149,14 +169,13 @@ impl PublishModel {
                 for (n, action) in [&check.primary, &check.secondary].into_iter().flatten().enumerate() {
                     let kind = action.kind.clone();
                     let m = m.clone();
-                    row = row.action(
-                        Button::new(("check-action", i * 2 + n), action.label).size(ControlSize::Compact).on_click(
-                            move |_, window, cx| {
-                                let kind = kind.clone();
-                                m.update(cx, |model, cx| model.check_action(kind, window, cx));
-                            },
-                        ),
-                    );
+                    let button = Button::new(("check-action", i * 2 + n), action.label)
+                        .size(ControlSize::Compact)
+                        .on_click(move |_, window, cx| {
+                            let kind = kind.clone();
+                            m.update(cx, |model, cx| model.check_action(kind, window, cx));
+                        });
+                    row = row.action(lockable(button, self.action_locked(&action.kind)));
                 }
                 row.into_any_element()
             })
@@ -190,8 +209,11 @@ impl PublishModel {
             .iter()
             .map(|(name, v)| {
                 let (m, v) = (m.clone(), *v);
-                MenuEntry::item(*name, move |_, cx| m.update(cx, |model, cx| model.set_visibility(v, cx)))
-                    .checked(v == self.visibility)
+                MenuEntry::item(*name, move |_, cx| {
+                    m.update(cx, |model, cx| model.edit(|model| model.set_visibility(v, cx)))
+                })
+                .checked(v == self.visibility)
+                .disabled(self.locked())
             })
             .collect();
         hstack()
@@ -202,7 +224,7 @@ impl PublishModel {
                     .grow()
                     .gap(Space::S2)
                     .child(label("Title"))
-                    .child(TextField::new(&self.title))
+                    .child(TextField::new(&self.title).accessible_name("Title").locked(self.locked().is_some()))
                     .children(problem(&self.checks, Section::Title)),
             )
             .child(
@@ -216,10 +238,11 @@ impl PublishModel {
     fn description_block(&self, m: &Model, cx: &App) -> Stack {
         let description = self.description.read(cx).value();
         let format = |id: &'static str, name: &'static str, f: Format| {
-            Button::new(id, name)
+            let button = Button::new(id, name)
                 .kind(ButtonKind::Ghost)
                 .size(ControlSize::Compact)
-                .on_click(on(m, move |model, window, cx| model.format_description(f, window, cx)))
+                .on_click(edits(m, move |model, window, cx| model.format_description(f, window, cx)));
+            lockable(button, self.locked())
         };
         let toolbar = hstack()
             .gap(Space::S0_5)
@@ -231,18 +254,11 @@ impl PublishModel {
             .child(format("bb-list", "List", Format::List))
             .child(format("bb-quote", "Quote", Format::Quote))
             .child(format("bb-code", "Code", Format::Code));
-        let (bold, italic, underline) = (m.clone(), m.clone(), m.clone());
         let editor = key_scope("BbCode", &self.bbcode_focus)
-            .on_action(move |_: &BbBold, w, cx| {
-                bold.update(cx, |model, cx| model.format_description(Format::Bold, w, cx))
-            })
-            .on_action(move |_: &BbItalic, w, cx| {
-                italic.update(cx, |model, cx| model.format_description(Format::Italic, w, cx))
-            })
-            .on_action(move |_: &BbUnderline, w, cx| {
-                underline.update(cx, |model, cx| model.format_description(Format::Underline, w, cx))
-            })
-            .child(TextArea::new(&self.description, AreaHeight::Tall).mono());
+            .on_action::<BbBold>(edits(m, |model, w, cx| model.format_description(Format::Bold, w, cx)))
+            .on_action::<BbItalic>(edits(m, |model, w, cx| model.format_description(Format::Italic, w, cx)))
+            .on_action::<BbUnderline>(edits(m, |model, w, cx| model.format_description(Format::Underline, w, cx)))
+            .child(TextArea::new(&self.description, AreaHeight::Tall).mono().locked(self.locked().is_some()));
         vstack()
             .gap(Space::S2)
             .child(
@@ -279,7 +295,7 @@ impl PublishModel {
                     .child(text(Text::Caption, form::byte_count(&changelog, CHANGELOG_MAX_BYTES)).fg(Fg::Muted))
                     .child(Self::copy_button(m, "copy-changelog", "changelog", changelog.clone())),
             )
-            .child(TextArea::new(&self.changelog, AreaHeight::Short))
+            .child(TextArea::new(&self.changelog, AreaHeight::Short).locked(self.locked().is_some()))
             .children(problem(&self.checks, Section::Changelog))
     }
 
@@ -307,10 +323,13 @@ impl PublishModel {
             hstack().gap(Space::S2).children(chunk.iter().enumerate().map(|(col, tag)| {
                 let i = row * COLUMNS + col;
                 let m = m.clone();
-                vstack().grow().child(
-                    Checkbox::new(("tag", i), *tag, self.tags[i])
-                        .on_toggle(move |on, _, cx| m.update(cx, |model, cx| model.toggle_tag(i, on, cx))),
-                )
+                let tag = Checkbox::new(("tag", i), *tag, self.tags[i]).on_toggle(move |on, _, cx| {
+                    m.update(cx, |model, cx| model.edit(|model| model.toggle_tag(i, on, cx)))
+                });
+                vstack().grow().child(match self.locked() {
+                    Some(reason) => tag.disabled(reason),
+                    None => tag,
+                })
             }))
         });
         vstack()
@@ -381,19 +400,21 @@ impl PublishModel {
             .map(|(i, p)| {
                 let m = m.clone();
                 MenuEntry::item(p.name.clone(), move |window, cx| {
-                    m.update(cx, |model, cx| model.select_version(i, window, cx))
+                    m.update(cx, |model, cx| model.edit(|model| model.select_version(i, window, cx)))
                 })
                 .checked(i == self.active)
+                .disabled(self.locked())
             })
             .collect();
-        let can_delete =
-            (self.profiles.profiles.len() <= 1).then_some("A project needs at least one Workshop version.");
+        let locked = self.locked();
+        let only = (self.profiles.profiles.len() <= 1).then_some("A project needs at least one Workshop version.");
         let manage = vec![
-            MenuEntry::item("New version…", super::versions::prompt(m, super::versions::Prompt::New)),
-            MenuEntry::item("Duplicate…", super::versions::prompt(m, super::versions::Prompt::Duplicate)),
-            MenuEntry::item("Rename…", super::versions::prompt(m, super::versions::Prompt::Rename)),
+            MenuEntry::item("New version…", super::versions::prompt(m, super::versions::Prompt::New)).disabled(locked),
+            MenuEntry::item("Duplicate…", super::versions::prompt(m, super::versions::Prompt::Duplicate))
+                .disabled(locked),
+            MenuEntry::item("Rename…", super::versions::prompt(m, super::versions::Prompt::Rename)).disabled(locked),
             MenuEntry::Separator,
-            MenuEntry::item("Delete…", super::versions::confirm_delete(m)).disabled(can_delete),
+            MenuEntry::item("Delete…", super::versions::confirm_delete(m)).disabled(locked.or(only)),
         ];
         vstack()
             .gap(Space::S2)
@@ -417,7 +438,7 @@ impl PublishModel {
         let thumb = (!thumb_path.trim().is_empty()).then(|| std::path::PathBuf::from(thumb_path.trim()));
         let browse = {
             let m = m.clone();
-            Button::new("browse-thumbnail", "Browse…").on_click(move |_, _, cx| {
+            let button = Button::new("browse-thumbnail", "Browse…").on_click(move |_, _, cx| {
                 let picked = pick_files(false, "Choose a thumbnail".into(), cx);
                 let m = m.clone();
                 m.update(cx, |model, cx| {
@@ -426,19 +447,27 @@ impl PublishModel {
                         if let Some(path) = picked.await.and_then(|p| p.into_iter().next()) {
                             window
                                 .update(cx, |_, window, cx| {
-                                    this.update(cx, |model, cx| model.set_thumbnail(path, window, cx))
+                                    this.update(cx, |model, cx| {
+                                        model.edit(|model| model.set_thumbnail(path, window, cx))
+                                    })
                                 })
                                 .ok();
                         }
                     }));
                 });
-            })
+            });
+            lockable(button, self.locked())
         };
         vstack()
             .gap(Space::S2)
             .child(label("Thumbnail"))
             .child(Thumbnail::new("thumbnail-preview", thumb, ThumbSize::Large, "No thumbnail"))
-            .child(hstack().gap(Space::S2).child(vstack().grow().child(TextField::new(&self.thumbnail))).child(browse))
+            .child(
+                hstack()
+                    .gap(Space::S2)
+                    .child(vstack().grow().child(TextField::new(&self.thumbnail).locked(self.locked().is_some())))
+                    .child(browse),
+            )
             .children(problem(&self.checks, Section::Thumbnail))
     }
 
@@ -463,24 +492,23 @@ impl PublishModel {
         });
         let add = {
             let m = m.clone();
-            Button::new("add-gallery", "Add…").on_click(move |_, _, cx| {
+            let button = Button::new("add-gallery", "Add…").on_click(move |_, _, cx| {
                 let picked = pick_files(true, "Add gallery images".into(), cx);
                 let m = m.clone();
                 m.update(cx, |model, cx| {
                     model.picker = Some(cx.spawn(async move |this, cx| {
                         if let Some(paths) = picked.await {
-                            this.update(cx, |model, cx| model.add_gallery(paths, cx)).ok();
+                            this.update(cx, |model, cx| model.edit(|model| model.add_gallery(paths, cx))).ok();
                         }
                     }));
                 });
-            })
+            });
+            lockable(button, self.locked())
         };
-        let mut remove = Button::new("remove-gallery", "Remove");
-        remove = if self.gallery_selected.is_some() {
-            remove.on_click(on(m, |model, _, cx| model.remove_gallery(cx)))
-        } else {
-            remove.disabled("Choose an image first.")
-        };
+        let unchosen = self.gallery_selected.is_none().then_some("Choose an image first.");
+        let remove =
+            Button::new("remove-gallery", "Remove").on_click(edits(m, |model, _, cx| model.remove_gallery(cx)));
+        let remove = lockable(remove, self.locked().or(unchosen));
         let mut open_media = IconButton::new("open-media", Icon::Folder, "Open the Workshop media folder");
         open_media = match &self.media_folder {
             Some(folder) => {

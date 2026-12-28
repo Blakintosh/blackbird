@@ -1,0 +1,10 @@
+# BB-WS-05: a fix that runs in the main window closes Publish the way Escape does, so the last edit is saved first.
+key ctrl-shift-u
+expect role:dialog "Publish to Workshop"
+key ctrl-a
+type Edited just before the build
+click role:button "Build now"
+expect no role:dialog "Publish to Workshop"
+key ctrl-shift-u
+expect role:dialog "Publish to Workshop"
+expect role:textinput "Title" | value = Edited just before the build

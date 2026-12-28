@@ -3,7 +3,10 @@
 use std::io;
 use std::path::Path;
 
-use super::{CHANGELOG_MAX_BYTES, Check, DESCRIPTION_MAX_BYTES, PREVIEW_MAX_BYTES, Section, Severity, TITLE_MAX_BYTES};
+use super::{
+    Action, ActionKind, CHANGELOG_MAX_BYTES, Check, DESCRIPTION_MAX_BYTES, PREVIEW_MAX_BYTES, Section, Severity,
+    TITLE_MAX_BYTES,
+};
 use crate::files::is_workshop_image;
 use crate::text::n0;
 
@@ -205,6 +208,21 @@ pub fn section_checks(form: &FormFields, probe: &dyn MediaProbe) -> Vec<Check> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The draft's files changed under it: publishing waits until the user has said whose to keep.
+#[must_use]
+pub fn changed_outside_check() -> Check {
+    Check {
+        primary: Some(Action { label: "Keep my changes", kind: ActionKind::KeepDraft }),
+        secondary: Some(Action { label: "Load from disk", kind: ActionKind::LoadDraft }),
+        ..section_check(
+            Severity::Blocker,
+            "Workshop draft",
+            "The saved draft was changed outside Publish, so your changes aren't saved.".into(),
+            Section::Draft,
+        )
+    }
 }
 
 /// Replaces the row for `section` in `checks`, keeping at most one per section and its position (C#

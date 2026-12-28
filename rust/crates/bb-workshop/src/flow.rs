@@ -131,6 +131,8 @@ pub struct PrepareFailure {
     pub detail: String,
     /// False when a file must be fixed first (a corrupt Workshop file).
     pub retryable: bool,
+    /// Somebody else changed the draft's files: the user chooses whose to keep.
+    pub changed_outside: bool,
 }
 
 impl From<&WorkshopFileError> for PrepareFailure {
@@ -138,7 +140,8 @@ impl From<&WorkshopFileError> for PrepareFailure {
         Self {
             message: error.to_string(),
             detail: error.detail(),
-            retryable: !matches!(error, WorkshopFileError::Corrupt { .. }),
+            retryable: !matches!(error, WorkshopFileError::Corrupt { .. } | WorkshopFileError::ChangedOutside),
+            changed_outside: matches!(error, WorkshopFileError::ChangedOutside),
         }
     }
 }
@@ -155,13 +158,13 @@ pub enum Effect {
         /// `projectKey|profileId`.
         pending_key: String,
     },
-    /// Put the new item's ID into the active version, so a failed upload's retry updates it instead of creating
-    /// another, then save the draft and run `prepare_zone_for_upload` (following any media it moves).
+    /// Put the new item's ID into the version being uploaded, so a failed upload's retry updates it instead of
+    /// creating another, then save the draft and run `prepare_zone_for_upload` (following any media it moves).
     Prepare {
         /// The item.
         file_id: u64,
     },
-    /// `SteamApi::update_item` with the active version's fields.
+    /// `SteamApi::update_item` with the fields as they were confirmed.
     Upload {
         /// The item.
         file_id: u64,

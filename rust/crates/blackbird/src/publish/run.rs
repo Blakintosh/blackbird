@@ -2,29 +2,32 @@
 //! preflight rows' fix actions. Decisions are `bb_workshop::flow`'s; this runs what it asks for and feeds the
 //! answers back.
 
-use std::rc::Rc;
-
 use crate::guard::GuardedSpawn as _;
 use bb_services::lease::Work;
 use bb_workshop::files;
 use bb_workshop::flow::{self, Effect, Event, PrepareFailure};
 use bb_workshop::model::RemoteItem;
 use bb_workshop::preflight::{ActionKind, Section};
-use bb_workshop::prepare::prepare_upload;
-use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateRequest, UploadProgress};
+use bb_workshop::prepare::{Upload, prepare_upload};
+use bb_workshop::steam::{Cancel, CreateResult, EResult, UpdateError, UpdateRequest, UploadProgress};
 use bb_workshop::sync::{self, PullMessage};
 use titanium::prelude::*;
 
+use super::leave::{self, Leaving, Next};
 use super::model::PublishModel;
 use crate::workshop::SteamHandle;
 
 impl PublishModel {
-    /// Publish (or publish again after a failure). Going public asks once first.
+    /// Publish (or publish again after a failure). Going public asks once first. What's on screen now is what goes up.
     pub(super) fn publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.flow.can_publish() || self.pulling {
             return;
         }
+        // A file picker still open belongs to the draft as it was.
+        self.picker = None;
         let item = self.form_item_from(cx);
+        let profile_id = self.active_profile().id.clone();
+        self.upload = Some(Upload { profile_id, item: item.clone() });
         let file_id = item.published_file_id();
         let remote = file_id.and_then(|id| self.known_remote.get(&id).copied());
         let Some(ask) = flow::publish_confirmation(item.visibility(), file_id.is_none(), remote, &item.title) else {
@@ -48,21 +51,23 @@ impl PublishModel {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         // Taken before the first step and kept until the last: what's looked at is what goes up.
-        match self.lease.take(Work::Upload) {
-            Ok(held) => self.held = Some(Rc::new(held)),
+        let Some(upload) = &self.upload else { return };
+        let title = upload.item.title.trim().to_owned();
+        let name = if title.is_empty() { self.name.clone() } else { title };
+        let pending_key = format!("{}|{}", self.project.key(), upload.profile_id);
+        let file_id = upload.item.published_file_id();
+        let held = match self.lease.take(Work::Upload) {
+            Ok(held) => held,
             Err(work) => {
                 self.show_error(work.wait(), None);
                 return cx.notify();
             }
-        }
-        self.flush_autosave(cx);
-        let item = self.form_item_from(cx);
-        let title = item.title.trim().to_owned();
-        let name = if title.is_empty() { self.name.clone() } else { title };
-        let pending_key = format!("{}|{}", self.project.key(), self.active_profile().id);
+        };
+        self.save_changes(cx);
+        self.saves.hold(held);
         self.error = None;
         self.cancel = Cancel::new();
-        let effects = self.flow.update(Event::Publish { file_id: item.published_file_id(), pending_key, name });
+        let effects = self.flow.update(Event::Publish { file_id, pending_key, name });
         self.run_effects(effects, cx);
     }
 
@@ -82,9 +87,7 @@ impl PublishModel {
             self.run_effect(effect, cx);
         }
         // Builds and installs wait while an upload runs (BB-COMP-10).
-        if !self.flow.is_uploading() {
-            self.held = None;
-        }
+        self.let_go(cx);
         self.bench.update(cx, |_, cx| cx.notify()).ok();
         if let flow::PublishState::Failed { error, detail, .. } = self.flow.state() {
             self.error = Some((error.clone(), detail.clone()));
@@ -137,14 +140,18 @@ impl PublishModel {
             Effect::Upload { file_id } => self.upload(file_id, steam.clone(), cx),
             Effect::CancelSteam => self.cancel.cancel(),
             Effect::ClearChangelog => {
-                // The changelog went up with this upload; the next one starts empty. A failed save is only logged.
-                let input = self.changelog.clone();
-                let window = self.window_handle();
+                if let Some(upload) = &self.upload {
+                    upload.published(&mut self.profiles);
+                }
+                // The form follows: nothing in it could change while this version was going up.
+                let changelog = self.active_profile().item().changelog;
+                let (input, window, entity) = (self.changelog.clone(), self.window_handle(), cx.entity());
                 cx.defer(move |cx| {
-                    window.update(cx, |_, window, cx| input.update(cx, |c, cx| c.set_value("", window, cx))).ok();
+                    window
+                        .update(cx, |_, window, cx| input.update(cx, |c, cx| c.set_value(changelog, window, cx)))
+                        .ok();
+                    entity.update(cx, |m, cx| m.save_now(cx));
                 });
-                let entity = cx.entity();
-                cx.defer(move |cx| entity.update(cx, |m, cx| m.save_draft(None, cx)));
             }
             Effect::Finished(line) => {
                 self.bench
@@ -157,15 +164,14 @@ impl PublishModel {
         }
     }
 
-    /// The new item's ID goes into the draft before the upload, so a failed upload's retry updates it; then the
-    /// draft saves and `zone` is cleared of Blackbird's files.
+    /// The item's ID goes into the version that's going up, so a failed upload's retry updates it; then the draft saves
+    /// and `zone` is cleared of Blackbird's files.
     fn prepare(&mut self, file_id: u64, cx: &mut Context<Self>) {
-        // The new item's ID goes into the draft before the upload: a failed upload's retry updates it.
-        self.store_form(cx);
-        self.profiles.profiles[self.active].item_mut().publisher_id = file_id.to_string();
-        let zone = self.zone.clone();
-        let (profiles, item) = (self.profiles.clone(), self.active_profile().item());
-        let prepared = bb_services::writes::queue(move || prepare_upload(&zone, profiles, item));
+        let Some(upload) = &mut self.upload else { return };
+        upload.assign(file_id, &mut self.profiles);
+        let (files, profiles, item) = (self.files.clone(), self.profiles.clone(), upload.item.clone());
+        self.saves.begin_upload();
+        let prepared = bb_services::writes::queue(move || prepare_upload(&files, profiles, item));
         self.flow_task = Some(cx.spawn(async move |this, cx| {
             let prepared = prepared.done().await;
             this.update(cx, |m, cx| {
@@ -174,18 +180,21 @@ impl PublishModel {
                         message: "Saving the draft stopped unexpectedly.".into(),
                         detail: String::new(),
                         retryable: true,
+                        changed_outside: false,
                     }),
                     Some(Ok(prepared)) => {
                         m.media_moved(&prepared.moved, cx);
                         m.media_folder = prepared.media_folder;
-                        m.prepared = Some(prepared.item);
+                        if let Some(upload) = &mut m.upload {
+                            upload.item = prepared.item;
+                        }
                         Ok(())
                     }
                     Some(Err(failure)) => Err(failure),
                 };
-                // The new item's ID may not be on disk yet: closing or quitting saves it.
-                m.unsaved |= result.is_err();
-                m.handle(Event::Prepared(result), cx);
+                m.handle(Event::Prepared(result.clone()), cx);
+                // After a failure the new item's ID may not be on disk yet: closing or quitting saves it.
+                m.landed(result, cx);
             })
             .ok();
         }));
@@ -197,7 +206,7 @@ impl PublishModel {
         steam: Option<std::sync::Arc<dyn bb_workshop::steam::SteamApi>>,
         cx: &mut Context<Self>,
     ) {
-        let Some(item) = self.prepared.take() else { return };
+        let Some(item) = self.upload.as_ref().map(|u| u.item.clone()) else { return };
         let existing_image_indices =
             (self.opened_file_id == Some(file_id)).then(|| self.remote.as_ref().map(image_indices)).flatten();
         let request = UpdateRequest {
@@ -205,7 +214,7 @@ impl PublishModel {
             title: item.title.clone(),
             description: item.description.clone(),
             thumbnail: item.thumbnail.clone(),
-            content_folder: self.zone.clone(),
+            content_folder: self.files.zone().to_owned(),
             tags: item.tag_list(),
             visibility: item.visibility(),
             change_note: item.changelog.clone(),
@@ -213,17 +222,24 @@ impl PublishModel {
             existing_image_indices,
         };
         let (sink, progress) = async_channel::unbounded::<UploadProgress>();
-        let (held, bench) = (self.held.clone(), self.bench.clone());
-        // detach: Steam can go on after the wait is stopped and the dialog closed. Builds stay out of the files until
-        // it's finished with them, which is when the channel closes.
-        cx.spawn(async move |this, cx| {
+        // Steam can go on after the wait is stopped and the dialog closed. It's finished with the files when the channel
+        // closes.
+        self.steam_files = Some(cx.spawn(async move |this, cx| {
             while let Ok(p) = progress.recv().await {
                 this.update(cx, |m, cx| m.handle(Event::Progress(p), cx)).ok();
             }
-            drop(held);
-            bench.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
+            this.update(cx, |m, cx| {
+                m.steam_files = None;
+                // "Still finishing it" stops being true here.
+                if m.error.as_ref().is_some_and(|(error, _)| *error == UpdateError::StillFinishing.to_string()) {
+                    m.show_status("Steam has finished with the stopped upload. Check the Workshop page.");
+                }
+                m.let_go(cx);
+                m.bench.update(cx, |_, cx| cx.notify()).ok();
+                cx.notify();
+            })
+            .ok();
+        }));
         let cancel = self.cancel.clone();
         let visibility = item.visibility();
         self.flow_task = Some(cx.spawn(async move |this, cx| {
@@ -280,8 +296,16 @@ impl PublishModel {
         }));
     }
 
+    /// Why a preflight row's button can't be used now. Looking at a file never has to wait.
+    pub(super) fn action_locked(&self, kind: &ActionKind) -> Option<&'static str> {
+        self.locked().filter(|_| !matches!(kind, ActionKind::OpenFolder(_) | ActionKind::OpenFile(_)))
+    }
+
     /// A preflight row's button.
     pub(super) fn check_action(&mut self, kind: ActionKind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.action_locked(&kind).is_some() {
+            return;
+        }
         match kind {
             ActionKind::OpenFolder(path) | ActionKind::OpenFile(path) => cx.open_with_system(&path),
             ActionKind::DismissInfo(title) => {
@@ -291,11 +315,12 @@ impl PublishModel {
             ActionKind::RetrySteam => self.retry_steam(cx),
             ActionKind::PullWorkshop => self.confirm_pull(window, cx),
             ActionKind::CleanXpaks => self.clean_xpaks(cx),
-            // These run in the main window, so Publish closes first (one dialog at a time).
+            ActionKind::KeepDraft => self.keep_changes(cx),
+            ActionKind::LoadDraft => self.load_from_disk(cx),
+            // These run in the main window, so Publish saves and closes first (one dialog at a time).
             ActionKind::SetupDoctor | ActionKind::BuildNow | ActionKind::ReadyForPublish => {
                 let bench = self.bench.clone();
-                titanium::overlay::close_dialog(window, cx);
-                window.defer(cx, move |window, cx| {
+                let next: Next = std::rc::Rc::new(move |window, cx| {
                     bench
                         .update(cx, |b, cx| match kind {
                             ActionKind::SetupDoctor => b.run_command(crate::commands::Command::SetupDoctor, window, cx),
@@ -304,6 +329,8 @@ impl PublishModel {
                         })
                         .ok();
                 });
+                let leaving = Leaving::Publish(cx.entity(), Some(next));
+                window.defer(cx, move |window, cx| leave::leave(leaving, window, cx));
             }
         }
     }
@@ -340,7 +367,7 @@ impl PublishModel {
             let cleaned = cx
                 .guarded_spawn(async move {
                     let _held = held;
-                    bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin)
+                    bb_fsops::clean_xpaks(&folder, &bb_fsops::ShellRecycleBin, &|| true)
                 })
                 .await;
             this.update(cx, |m, cx| {
@@ -393,9 +420,8 @@ impl PublishModel {
         self.pulling = true;
         self.show_status(sync::PULLING_STATUS);
         self.checks_changed(cx);
-        let target = self.active;
         let local = self.form_item_from(cx);
-        let media_folder = files::media_folder(&self.zone);
+        let media_folder = files::media_folder(self.files.zone());
         let cancel = self.cancel.clone();
         self.sync_task = Some(cx.spawn(async move |this, cx| {
             let remote: Option<RemoteItem> = steam.current_item(file_id, cancel).recv().await.ok().flatten();
@@ -420,25 +446,18 @@ impl PublishModel {
                 }
                 None => None,
             };
-            this.update(cx, |m, cx| m.pulled(target, local, pulled, cx)).ok();
+            this.update(cx, |m, cx| m.pulled(local, pulled, cx)).ok();
         }));
         cx.notify();
     }
 
     fn pulled(
         &mut self,
-        target: usize,
         mut draft: bb_workshop::model::WorkshopItem,
         pulled: Option<(RemoteItem, sync::PulledMedia)>,
         cx: &mut Context<Self>,
     ) {
         self.pulling = false;
-        if self.active != target {
-            if self.draft_status == sync::PULLING_STATUS {
-                self.draft_status.clear();
-            }
-            return self.checks_changed(cx);
-        }
         let Some((remote, media)) = pulled else {
             self.show_error(sync::PULL_READ_FAILED, None);
             return self.checks_changed(cx);
@@ -458,7 +477,7 @@ impl PublishModel {
                     entity.update(cx, |m, cx| {
                         m.load_form(window, cx);
                         m.refresh_checks(cx);
-                        m.save_draft(None, cx);
+                        m.save_now(cx);
                         match message {
                             PullMessage::Status(status) => m.show_status(status),
                             PullMessage::Error { message, detail } => m.show_error(message, Some(detail)),

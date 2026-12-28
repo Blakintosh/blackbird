@@ -27,7 +27,8 @@ fn bb_ws_05_profiles_round_trip_beside_zone() {
     profiles.active_profile_id = "canary".into();
     let mut active = profiles.profiles[1].item();
 
-    let outcome = save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+    let (draft, _) = DraftFiles::open(&zone).unwrap();
+    let outcome = draft.save(&mut profiles, &mut active).unwrap();
     assert!(outcome.moved.is_empty());
     assert!(profiles_path(&zone).is_file(), "versions file sits beside zone");
     assert!(!legacy_profiles_path(&zone).exists());
@@ -49,7 +50,8 @@ fn bb_ws_05_locked_versions_are_an_error_and_never_replaced_by_one_version() {
         workshop_json: Some(item("43", "Canary build")),
     });
     let mut active = profiles.profiles[0].item();
-    save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+    let (draft, _) = DraftFiles::open(&zone).unwrap();
+    draft.save(&mut profiles, &mut active).unwrap();
 
     for name in [profiles_path(&zone), zone.join(WORKSHOP_JSON_NAME)] {
         let held = fs::OpenOptions::new().read(true).share_mode(0).open(&name).unwrap();
@@ -57,10 +59,48 @@ fn bb_ws_05_locked_versions_are_an_error_and_never_replaced_by_one_version() {
             assert!(matches!(r, Some(WorkshopFileError::Unreadable { path, .. }) if path == name));
         };
         refused(load_profiles(&zone).err());
-        refused(save_workshop_files(&zone, &mut Profiles::default(), &mut active).err());
+        refused(draft.save(&mut Profiles::default(), &mut active).err());
         drop(held);
     }
     assert_eq!(load_profiles(&zone).unwrap(), profiles);
+    // Once it's let go, the same draft saves: its own earlier save isn't somebody else's change.
+    active.title = "Kept".into();
+    *profiles.profiles[0].item_mut() = active.clone();
+    draft.save(&mut profiles, &mut active).unwrap();
+    assert_eq!(load_profiles(&zone).unwrap(), profiles);
+}
+
+#[test]
+fn bb_ws_05_a_draft_never_replaces_somebody_elses_change() {
+    let (_dir, zone) = project();
+    let saved = |title: &str| {
+        let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+        let mut active = item("42", title);
+        *profiles.active().item_mut() = active.clone();
+        draft.save(&mut profiles, &mut active).unwrap();
+    };
+    saved("Before");
+    let on_disk = || [profiles_path(&zone), zone.join(WORKSHOP_JSON_NAME)].map(|p| fs::read_to_string(p).unwrap());
+
+    for name in [profiles_path(&zone), zone.join(WORKSHOP_JSON_NAME)] {
+        let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+        fs::write(&name, fs::read_to_string(&name).unwrap().replace("Before", "From disk")).unwrap();
+        let theirs = on_disk();
+        let mut mine = item("42", "Mine");
+        *profiles.active().item_mut() = mine.clone();
+        let refused = draft.save(&mut profiles, &mut mine);
+        assert!(matches!(refused, Err(WorkshopFileError::ChangedOutside)));
+        assert_eq!(on_disk(), theirs);
+
+        // The user's choice is about what was there then: a change after it is refused again.
+        draft.allow_replacing();
+        fs::write(&name, fs::read_to_string(&name).unwrap().replace("From disk", "Later")).unwrap();
+        assert!(matches!(draft.save(&mut profiles, &mut mine), Err(WorkshopFileError::ChangedOutside)));
+        draft.allow_replacing();
+        draft.save(&mut profiles, &mut mine).unwrap();
+        assert_eq!(read_workshop_json(&zone).unwrap().title, "Mine");
+        saved("Before");
+    }
 }
 
 #[test]
@@ -100,7 +140,8 @@ fn bb_ws_05_legacy_copies_in_zone_are_read_then_migrated() {
 
     // Save: media and versions move out of zone, and the paths follow.
     let mut active = profiles.profiles[0].item();
-    let outcome = save_workshop_files(&zone, &mut profiles, &mut active).unwrap();
+    let (draft, _) = DraftFiles::open(&zone).unwrap();
+    let outcome = draft.save(&mut profiles, &mut active).unwrap();
     assert_eq!(outcome.moved.0.len(), 2);
     assert!(!legacy_media.exists(), "the emptied legacy folder is removed");
     assert!(!legacy_profiles_path(&zone).exists());
@@ -133,6 +174,7 @@ fn bb_ws_06_corrupt_json_blocks_every_write() {
     for (name, in_project) in [(WORKSHOP_JSON_NAME, false), (PROFILES_NAME, true), (PROFILES_NAME, false)] {
         let (_dir, zone) = project();
         let path = if in_project { project_folder_of(&zone).join(name) } else { zone.join(name) };
+        let (draft, _) = DraftFiles::open(&zone).unwrap();
         fs::write(&path, "{ \"PublisherID\": \"123\", ").unwrap();
         assert_eq!(find_corrupt_file(&zone), Some(path.clone()));
 
@@ -141,7 +183,7 @@ fn bb_ws_06_corrupt_json_blocks_every_write() {
         for result in [
             write_workshop_json(&zone, &mut active).err(),
             write_profiles(&zone, &mut profiles).err(),
-            save_workshop_files(&zone, &mut profiles, &mut active).err(),
+            draft.save(&mut profiles, &mut active).err(),
         ] {
             let error = result.expect("a corrupt file blocks the write");
             assert!(matches!(&error, WorkshopFileError::Corrupt { path: p } if *p == path));

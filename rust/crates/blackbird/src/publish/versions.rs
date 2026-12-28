@@ -71,10 +71,12 @@ fn open_prompt(m: Entity<PublishModel>, kind: Prompt, window: &mut Window, cx: &
         let spec = DialogSpec::new(kind.title(), field, Verb::new(kind.verb()), move |window, cx| {
             let name = name.clone();
             titanium::overlay::close_dialog(window, cx);
-            m.update(cx, |model, cx| match kind {
-                Prompt::New => model.create_version(&name, window, cx),
-                Prompt::Duplicate => model.duplicate_version(&name, window, cx),
-                Prompt::Rename => model.rename_version(&name, cx),
+            m.update(cx, |model, cx| {
+                model.edit(|model| match kind {
+                    Prompt::New => model.create_version(&name, window, cx),
+                    Prompt::Duplicate => model.duplicate_version(&name, window, cx),
+                    Prompt::Rename => model.rename_version(&name, cx),
+                })
             });
         })
         .blocked(problem.map(SharedString::from));
@@ -96,7 +98,7 @@ pub fn confirm_delete(m: &Entity<PublishModel>) -> impl Fn(&mut Window, &mut App
                 "\u{201C}{name}\u{201D} and its saved details are removed from this project. Nothing is deleted from Steam Workshop."
             );
             titanium::overlay::confirm(window, cx, "Delete Workshop version?", message, Verb::new("Delete"), true, move |window, cx| {
-                m.update(cx, |model, cx| model.delete_version(window, cx));
+                m.update(cx, |model, cx| model.edit(|model| model.delete_version(window, cx)));
             });
         });
     }

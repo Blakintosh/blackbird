@@ -9,6 +9,7 @@
 //! - [`bbcode`]: the description toolbar and preview.
 //! - [`flow`]: the publish flow as a reducer.
 //! - [`prepare`]: the draft saved and `zone` cleared, right before the upload.
+//! - [`saves`]: when the draft may be written.
 
 pub mod bbcode;
 pub mod flow;
@@ -16,6 +17,7 @@ pub mod form;
 pub mod model;
 pub mod preflight;
 pub mod prepare;
+pub mod saves;
 pub mod steam;
 pub mod sync;
 mod text;

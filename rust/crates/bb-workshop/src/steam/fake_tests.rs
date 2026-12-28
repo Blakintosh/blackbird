@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::*;
+use crate::files::{DraftFiles, WorkshopItem};
+use crate::saves::{DraftSaves, OnDisk};
 use crate::steam::{
     Cancel, CreateError, CreateResult, SteamApi, SteamStatus, UpdateError, UpdateRequest, UploadProgress, UploadStage,
 };
@@ -231,7 +233,17 @@ fn bb_ws_03_failures() {
 #[test]
 fn bb_ws_03_an_upload_nobody_waits_for_keeps_its_files_until_steam_answers() {
     let (steam, control) = started();
+    // The project whose files are going up, and the draft that saves into them.
+    let dir = tempfile::tempdir().unwrap();
+    let zone = dir.path().join("demo").join("zone");
+    let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+    let mut item = WorkshopItem { title: "As confirmed".into(), ..WorkshopItem::default() };
+    draft.save(&mut profiles, &mut item).unwrap();
+    let on_disk = || std::fs::read_to_string(zone.join("workshop.json")).unwrap();
+
     for (cancelled, nth) in [(true, 1), (false, 3)] {
+        let mut saves = DraftSaves::default();
+        saves.hold(());
         control.set_submit_outcome(FakeOutcome::Hold);
         let cancel = Cancel::new();
         let (tx, files) = async_channel::unbounded();
@@ -251,8 +263,21 @@ fn bb_ws_03_an_upload_nobody_waits_for_keeps_its_files_until_steam_answers() {
         assert_eq!(again.result, EResult::BUSY);
         assert!(!files.is_closed());
 
+        // An edit made now waits with it.
+        let confirmed = on_disk();
+        item.title = format!("Edit {nth}");
+        saves.changed();
+        assert!(!saves.begin());
+        assert_eq!((saves.state(), on_disk()), (OnDisk::Waiting, confirmed));
+
         control.release_held();
         assert!(files.recv_blocking().is_err(), "the files are free once Steam answers");
+        saves.release();
+        assert!(saves.begin());
+        draft.save(&mut profiles, &mut item).unwrap();
+        saves.landed(Ok(()));
+        assert_eq!(saves.state(), OnDisk::Yes);
+        assert!(on_disk().contains(&item.title));
         control.set_submit_outcome(FakeOutcome::Answer(EResult::OK));
         assert!(steam.update_item(request(42), None, Cancel::new()).recv_blocking().unwrap().unwrap().succeeded());
         assert_eq!(calls(&control, "SubmitItemUpdate"), nth + 1, "the refused one never reached Steam");

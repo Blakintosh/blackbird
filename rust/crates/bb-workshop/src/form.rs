@@ -42,6 +42,8 @@ pub const VERSION_NAME_MAX: usize = 40;
 pub const DRAFT_HINT: &str = "Edits save as a draft automatically";
 /// The footer line while an edit waits for the autosave.
 pub const UNSAVED: &str = "Unsaved changes";
+/// The footer's words while Steam has the files.
+pub const SAVES_AFTER_UPLOAD: &str = "Changes save when Steam finishes with the upload";
 
 /// The visibility's menu label.
 #[must_use]

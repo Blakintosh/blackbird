@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use bb_settings::{BuildStatus, ProjectSettings};
-use bb_workshop::files::{self, WorkshopFileError};
+use bb_workshop::files::{self, DraftFiles, WorkshopFileError};
 use bb_workshop::model::Profiles;
 use bb_workshop::preflight::{self, Check, GatherInput, LastPrep};
 use bo3::project::Project;
@@ -55,9 +55,10 @@ impl ProjectLook {
     }
 
     /// The Workshop versions, and where the kept media is.
-    pub fn versions(&self) -> Result<(Profiles, Option<PathBuf>), WorkshopFileError> {
+    pub fn versions(&self) -> Result<(DraftFiles, Profiles, Option<PathBuf>), WorkshopFileError> {
         let zone = self.project.path.join("zone");
-        Ok((files::load_profiles(&zone)?, files::existing_media_folder(&zone)))
+        let (draft, profiles) = DraftFiles::open(&zone)?;
+        Ok((draft, profiles, files::existing_media_folder(&zone)))
     }
 }
 
