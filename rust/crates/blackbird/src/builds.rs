@@ -28,7 +28,7 @@ pub(crate) type LaunchEnvInputs = (Install, Vec<(String, String)>);
 
 /// The selection is locked while a build runs (BB-BUILD-13).
 pub const LOCKED_REASON: &str = "Wait for the build to finish.";
-const PLANNING: &str = "Getting the build ready…";
+pub(crate) const PLANNING: &str = "Getting the build ready…";
 const LAUNCH_TAKEN: &str = "This build already has it. Change it after the build.";
 const NOT_RUN_AFTER: &str = "This build ends without running the game.";
 const MOVED: &str = "The projects changed while the build was getting ready. Check them, then build again.";

@@ -122,6 +122,13 @@ fn bb_ws_04_pull_downloads_without_overwriting_and_reuses_identical_files() {
     );
     assert_eq!(std::fs::read(media.join("two.jpg")).unwrap(), b"old two");
     assert_eq!(pull_message(&pulled), PullMessage::Status("Pulled from the Workshop"));
+
+    // The draft now matches Steam, numbered image and all, and pulling again changes nothing.
+    let mut draft = local();
+    apply_pulled(&mut draft, &remote().metadata, &pulled);
+    assert!(sync_differences(&draft, &remote(), true).is_empty());
+    assert_eq!(download_workshop_media(&remote(), &media, "", &[], &http), pulled);
+    assert_eq!(std::fs::read_dir(&media).unwrap().count(), 4);
 }
 
 #[test]

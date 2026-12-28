@@ -25,9 +25,7 @@ click #run-after
 click role:checkbox "core_mod"
 expect role:button "Build 2"
 key ctrl-b
-timeout 30000
 expect role:status | value ~ Built 2 projects · 2 succeeded
-timeout 3000
 click role:textinput "Find in log"
 type fake warning
 expect #log-matches | value ^= 2 of
@@ -42,11 +40,9 @@ expect role:button "Build 2 & run"
 key f5
 # What runs after it was taken when it started.
 expect #run-target | disabled
-timeout 30000
 expect role:status | value ~ 1 succeeded · 1 failed · zm_faulty · Link failed · Game not started
 expect no #close-game
 expect #run-target | not disabled
-timeout 3000
 
 # Only errors: the keyboard starts on one, not on the heading that says whose it is.
 click #errors

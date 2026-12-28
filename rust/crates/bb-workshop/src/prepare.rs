@@ -1,9 +1,7 @@
 //! The last step before Steam gets the files: the draft saved, Blackbird's files out of `zone`, and the item as it goes
 //! up. The save moves images an older build kept in `zone`, so what's uploaded is what comes out of here, never the form.
 
-use std::path::PathBuf;
-
-use crate::files::{self, DraftFiles};
+use crate::files::{self, DraftFiles, Saved};
 use crate::flow::PrepareFailure;
 use crate::model::{Profile, Profiles, WorkshopItem};
 use crate::preflight::{self, FsProbe, Severity};
@@ -39,38 +37,39 @@ impl Upload {
     }
 }
 
-/// What [`prepare_upload`] left.
+/// A saved draft, on its way up.
 #[derive(Debug)]
 pub struct Prepared {
-    /// What to upload: every image it names is on disk where it says.
-    pub item: WorkshopItem,
-    /// The project's media folder, if one exists.
-    pub media_folder: Option<PathBuf>,
+    /// What the save did. It stands even when `item` can't go up.
+    pub saved: Saved,
+    /// What to upload, once `zone` is clear and every image it names is on disk where it says.
+    pub item: Result<WorkshopItem, PrepareFailure>,
 }
 
 /// Saves the draft, clears `zone` of Blackbird's files, and looks at the images once more where they ended up. `item`
-/// is what goes up. Blocks on the disk.
+/// is what goes up. An error is the save's. Blocks on the disk.
 pub fn prepare_upload(
     draft: &DraftFiles,
     mut profiles: Profiles,
     mut item: WorkshopItem,
 ) -> Result<Prepared, PrepareFailure> {
-    let media_folder = draft.save(&mut profiles, &mut item).map_err(|e| PrepareFailure::from(&e))?;
-    files::prepare_zone_for_upload(draft.zone()).map_err(|e| PrepareFailure::from(&e))?;
+    let saved = draft.save(&mut profiles, &mut item).map_err(|e| PrepareFailure::from(&e))?;
+    let ready = match files::prepare_zone_for_upload(draft.zone()) {
+        Ok(()) => images_there(&item),
+        Err(e) => Err(PrepareFailure::from(&e)),
+    };
+    Ok(Prepared { saved, item: ready.map(|()| item) })
+}
 
+fn images_there(item: &WorkshopItem) -> Result<(), PrepareFailure> {
     let rows = [
         preflight::thumbnail_check(&item.thumbnail, &FsProbe),
         preflight::gallery_check(&item.preview_images, &FsProbe),
     ];
-    if let Some(row) = rows.into_iter().flatten().find(|row| row.severity == Severity::Blocker) {
-        return Err(PrepareFailure {
-            detail: row.detail.clone(),
-            message: row.detail,
-            retryable: false,
-            changed_outside: false,
-        });
+    match rows.into_iter().flatten().find(|row| row.severity == Severity::Blocker) {
+        Some(row) => Err(PrepareFailure { detail: row.detail.clone(), message: row.detail, changed_outside: false }),
+        None => Ok(()),
     }
-    Ok(Prepared { item, media_folder })
 }
 
 #[cfg(test)]
@@ -98,15 +97,15 @@ mod tests {
         let profiles = Profiles::from_workshop_json(Some(&item));
 
         let (draft, _) = DraftFiles::open(&zone).unwrap();
-        let prepared = prepare_upload(&draft, profiles.clone(), item.clone()).unwrap();
-        assert_eq!(fs::read_to_string(&prepared.item.thumbnail).unwrap(), "the item's");
-        assert_eq!(fs::read_to_string(&prepared.item.preview_images[0]).unwrap(), "gallery");
+        let up = prepare_upload(&draft, profiles.clone(), item.clone()).unwrap().item.unwrap();
+        assert_eq!(fs::read_to_string(&up.thumbnail).unwrap(), "the item's");
+        assert_eq!(fs::read_to_string(&up.preview_images[0]).unwrap(), "gallery");
         assert!(!old.exists());
 
         // An image that has gone since the checks stops the upload.
-        fs::remove_file(&prepared.item.preview_images[0]).unwrap();
-        let gone = prepare_upload(&draft, profiles, prepared.item).unwrap_err();
-        assert_eq!((gone.message.as_str(), gone.retryable), ("a.png isn't there any more.", false));
+        fs::remove_file(&up.preview_images[0]).unwrap();
+        let gone = prepare_upload(&draft, profiles, up).unwrap().item.unwrap_err();
+        assert_eq!(gone.message, "a.png isn't there any more.");
     }
 
     #[test]

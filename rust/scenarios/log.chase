@@ -5,9 +5,7 @@ click role:treeitem "zm_fake"
 click #step-link
 expect #run-after | not checked
 key ctrl-b
-timeout 20000
 expect role:status | value ~ Build succeeded
-timeout 3000
 set size 880x640
 
 # Up from the end to the start and back.

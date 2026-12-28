@@ -21,7 +21,7 @@ Packages often have the same files and assets, in different versions. `Prefer` s
 GDTs are merged asset by asset, so an asset is in one GDT only:
 
 - An asset and everything derived from it stay in the same GDT.
-- Assets the user changed in an installed GDT are kept, whatever `Prefer` says. Ones they deleted stay deleted, until a package that has them is installed.
+- Assets the user changed in an installed GDT are kept (not their parents, which packages can still update), whatever `Prefer` says. Ones they deleted stay deleted, until a package that has them is installed.
 - An update stays above the packages the version it replaces was above, so `Prefer` doesn't apply between those.
 - GDTs no package installed are never edited. When one already has an asset, the package's copy is left out, unless the package has more assets derived from it.
 - JSON GDTs aren't merged. They are replaced whole, like other files.
@@ -30,4 +30,4 @@ Scripts and other files are never merged.
 
 ## Removing
 
-`remove` puts back what was there before, or the next version another package has. Files the user has changed since are left alone, and their originals are copied to `<tools>\.blackbird\backups`.
+`remove` puts back what was there before, or the next version another package has. Files the user has changed since are left alone, and their originals are copied to `<tools>\.blackbird\backups`. If a kept original is gone, the removal still finishes and says which.

@@ -137,9 +137,13 @@ impl FakeControl {
         self.state().ahead += time;
     }
 
-    /// Answers every held create and upload on the next pump (with an OK result unless scripted otherwise).
+    /// Answers every held create and upload with an OK result on the next pump, an upload it has only just been sent
+    /// included.
     pub fn release_held(&self) {
         let mut state = self.state();
+        for (_, _, outcome) in state.uploads.values_mut().filter(|(_, _, outcome)| *outcome == FakeOutcome::Hold) {
+            *outcome = FakeOutcome::Answer(EResult::OK);
+        }
         let held = std::mem::take(&mut state.held);
         state.ready.extend(held);
     }
@@ -225,6 +229,14 @@ impl SteamBackend for FakeSteam {
                     FakeOutcome::IoFailure => done.push(completion(EResult::OK, true)),
                     FakeOutcome::Hold => state.held.push(completion(EResult::OK, false)),
                 }
+            }
+        }
+        // An item it has created can be asked about, and updated.
+        for completion in &done {
+            if let Payload::Created { result: EResult::OK, file_id, .. } = completion.payload
+                && !completion.io_failure
+            {
+                state.items.entry(file_id).or_default().metadata.publisher_id = file_id.to_string();
             }
         }
         done

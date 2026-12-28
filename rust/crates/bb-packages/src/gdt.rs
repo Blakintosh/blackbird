@@ -189,20 +189,30 @@ pub(crate) struct Merge<'a> {
     pub left_out: HashSet<Key>,
 }
 
+/// The source and block that provide each asset. With `replace_parents`, the parents an edit only came with are taken
+/// from another source when one has them. Without, nothing can derive from itself: a source has the parents of its
+/// assets, earlier in its text, so going to a parent stays in a source or goes to a later one.
+fn best(sources: &[Source], replace_parents: bool) -> HashMap<&Key, (usize, usize)> {
+    let mut best: HashMap<&Key, (usize, usize)> = HashMap::new();
+    for (s, source) in sources.iter().enumerate() {
+        for (b, block) in source.gdt.blocks.iter().enumerate() {
+            let known = best.entry(&block.key).or_insert((s, b));
+            if known.0 != s && !(replace_parents && source.layer.parents.contains(&block.key)) {
+                *known = (s, b);
+            }
+        }
+    }
+    best
+}
+
 impl<'a> Merge<'a> {
     /// `elsewhere` is what the user's own GDTs define. A family is left out only when all of it is there, and only
     /// packages' copies are.
     pub fn new(sources: &'a [Source], elsewhere: &BTreeSet<Key>) -> Self {
-        let mut best: HashMap<&Key, (usize, usize)> = HashMap::new();
-        for (s, source) in sources.iter().enumerate() {
-            for (b, block) in source.gdt.blocks.iter().enumerate() {
-                let known = best.entry(&block.key).or_insert((s, b));
-                if known.0 != s {
-                    *known = (s, b);
-                }
-            }
+        let mut merge = Self { sources, best: best(sources, true), left_out: HashSet::new() };
+        if merge.has_loop() {
+            merge.best = best(sources, false);
         }
-        let mut merge = Self { sources, best, left_out: HashSet::new() };
         let mut families: HashMap<&Key, Vec<&Key>> = HashMap::new();
         for key in merge.best.keys() {
             families.entry(merge.root(key)).or_default().push(key);
@@ -212,8 +222,13 @@ impl<'a> Merge<'a> {
         merge
     }
 
-    /// The asset `key` derives from in the end, or itself, going by the versions that are used. This ends: a source
-    /// has the parents of its assets, earlier in its text, so each step stays in a source or goes to a later one.
+    /// Whether an asset derives from itself: the user changed one, and its parent's new version derives from it.
+    fn has_loop(&self) -> bool {
+        let parent = |key: &&'a Key| self.provider(key).and_then(|(_, block)| block.parent.as_ref());
+        self.best.keys().any(|key| std::iter::successors(Some(*key), parent).nth(self.best.len()).is_some())
+    }
+
+    /// The asset `key` derives from in the end, or itself, going by the versions that are used.
     fn root(&self, mut key: &'a Key) -> &'a Key {
         while let Some(parent) = self.provider(key).and_then(|(_, block)| block.parent.as_ref()) {
             key = parent;
@@ -263,6 +278,7 @@ impl<'a> Merge<'a> {
         let ending = if lines[0].ends_with("\r\n") { "\r\n" } else { "\n" };
         let homed: HashSet<&Key> = here.iter().map(|&(s, b)| &self.sources[s].gdt.blocks[b].key).collect();
         let mut written: HashSet<&Key> = HashSet::new();
+        let mut in_place: HashSet<&Key> = HashSet::new();
         let mut out = String::with_capacity(gdt.text.len());
         let mut next = 0;
         for block in &gdt.blocks {
@@ -274,12 +290,13 @@ impl<'a> Merge<'a> {
                 }
                 continue;
             }
-            if self.best[&block.key].0 == base {
-                out.extend(lines[block.lines.clone()].iter().copied());
-            } else if !written.contains(&block.key) {
+            if self.best[&block.key].0 != base {
                 self.write(&block.key, ending, &homed, &mut written, &mut out);
+            } else if written.insert(&block.key) || in_place.contains(&block.key) {
+                // Unless it's there already, before one from another source that derives from it.
+                in_place.insert(&block.key);
+                out.extend(lines[block.lines.clone()].iter().copied());
             }
-            written.insert(&block.key);
         }
         let close = lines.iter().rposition(|l| remove_line_comment(l).contains('}')).unwrap_or(lines.len()).max(next);
         out.extend(lines[next..close].iter().copied());
@@ -316,5 +333,10 @@ impl<'a> Merge<'a> {
 impl Source {
     pub fn is_edit(&self) -> bool {
         self.layer.owner == Owner::Edit
+    }
+
+    /// Its assets, without the parents that only came with them.
+    pub fn own(&self) -> impl Iterator<Item = &Key> {
+        self.gdt.blocks.iter().map(|b| &b.key).filter(|key| !self.layer.parents.contains(key))
     }
 }

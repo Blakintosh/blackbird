@@ -1,10 +1,8 @@
 //! Pull from Workshop and the sync check (BB-WS-04, C# `MainWindow.axaml.cs`).
 //!
 //! The diff is pure. Pulling downloads the item's images over HTTP into the media folder, never over an existing
-//! file: an identical one is reused, anything else gets a numbered name.
+//! file: an identical one is reused, anything else gets a numbered name, which the diff reads as the same name.
 
-use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::files::{self, is_workshop_image};
@@ -64,13 +62,14 @@ pub fn sync_differences(local: &WorkshopItem, remote: &RemoteItem, local_thumbna
         differences.push("thumbnail");
     }
     let local_images = local.preview_image_list();
-    let local_names: Vec<String> = local_images.iter().map(|p| base_name(p).to_lowercase()).collect();
+    // Pull numbers an image whose name was taken.
+    let name_of = |path: &str| files::without_number(base_name(path)).to_lowercase();
+    let local_names: Vec<String> = local_images.iter().map(|p| name_of(p)).collect();
     let remote_images: Vec<_> = remote.additional_previews.iter().filter(|p| p.is_image()).collect();
     if remote_images.len() != local_images.len()
-        || remote_images.iter().any(|p| {
-            !p.original_file_name.trim().is_empty()
-                && !local_names.contains(&base_name(&p.original_file_name).to_lowercase())
-        })
+        || remote_images
+            .iter()
+            .any(|p| !p.original_file_name.trim().is_empty() && !local_names.contains(&name_of(&p.original_file_name)))
     {
         differences.push("gallery");
     }
@@ -214,7 +213,7 @@ fn download_image(
             name.rfind('.').map_or(name, |dot| &name[..dot]).to_owned()
         };
         let file_name = make_safe_file_name(&format!("{stem}{extension}"));
-        save_without_overwrite(media_folder, &file_name, &response.body)
+        files::keep_file(media_folder, &file_name, &response.body)
             .map_err(|e| bb_fsops::text::describe_io(&e).to_owned())
     });
     match result {
@@ -224,20 +223,6 @@ fn download_image(
             None
         }
     }
-}
-
-/// Writes `bytes` as `file_name` in `folder`: an identical existing file is reused, a different one is never
-/// overwritten (the new file gets a number).
-pub fn save_without_overwrite(folder: &Path, file_name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    fs::create_dir_all(folder)?;
-    let existing = folder.join(file_name);
-    if existing.is_file() && fs::read(&existing)? == bytes {
-        return Ok(existing);
-    }
-    let destination = files::unique_file_path(folder, file_name);
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&destination)?;
-    file.write_all(bytes)?;
-    Ok(destination)
 }
 
 /// The extension a downloaded image is saved with: the original file's, else the URL path's, else from the media

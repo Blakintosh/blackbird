@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
-    MovedMedia, PROFILES_NAME, Profiles, WorkshopFileError, WorkshopItem, existing_media_folder, io_err,
-    legacy_profiles_path, migrate_legacy_media, profiles_path, project_folder_of, read_item, read_versions,
-    remap_media_paths, unique_file_path, versions_of, write_workshop_json,
+    MovedMedia, PROFILES_NAME, Profiles, WorkshopFileError, WorkshopItem, copy_legacy_media, existing_media_folder,
+    io_err, legacy_profiles_path, profiles_path, project_folder_of, read_item, read_versions, remove_legacy_media,
+    unique_file_path, versions_of, write_workshop_json,
 };
 use crate::json::to_dotnet_json;
 
@@ -19,29 +19,28 @@ struct Texts {
     versions: Option<String>,
 }
 
-/// `workshop.json` and the versions file, as one draft last saw them, and the media its saves have moved. Clones are the
-/// same draft.
+/// What a save did besides writing the two files.
+#[derive(Debug, Default)]
+pub struct Saved {
+    /// The project's media folder, if one exists.
+    pub media_folder: Option<PathBuf>,
+    /// The images it moved out of `zone`, for what the draft shows by now to follow.
+    pub moved: MovedMedia,
+}
+
+/// `workshop.json` and the versions file, as one draft last saw them. Clones are the same draft.
 #[derive(Debug, Clone)]
 pub struct DraftFiles {
     zone: PathBuf,
     /// Held for a whole read or save, so one follows another.
     seen: Arc<Mutex<Texts>>,
-    /// Kept whether or not the save that moved it worked: the paths a retry brings are the old ones.
-    moved: Arc<Mutex<MovedMedia>>,
 }
 
 impl DraftFiles {
     /// Reads the versions to edit. A file that can't be read or parsed is an error.
     pub fn open(zone: &Path) -> Result<(Self, Profiles), WorkshopFileError> {
-        Self { zone: zone.to_owned(), seen: Arc::default(), moved: Arc::default() }.reopen()
-    }
-
-    /// Reads the versions again, for what's on disk to replace the draft. Until the caller takes the new one up, this
-    /// one still won't save over a change it hasn't seen.
-    pub fn reopen(&self) -> Result<(Self, Profiles), WorkshopFileError> {
-        let draft = Self { zone: self.zone.clone(), seen: Arc::default(), moved: self.moved.clone() };
-        let mut profiles = draft.look()?;
-        draft.follow_media(&mut profiles);
+        let draft = Self { zone: zone.to_owned(), seen: Arc::default() };
+        let profiles = draft.look()?;
         Ok((draft, profiles))
     }
 
@@ -65,43 +64,29 @@ impl DraftFiles {
         &self.zone
     }
 
-    /// Every media file this draft's saves have moved, failed ones included.
-    #[must_use]
-    pub fn moved(&self) -> MovedMedia {
-        self.moved.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    fn follow_media(&self, profiles: &mut Profiles) {
-        let moved = self.moved();
-        for profile in &mut profiles.profiles {
-            remap_media_paths(profile.item_mut(), &self.zone, &moved);
-        }
-    }
-
     /// Saves the draft: the versions file then `workshop.json` (`active`), in that order. The first save also moves
     /// the versions file and media an older build left in `zone`; both inputs' paths follow it (C#
     /// `SaveWorkshopFilesAsync`). Nothing is touched while either file is corrupt, unreadable or
-    /// [changed by somebody else](WorkshopFileError::ChangedOutside). Returns the project's media folder, if one exists.
-    pub fn save(
-        &self,
-        profiles: &mut Profiles,
-        active: &mut WorkshopItem,
-    ) -> Result<Option<PathBuf>, WorkshopFileError> {
+    /// [changed by somebody else](WorkshopFileError::ChangedOutside). A save that fails leaves the images where they
+    /// were, so the paths it was given still hold.
+    pub fn save(&self, profiles: &mut Profiles, active: &mut WorkshopItem) -> Result<Saved, WorkshopFileError> {
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let zone = &self.zone;
         let now = Texts { item: read_item(zone)?.map(|f| f.text), versions: read_versions(zone)?.map(|f| f.text) };
         if now != *seen {
             return Err(WorkshopFileError::ChangedOutside);
         }
-        let moved = migrate_legacy_media(zone);
-        self.moved.lock().unwrap_or_else(PoisonError::into_inner).0.extend(moved.0);
+        let moved = copy_legacy_media(zone);
         profiles.normalize(None);
-        self.follow_media(profiles);
-        remap_media_paths(active, zone, &self.moved());
+        for profile in &mut profiles.profiles {
+            moved.follow_item(profile.item_mut());
+        }
+        moved.follow_item(active);
 
         self.write_versions(profiles, &mut seen)?;
         seen.item = Some(write_workshop_json(zone, active)?);
-        Ok(existing_media_folder(zone))
+        remove_legacy_media(zone, &moved);
+        Ok(Saved { media_folder: existing_media_folder(zone), moved })
     }
 
     fn write_versions(&self, profiles: &Profiles, seen: &mut Texts) -> Result<(), WorkshopFileError> {

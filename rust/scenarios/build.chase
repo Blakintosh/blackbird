@@ -10,9 +10,7 @@ expect role:status | value ~ Tick Compile, Light or Link
 click role:checkbox "Link"
 expect role:checkbox "Link" | checked
 key ctrl-b
-timeout 20000
 expect role:status | value ~ Build succeeded
-timeout 3000
 expect role:button "Build"
 expect #log/scrollbar | not value = fits
 

@@ -15,7 +15,7 @@ use std::time::SystemTime;
 
 use crate::json::to_dotnet_json;
 
-pub use draft::DraftFiles;
+pub use draft::{DraftFiles, Saved};
 pub use item::{Profile, Profiles, Visibility, WorkshopItem, parse_file_id};
 
 mod draft;
@@ -279,83 +279,54 @@ pub fn write_workshop_json(zone: &Path, data: &WorkshopItem) -> Result<String, W
 
 /// Old path → new path for media moved out of `zone`. Lookups ignore case, as Windows does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MovedMedia(pub Vec<(PathBuf, PathBuf)>);
+pub struct MovedMedia(Vec<(PathBuf, PathBuf)>);
 
 impl MovedMedia {
-    /// Where `full` moved to, if it did. The last move counts: another file may have had the name since.
+    /// Where the image at `path` is now.
     #[must_use]
-    pub fn get(&self, full: &Path) -> Option<&Path> {
-        let key = full.to_string_lossy().to_lowercase();
-        self.0.iter().rev().find(|(from, _)| from.to_string_lossy().to_lowercase() == key).map(|(_, to)| to.as_path())
+    pub fn follow(&self, path: &str) -> String {
+        let key = std::path::absolute(path.trim()).unwrap_or_default().to_string_lossy().to_lowercase();
+        let moved = self.0.iter().find(|(from, _)| from.to_string_lossy().to_lowercase() == key);
+        moved.map_or_else(|| path.to_owned(), |(_, to)| to.to_string_lossy().into_owned())
+    }
+
+    /// Points an item's thumbnail and gallery at where they are now.
+    pub fn follow_item(&self, item: &mut WorkshopItem) {
+        item.thumbnail = self.follow(&item.thumbnail);
+        let gallery: Vec<String> = item.preview_images.iter().map(|p| self.follow(p)).collect();
+        item.set_preview_image_list(&gallery);
     }
 }
 
-/// Moves an older build's `zone\workshop_media` into the project folder's, never overwriting: a clashing name
-/// gets a number. A file that won't move (open elsewhere) stays and is tried again on the next save.
-pub fn migrate_legacy_media(zone: &Path) -> MovedMedia {
-    let mut moved = MovedMedia::default();
+/// Copies an older build's `zone\workshop_media` into the project folder's. The originals go with
+/// [`remove_legacy_media`] once the files that name them say where the copies are. One that can't be copied (open
+/// elsewhere) is tried again on the next save.
+fn copy_legacy_media(zone: &Path) -> MovedMedia {
     let legacy = legacy_media_folder(zone);
-    if !legacy.is_dir() {
-        return moved;
-    }
     let target = media_folder(zone);
-    let (files, mut folders) = crate::walk::entries_recursive(&legacy).unwrap_or_default();
-    for file in files {
-        let Ok(relative) = file.strip_prefix(&legacy) else { continue };
-        let destination = target.join(relative);
-        let Some(parent) = destination.parent() else { continue };
-        if fs::create_dir_all(parent).is_err() {
-            continue;
-        }
-        let destination = unique_file_path(parent, &file_name(&destination));
-        if fs::rename(&file, &destination).is_ok() {
-            moved.0.push((std::path::absolute(&file).unwrap_or(file), destination));
-        }
-    }
+    let (files, _) = crate::walk::entries_recursive(&legacy).unwrap_or_default();
+    let copies = files.into_iter().filter_map(|file| {
+        let folder = target.join(file.strip_prefix(&legacy).ok()?.parent()?);
+        let copy = keep_file(&folder, &file_name(&file), &fs::read(&file).ok()?).ok()?;
+        Some((std::path::absolute(&file).unwrap_or(file), copy))
+    });
+    MovedMedia(copies.collect())
+}
 
+/// Deletes the originals [`copy_legacy_media`] copied, and the folders that leaves empty.
+fn remove_legacy_media(zone: &Path, moved: &MovedMedia) {
+    for (original, _) in &moved.0 {
+        // One that's open elsewhere is copied and deleted again on the next save.
+        let _ = fs::remove_file(original);
+    }
+    let legacy = legacy_media_folder(zone);
+    let (_, mut folders) = crate::walk::entries_recursive(&legacy).unwrap_or_default();
     folders.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
     folders.push(legacy);
     for folder in folders {
-        if fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_none()) {
-            let _ = fs::remove_dir(&folder);
-        }
+        // Only an empty one goes.
+        let _ = fs::remove_dir(&folder);
     }
-    moved
-}
-
-/// Points a thumbnail or gallery path that was in `zone\workshop_media` at its moved copy: from `moved`, else
-/// (moved before that was kept) the same name in the new folder. A file still there stays as it is.
-#[must_use]
-pub fn remap_media_path(path: &str, zone: &Path, moved: &MovedMedia) -> String {
-    if path.trim().is_empty() {
-        return path.to_owned();
-    }
-    let Ok(full) = std::path::absolute(path.trim()) else { return path.to_owned() };
-    let Ok(legacy) = std::path::absolute(legacy_media_folder(zone)) else { return path.to_owned() };
-    let legacy_prefix = format!("{}{}", legacy.to_string_lossy(), std::path::MAIN_SEPARATOR);
-    let full_text = full.to_string_lossy();
-    let under_legacy =
-        full_text.get(..legacy_prefix.len()).is_some_and(|head| head.to_lowercase() == legacy_prefix.to_lowercase());
-    if !under_legacy || full.is_file() {
-        return path.to_owned();
-    }
-    if let Some(to) = moved.get(&full) {
-        return to.to_string_lossy().into_owned();
-    }
-    let candidate = media_folder(zone).join(&full_text[legacy_prefix.len()..]);
-    if candidate.is_file() { candidate.to_string_lossy().into_owned() } else { path.to_owned() }
-}
-
-/// Rewrites the thumbnail and gallery paths; true when any changed.
-pub fn remap_media_paths(data: &mut WorkshopItem, zone: &Path, moved: &MovedMedia) -> bool {
-    let thumbnail = remap_media_path(&data.thumbnail, zone, moved);
-    let gallery: Vec<String> = data.preview_images.iter().map(|p| remap_media_path(p, zone, moved)).collect();
-    if thumbnail == data.thumbnail && gallery == data.preview_images {
-        return false;
-    }
-    data.thumbnail = thumbnail;
-    data.set_preview_image_list(&gallery);
-    true
 }
 
 /// Clears `zone` of Blackbird's files before Steam uploads it: a left-over temp file is deleted, and an older build's
@@ -390,19 +361,56 @@ pub fn prepare_zone_for_upload(zone: &Path) -> Result<(), WorkshopFileError> {
     }
 }
 
-/// `file_name` in `folder`, numbered `name (2).ext` when taken.
+/// `file_name` in `folder`; from 2 up, `name (2).ext`.
+fn numbered_path(folder: &Path, file_name: &str, n: u32) -> PathBuf {
+    if n < 2 {
+        return folder.join(file_name);
+    }
+    let name = Path::new(file_name);
+    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    folder.join(format!("{stem} ({n}){extension}"))
+}
+
+/// A file name without the number [`keep_file`] may have given it.
+#[must_use]
+pub fn without_number(file_name: &str) -> String {
+    let (stem, extension) = file_name.rfind('.').map_or((file_name, ""), |dot| file_name.split_at(dot));
+    let name = stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")).filter(|(_, n)| n.parse::<u32>().is_ok());
+    format!("{}{extension}", name.map_or(stem, |(name, _)| name))
+}
+
+/// `file_name` in `folder`, numbered when taken.
 #[must_use]
 pub fn unique_file_path(folder: &Path, file_name: &str) -> PathBuf {
-    let mut path = folder.join(file_name);
-    let as_path = Path::new(file_name);
-    let stem = as_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let extension = as_path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let mut n = 2;
-    while path.exists() {
-        path = folder.join(format!("{stem} ({n}){extension}"));
+    let mut n = 1;
+    loop {
+        let path = numbered_path(folder, file_name, n);
+        if !path.exists() {
+            return path;
+        }
         n += 1;
     }
-    path
+}
+
+/// Keeps `bytes` in `folder` as `file_name`, numbered when another file has the name. One that already holds the same
+/// bytes is used as it is, so keeping them again makes no second copy.
+pub fn keep_file(folder: &Path, file_name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    fs::create_dir_all(folder)?;
+    let mut n = 1;
+    loop {
+        let path = numbered_path(folder, file_name, n);
+        if fs::read(&path).is_ok_and(|there| there == bytes) {
+            return Ok(path);
+        }
+        if !path.exists() {
+            match crate::atomic::create(&path, bytes) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                created => return created.map(|()| path),
+            }
+        }
+        n += 1;
+    }
 }
 
 /// Whether a path has an extension Steam takes for an image (C# `IsWorkshopImage`).

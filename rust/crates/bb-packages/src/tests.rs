@@ -204,7 +204,7 @@ fn removing_puts_back_what_was_there() {
     assert_eq!(f.get("share/raw/deep/new.gsc").as_deref(), Some("new"));
     assert_eq!(f.get("README.md"), None);
     assert_eq!(installed(&f.tools).unwrap(), std::slice::from_ref(&package));
-    assert_eq!(f.leftovers(), 1);
+    assert_eq!(f.leftovers(), 2, "the user's originals");
     assert_eq!(f.remove(&package), Removal::default());
     assert_eq!(f.files(), before);
     assert!(!f.tools.join("share/raw").exists());
@@ -269,16 +269,40 @@ fn packages_that_share_files_can_be_removed_in_any_order() {
 
 #[test]
 fn files_changed_since_are_kept_with_their_originals() {
-    let f = Fixture::new();
-    f.put("texture_assets/a.png", "mine");
-    let package =
-        f.install(&f.package("Pack", "1", &[("texture_assets/a.png", "theirs"), ("texture_assets/b.png", "theirs")]));
-    f.put("texture_assets/a.png", "edited");
-    f.put("texture_assets/b.png", "edited");
-    let removal = f.remove(&package);
-    assert_eq!(removal.kept, ["texture_assets/a.png", "texture_assets/b.png"]);
-    assert_eq!(f.get("texture_assets/a.png").as_deref(), Some("edited"));
-    assert_eq!(fs::read_to_string(removal.backups.unwrap().join("texture_assets/a.png")).unwrap(), "mine");
+    // The package's version replaced the original, is the same, or was left out for it.
+    for (text, prefer) in [("theirs", Prefer::Package), ("mine", Prefer::Newest), ("theirs", Prefer::Installed)] {
+        let f = Fixture::new();
+        f.put("texture_assets/a.png", "mine");
+        let files = [("texture_assets/a.png", text), ("texture_assets/b.png", "theirs")];
+        let package = f.prefer(&f.package("Pack", "1", &files), prefer);
+        f.put("texture_assets/a.png", "edited");
+        f.put("texture_assets/b.png", "edited");
+        let removal = f.remove(&package);
+        assert_eq!(removal.kept, ["texture_assets/a.png", "texture_assets/b.png"]);
+        assert_eq!(f.get("texture_assets/a.png").as_deref(), Some("edited"));
+        assert_eq!(fs::read_to_string(removal.backups.unwrap().join("texture_assets/a.png")).unwrap(), "mine");
+        assert_eq!(removal.missing, [""; 0]);
+        assert_eq!(f.leftovers(), 0);
+    }
+}
+
+#[test]
+fn a_missing_original_doesnt_stop_a_removal() {
+    for (edited, left) in [(true, Some("edited")), (false, None)] {
+        let f = Fixture::new();
+        let path = "texture_assets/a.png";
+        f.put(path, "mine");
+        let package = f.install(&f.pack("Pack", NEW, &[(path, "theirs")]));
+        if edited {
+            f.put(path, "edited");
+        }
+        for kept in fs::read_dir(store(&f.tools)).unwrap().flatten() {
+            fs::remove_file(kept.path()).unwrap();
+        }
+        let removal = f.remove(&package);
+        assert_eq!((removal.missing, removal.backups), (vec![path.to_owned()], None));
+        assert_eq!(f.get(path).as_deref(), left);
+    }
 }
 
 #[test]
@@ -566,6 +590,16 @@ fn a_file_the_user_changed_last_stays() {
     f.remove(&one);
     f.remove(&two);
     assert_eq!(f.get(path).as_deref(), Some("edited"));
+
+    // Deleted after an edit that a change has seen: the version it was made from isn't kept, and nothing needs it.
+    f.put(path, "mine");
+    let one = f.install(&f.pack("One", NEW, &[(path, "one")]));
+    f.put(path, "edited");
+    let two = f.prefer(&f.pack("Two", NEW, &[(path, "two")]), Prefer::Installed);
+    fs::remove_file(join(&f.tools, path)).unwrap();
+    f.remove(&two);
+    f.remove(&one);
+    assert_eq!(f.get(path).as_deref(), Some("mine"));
 }
 
 /// A GDT of materials, each `name=value`, or `name<parent=value` when derived.
@@ -728,6 +762,24 @@ fn assets_in_the_users_gdts_are_left_out_with_their_whole_family() {
 }
 
 #[test]
+fn an_asset_the_users_gdt_no_longer_has_comes_back() {
+    for user_keeps_theirs in [true, false] {
+        let f = Fixture::new();
+        f.put("source_data/mine.gdt", &gdt(&["base=mine", "keep=mine"]));
+        let one = f.install(&f.pack("One", OLD, &[(A, &gdt(&["base=one"]))]));
+        assert_eq!(f.get(A).unwrap(), gdt(&[]));
+        let two = f.install(&f.pack("Two", NEW, &[(B, &gdt(&["base=two", "x<base=two"]))]));
+        if !user_keeps_theirs {
+            f.put("source_data/mine.gdt", &gdt(&["keep=mine"]));
+        }
+        f.remove(&two);
+        assert_eq!(f.get(A).unwrap(), if user_keeps_theirs { gdt(&[]) } else { gdt(&["base=one"]) });
+        f.remove(&one);
+        assert_eq!(f.files().len(), 1);
+    }
+}
+
+#[test]
 fn the_review_says_which_choices_leave_an_asset_out() {
     for prefer in Prefer::ALL {
         let f = Fixture::new();
@@ -757,6 +809,40 @@ fn assets_the_user_changed_are_kept() {
     assert_eq!(f.get(B).unwrap(), gdt(&["plain=2", "own_b=1"]));
     assert_eq!(f.remove(&b), Removal::default());
     assert_eq!(f.files(), [(A.to_string(), gdt(&["shared=edited", "added=1"]))]);
+}
+
+#[test]
+fn a_changed_asset_doesnt_hold_back_its_parent() {
+    let f = Fixture::new();
+    let c = "source_data/c.gdt";
+    f.install(&f.pack("Pack", OLD, &[(A, &gdt(&["base=1", "x<base=1"])), (c, &gdt(&["c=1"]))]));
+    f.put(A, &gdt(&["base=1", "x<base=mine"]));
+    let update = f.pack("Pack", OLD, &[(A, &gdt(&["base=2", "x<base=2"])), (c, &gdt(&["c=1"]))]);
+    let reviewed = f.inspect(&update);
+    let edits: Vec<_> = reviewed.duplicates.iter().map(|d| (d.name.as_str(), d.left_out_for.as_slice())).collect();
+    assert_eq!(edits, [("x", Prefer::ALL.as_slice())]);
+    f.confirm(&reviewed, Prefer::Package);
+    assert_eq!(f.get(A).unwrap(), gdt(&["base=2", "x<base=mine"]));
+
+    // The edit goes along when the parent moves to another GDT, and can be deleted there.
+    let moved = f.pack("Pack", OLD, &[(A, &gdt(&["a=1"])), (c, &gdt(&["base=3", "x<base=3"]))]);
+    let pack = f.install(&moved);
+    assert_eq!((f.get(A).unwrap(), f.get(c).unwrap()), (gdt(&["a=1"]), gdt(&["base=3", "x<base=mine"])));
+    f.put(A, &gdt(&["a=1", "added=1"]));
+    f.remove(&pack);
+    assert_eq!((f.get(A).unwrap(), f.get(c).unwrap()), (gdt(&["added=1"]), gdt(&["base=3", "x<base=mine"])));
+}
+
+#[test]
+fn a_changed_asset_keeps_its_parent_when_they_swap() {
+    let f = Fixture::new();
+    f.install(&f.pack("Pack", OLD, &[(A, &gdt(&["base=1", "x<base=1", "other=1"]))]));
+    f.put(A, &gdt(&["base=1", "x<base=mine", "other=mine"]));
+    // Its new parent is another asset the user changed, which comes after it.
+    f.install(&f.pack("Pack", OLD, &[(A, &gdt(&["other=2", "base<other=2", "x<base=2"]))]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["other=mine", "base<other=2", "x<base=mine"]));
+    f.install(&f.pack("Pack", OLD, &[(A, &gdt(&["x=3", "base<x=3", "other=3"]))]));
+    assert_eq!(f.get(A).unwrap(), gdt(&["other=mine", "base<other=2", "x<base=mine"]));
 }
 
 #[test]

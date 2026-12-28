@@ -316,7 +316,7 @@ fn put_back(edited: &[PathBuf]) -> Option<SharedString> {
     )
 }
 
-/// Adds which files were left alone because the user has changed them.
+/// Adds which files were left alone because the user has changed them, and which originals are lost.
 fn with_kept(mut text: String, removal: &Removal) -> SharedString {
     if !removal.kept.is_empty() {
         text.push_str(&format!(
@@ -326,6 +326,9 @@ fn with_kept(mut text: String, removal: &Removal) -> SharedString {
     }
     if let Some(folder) = &removal.backups {
         text.push_str(&format!(" The originals are in {}.", folder.display()));
+    }
+    if !removal.missing.is_empty() {
+        text.push_str(&format!(" Blackbird's copy of the original is gone for {}.", files(removal.missing.len())));
     }
     text.into()
 }

@@ -136,15 +136,6 @@ impl UpdateItem {
     }
 }
 
-/// What a blocker probe was for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProbePurpose {
-    /// Install was pressed (for one component, or all).
-    Install { only: Option<String> },
-    /// The watcher's next look. A look started before what is watched changed says nothing about it now.
-    Watch { round: u32 },
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComponentEvent {
     /// The automatic check (`enabled` is Help > Updates' setting) or a check the user asked for.
@@ -172,9 +163,10 @@ pub enum ComponentEvent {
     Install {
         id: Option<String>,
     },
-    /// What blocks installing now, as a sentence, or None.
+    /// What blocks installing now, as a sentence, or None. A look from an earlier `round` says nothing about what is
+    /// waited for now.
     BlockerProbed {
-        purpose: ProbePurpose,
+        round: u32,
         blocker: Option<String>,
     },
     /// One component's install finished: None, or why it failed in a sentence.
@@ -213,7 +205,7 @@ pub enum ComponentEffect {
     ProbeBlocker {
         ids: Vec<String>,
         after: Duration,
-        purpose: ProbePurpose,
+        round: u32,
     },
     /// Install one; answer [`ComponentEvent::Installed`], `Changed` or `BundleLost`.
     Install(UpdateItem),
@@ -233,9 +225,11 @@ pub struct ComponentUpdates {
     /// Counts what the watcher has been asked to look at, so an answer to an earlier question is dropped.
     watch_round: u32,
     blocker: String,
-    pending_id: Option<String>,
+    /// Something was in the way of the install that waits. Until the first look says so, nothing shows that it waits:
+    /// mostly it starts at once.
+    held_up: bool,
     check_user_asked: bool,
-    /// What the current download or install round still has to do, and what it set out to do.
+    /// What the current download or install still has to do, and what it (or the install that waits) is for.
     queue: Vec<String>,
     round: Vec<String>,
     /// A component changed since the check, so this round ends with a new one.
@@ -312,13 +306,8 @@ impl ComponentUpdates {
                 self.downloaded(&id, result, fx);
             }
             ComponentEvent::Install { id } => self.install(id, fx),
-            ComponentEvent::BlockerProbed { purpose: ProbePurpose::Install { only }, blocker } => {
-                self.install_probed(only, blocker, fx);
-            }
-            ComponentEvent::BlockerProbed { purpose: ProbePurpose::Watch { round }, blocker } => {
-                if round == self.watch_round {
-                    self.watch_tick(blocker, fx);
-                }
+            ComponentEvent::BlockerProbed { round, blocker } if round == self.watch_round => {
+                self.watch_tick(blocker, fx);
             }
             ComponentEvent::Installed { id, error }
                 if self.phase == P::Installing && self.queue.first() == Some(&id) =>
@@ -349,14 +338,15 @@ impl ComponentUpdates {
             ComponentEvent::BundleLost { id } if self.phase == P::Installing && self.queue.first() == Some(&id) => {
                 self.bundle_lost(&id, fx);
             }
-            ComponentEvent::Later => self.later(),
+            ComponentEvent::Later => self.later(fx),
             ComponentEvent::Dismiss => {
                 if self.phase == P::Installed {
-                    self.later();
+                    self.later(fx);
                 }
             }
             // A result for a phase that has moved on.
             ComponentEvent::BusyProbed(_)
+            | ComponentEvent::BlockerProbed { .. }
             | ComponentEvent::Checked { .. }
             | ComponentEvent::Downloaded { .. }
             | ComponentEvent::Installed { .. }
@@ -423,6 +413,7 @@ impl ComponentUpdates {
 
     fn download(&mut self, ids: Vec<String>, fx: &mut Vec<ComponentEffect>) {
         self.phase = ComponentPhase::Downloading;
+        self.round.clone_from(&ids);
         self.queue = ids;
         self.next_download(fx);
     }
@@ -449,26 +440,6 @@ impl ComponentUpdates {
         if failed { ComponentPhase::Failed } else { ComponentPhase::Ready }
     }
 
-    /// What's in the way of the install just asked for: it waits for that, or starts.
-    fn install_probed(&mut self, only: Option<String>, blocker: Option<String>, fx: &mut Vec<ComponentEffect>) {
-        if !matches!(self.phase, ComponentPhase::Ready | ComponentPhase::Failed) {
-            return;
-        }
-        let targets = self.install_targets(only.as_deref());
-        for item in self.items.iter_mut().filter(|i| targets.iter().any(|id| id == i.id())) {
-            item.state = ItemState::Ready;
-        }
-        let Some(blocker) = blocker else {
-            self.apply_installs(targets, fx);
-            return;
-        };
-        self.blocker.clone_from(&blocker);
-        self.status_text = blocker;
-        self.pending_id = only;
-        self.phase = ComponentPhase::Waiting;
-        self.start_watch(fx);
-    }
-
     fn install_targets(&self, only: Option<&str>) -> Vec<String> {
         self.items
             .iter()
@@ -491,15 +462,15 @@ impl ComponentUpdates {
             self.download(missing, fx);
             return;
         }
-        let ids = self.install_targets(id.as_deref());
-        if ids.is_empty() {
+        let targets = self.install_targets(id.as_deref());
+        if targets.is_empty() {
             return;
         }
-        fx.push(ComponentEffect::ProbeBlocker {
-            ids,
-            after: Duration::ZERO,
-            purpose: ProbePurpose::Install { only: id },
-        });
+        // It waits from here on, so Later stops it even before the first look has answered.
+        self.round = targets;
+        self.held_up = false;
+        self.phase = ComponentPhase::Waiting;
+        self.start_watch(fx);
     }
 
     /// Looks at what has to be free now, whatever the watcher was looking at before.
@@ -510,9 +481,9 @@ impl ComponentUpdates {
 
     /// While an install waits, only what it will replace counts; otherwise every update that is ready.
     fn look(&self, after: Duration, fx: &mut Vec<ComponentEffect>) {
-        let only = if self.phase == ComponentPhase::Waiting { self.pending_id.as_deref() } else { None };
-        let purpose = ProbePurpose::Watch { round: self.watch_round };
-        fx.push(ComponentEffect::ProbeBlocker { ids: self.install_targets(only), after, purpose });
+        let waiting = self.phase == ComponentPhase::Waiting;
+        let ids = if waiting { self.round.clone() } else { self.install_targets(None) };
+        fx.push(ComponentEffect::ProbeBlocker { ids, after, round: self.watch_round });
     }
 
     /// One turn of the C# `WatchAsync` loop.
@@ -522,23 +493,22 @@ impl ComponentUpdates {
             return;
         }
         self.blocker = blocker.clone().unwrap_or_default();
-        if self.phase == P::Waiting && blocker.is_none() {
-            let targets = self.install_targets(self.pending_id.clone().as_deref());
-            self.apply_installs(targets, fx);
-            return;
+        if self.phase == P::Waiting {
+            for item in self.items.iter_mut().filter(|i| self.round.iter().any(|id| id == i.id())) {
+                item.state = ItemState::Ready;
+            }
+            if blocker.is_none() {
+                self.phase = P::Installing;
+                self.queue.clone_from(&self.round);
+                self.next_install(fx);
+                return;
+            }
+            self.held_up = true;
+            self.status_text.clone_from(&self.blocker);
         }
         let after =
             if blocker.is_none() && self.phase == P::Ready { self.intervals.poll * 3 } else { self.intervals.poll };
         self.look(after, fx);
-    }
-
-    fn apply_installs(&mut self, targets: Vec<String>, fx: &mut Vec<ComponentEffect>) {
-        self.blocker.clear();
-        self.pending_id = None;
-        self.phase = ComponentPhase::Installing;
-        self.round.clone_from(&targets);
-        self.queue = targets;
-        self.next_install(fx);
     }
 
     fn next_install(&mut self, fx: &mut Vec<ComponentEffect>) {
@@ -580,7 +550,7 @@ impl ComponentUpdates {
 
     /// Later: the chip goes away until the next check (a waiting install stops waiting). After an install it is
     /// Close, which clears what was installed.
-    fn later(&mut self) {
+    fn later(&mut self, fx: &mut Vec<ComponentEffect>) {
         if self.phase == ComponentPhase::Installed {
             self.items.retain(|i| !i.is_installed());
             self.snoozed = false;
@@ -590,7 +560,11 @@ impl ComponentUpdates {
         self.snoozed = true;
         self.blocker.clear();
         if self.phase == ComponentPhase::Waiting {
+            self.status_text.clear();
             self.phase = self.resting();
+            if self.phase == ComponentPhase::Ready {
+                self.start_watch(fx);
+            }
         }
     }
 }

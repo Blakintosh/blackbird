@@ -190,9 +190,9 @@ impl ComponentIo {
                 });
                 send(ComponentEvent::Downloaded { id, result });
             }
-            ComponentEffect::ProbeBlocker { ids, after, purpose } => {
+            ComponentEffect::ProbeBlocker { ids, after, round } => {
                 self.waiter.wait(after);
-                send(ComponentEvent::BlockerProbed { purpose, blocker: self.blocker(&ids) });
+                send(ComponentEvent::BlockerProbed { round, blocker: self.blocker(&ids) });
             }
             ComponentEffect::Install(item) => send(self.install_if_free(&item)),
             ComponentEffect::Log(message) => self.log(&message),

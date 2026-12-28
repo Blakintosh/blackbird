@@ -1,6 +1,6 @@
 //! Reading a package, and checking it against the Mod Tools folder without changing anything.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -127,7 +127,7 @@ pub(crate) fn read(package: &Path, activity: &Activity, unpack: Option<&Path>) -
         if let Some(gdt) = is_gdt.then(|| Gdt::parse(decode(&bytes))).flatten() {
             gdts.insert(path.clone(), gdt);
         }
-        files.push(Layer { owner: Owner::User, path, sha256, modified });
+        files.push(Layer { owner: Owner::User, path, sha256, modified, parents: BTreeSet::new() });
         sizes.push(size);
         Ok(())
     })?;

@@ -1,4 +1,6 @@
 use super::*;
+use crate::files::DraftFiles;
+use crate::prepare::{Upload, prepare_upload};
 use crate::steam::EResult;
 
 fn ready() -> PublishFlow {
@@ -60,7 +62,7 @@ fn a_project_that_changed_since_publish_opened_isnt_uploaded() {
     assert!(flow.is_uploading(), "the form is locked while the project is looked at");
     let effects = flow.update(Event::Rechecked { blockers: 1 });
     assert_eq!(effects, [Effect::Finished("Couldn't publish Demo to the Workshop.".into())]);
-    assert!(matches!(flow.state(), PublishState::Failed { step: Step::Check, .. }));
+    assert!(matches!(flow.state(), PublishState::Failed { .. }));
     assert!(!flow.can_publish());
     flow.update(Event::ChecksChanged { blockers: 0, busy: None, pulling: false });
     assert_eq!(begin(&mut flow, None), [Effect::StartSteam]);
@@ -132,11 +134,8 @@ fn bb_ws_flow_steam_down_fails_at_connect_and_retry_resumes() {
     assert_eq!(
         flow.state(),
         &PublishState::Failed {
-            step: Step::Connect,
             error: "Steam isn't running, so nothing was uploaded. Start Steam and sign in, then try again.".into(),
             detail: Some("SteamAPI.Init() returned false.".into()),
-            retryable: true,
-            stopped: false,
         }
     );
     assert!(flow.can_publish());
@@ -144,43 +143,31 @@ fn bb_ws_flow_steam_down_fails_at_connect_and_retry_resumes() {
 }
 
 #[test]
-fn bb_ws_02_flow_create_timeout_then_retry_creates_under_the_same_key() {
-    let mut flow = ready();
-    begin(&mut flow, None);
-    flow.update(started());
-    flow.update(Event::Created(Err(CreateError::TimedOut)));
-    let PublishState::Failed { step, error, retryable, stopped, .. } = flow.state().clone() else { unreachable!() };
-    assert_eq!((step, retryable, stopped), (Step::CreateItem, true, false));
-    assert_eq!(
-        error,
-        "Steam didn't confirm the new Workshop item in time. It may still have been created; publishing this version again uses it instead of creating another."
-    );
-    // The actor returns the pending item for the same key.
-    begin(&mut flow, None);
-    assert_eq!(flow.update(started()), [Effect::CreateItem { pending_key: "mod:demo|stable".into() }]);
-    assert_eq!(flow.update(created(9)), [Effect::Prepare { file_id: 9 }]);
-}
-
-#[test]
 fn bb_ws_flow_upload_failure_after_create_resumes_with_the_item() {
     let mut flow = ready();
     begin(&mut flow, None);
     flow.update(started());
-    flow.update(created(9));
-    flow.update(Event::Prepared(Ok(())));
+    // The Prepare effect puts the new ID in the version that's going up, and saves it.
+    let dir = tempfile::tempdir().unwrap();
+    let zone = dir.path().join("demo").join("zone");
+    let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+    let mut upload = Upload { profile_id: profiles.active().id.clone(), item: profiles.active().item() };
+    let effects = flow.update(created(9));
+    let [Effect::Prepare { file_id }] = effects[..] else { unreachable!("{effects:?}") };
+    upload.assign(file_id, &mut profiles);
+    let prepared = prepare_upload(&draft, profiles, upload.item);
+    flow.update(Event::Prepared(prepared.and_then(|p| p.item).map(drop)));
     flow.update(Event::Uploaded(Ok(UpdateResult::of(EResult::FAIL))));
     assert_eq!(
         flow.state(),
         &PublishState::Failed {
-            step: Step::Upload,
             error: "The upload to Workshop item 9 didn't finish. Steam returned an error (Fail).".into(),
             detail: Some("k_EResultFail".into()),
-            retryable: true,
-            stopped: false,
         }
     );
-    // The Prepare effect saved ID 9 into the draft, so publishing again passes it and skips the create.
-    begin(&mut flow, Some(9));
+    // Publishing again, even after a restart, takes the item from there and skips the create.
+    let (_, mut reopened) = DraftFiles::open(&zone).unwrap();
+    begin(&mut flow, reopened.active().item().published_file_id());
     assert_eq!(flow.update(started()), [Effect::Prepare { file_id: 9 }]);
 }
 
@@ -194,14 +181,14 @@ fn bb_ws_flow_every_failure_text() {
         flow
     };
     let error_of = |flow: &PublishFlow| match flow.state() {
-        PublishState::Failed { error, retryable, stopped, .. } => (error.clone(), *retryable, *stopped),
+        PublishState::Failed { error, .. } => error.clone(),
         other => unreachable!("{other:?}"),
     };
 
     let mut flow = run_to_upload();
     flow.update(Event::Uploaded(Ok(UpdateResult { timed_out: true, ..UpdateResult::of(EResult::TIMEOUT) })));
     assert_eq!(
-        error_of(&flow).0,
+        error_of(&flow),
         "Steam hasn't confirmed the upload after 30 minutes, and may still finish it. Building and publishing unlock when it does. If it never does, check the Workshop page and restart Blackbird."
     );
 
@@ -210,15 +197,12 @@ fn bb_ws_flow_every_failure_text() {
         rejected_field: Some("thumbnail"),
         ..UpdateResult::of(EResult::INVALID_PARAM)
     })));
-    assert_eq!(
-        error_of(&flow),
-        ("Steam refused the thumbnail, so nothing was uploaded. Check it, then try again.".into(), false, false)
-    );
+    assert_eq!(error_of(&flow), "Steam refused the thumbnail, so nothing was uploaded. Check it, then try again.");
 
     let mut flow = run_to_upload();
     flow.update(Event::Uploaded(Err(UpdateError::PreviewQuery)));
     assert_eq!(
-        error_of(&flow).0,
+        error_of(&flow),
         "Steam didn't say which gallery images the Workshop item already has, so nothing was uploaded. Try again."
     );
 
@@ -231,8 +215,17 @@ fn bb_ws_flow_every_failure_text() {
         result: EResult::NOT_LOGGED_ON,
     })));
     assert_eq!(
-        error_of(&flow).0,
+        error_of(&flow),
         "Steam didn't create the Workshop item, so nothing was uploaded. Steam isn't signed in. Sign in to Steam, then try again."
+    );
+
+    let mut flow = ready();
+    begin(&mut flow, None);
+    flow.update(started());
+    flow.update(Event::Created(Err(CreateError::TimedOut)));
+    assert_eq!(
+        error_of(&flow),
+        "Steam didn't confirm the new Workshop item in time. It may still have been created; publishing this version again uses it instead of creating another."
     );
 
     let mut flow = ready();
@@ -242,7 +235,7 @@ fn bb_ws_flow_every_failure_text() {
     flow.update(Event::Prepared(Err(PrepareFailure::from(&corrupt))));
     assert_eq!(
         error_of(&flow),
-        ("Nothing was uploaded. workshop.json isn't valid JSON, so Blackbird won't overwrite it. Fix or delete it, then try again.".into(), false, false)
+        "Nothing was uploaded. workshop.json isn't valid JSON, so Blackbird won't overwrite it. Fix or delete it, then try again."
     );
     let stuck = crate::files::WorkshopFileError::StillInZone { name: "workshop_media".into() };
     assert_eq!(
@@ -262,7 +255,7 @@ fn bb_ws_09_cancel_stops_each_step() {
         flow.update(Event::Created(Err(CreateError::Cancelled))),
         [Effect::Finished("Stopped publishing Demo.".into())]
     );
-    assert!(matches!(flow.state(), PublishState::Failed { step: Step::CreateItem, stopped: true, error, .. }
+    assert!(matches!(flow.state(), PublishState::Failed { error, .. }
         if error.starts_with("Stopped while Steam was creating the Workshop item.")));
 
     // While uploading.
@@ -273,7 +266,7 @@ fn bb_ws_09_cancel_stops_each_step() {
     assert_eq!(flow.update(Event::Cancel), [Effect::CancelSteam]);
     flow.update(Event::Uploaded(Err(UpdateError::StillFinishing)));
     assert!(
-        matches!(flow.state(), PublishState::Failed { step: Step::Upload, stopped: true, error, .. } if error.contains("Steam can't cancel an upload it has started"))
+        matches!(flow.state(), PublishState::Failed { error, .. } if error.contains("Steam can't cancel an upload it has started"))
     );
 
     // While connecting or preparing: no Steam call to cancel; the next answer stops the run.
@@ -281,7 +274,7 @@ fn bb_ws_09_cancel_stops_each_step() {
     begin(&mut flow, Some(3));
     assert!(flow.update(Event::Cancel).is_empty());
     flow.update(started());
-    assert!(matches!(flow.state(), PublishState::Failed { step: Step::Connect, stopped: true, error, .. }
+    assert!(matches!(flow.state(), PublishState::Failed { error, .. }
         if error == "Stopped before anything was uploaded."));
 
     // Not uploading: Cancel does nothing.

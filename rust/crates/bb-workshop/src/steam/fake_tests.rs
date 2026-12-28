@@ -104,9 +104,10 @@ fn bb_ws_02_create_survives_a_timeout_and_a_retry_reuses_the_item() {
     assert_eq!(control.creates(), 1, "the retry reused the pending item");
     assert_eq!(control.log()[1], "CreateItem 311210", "items belong to Black Ops III's Workshop");
 
-    // Another version gets its own item; the used-up key creates afresh.
+    // Another version gets its own item, which can be uploaded to; the used-up key creates afresh.
     control.set_create_outcome(FakeOutcome::Answer(EResult::OK));
     assert_eq!(steam.create_item("mod:demo|canary", Cancel::new()).recv_blocking().unwrap().unwrap().file_id, 1001);
+    assert!(steam.update_item(request(1001), None, Cancel::new()).recv_blocking().unwrap().unwrap().succeeded());
     assert_eq!(steam.create_item(key, Cancel::new()).recv_blocking().unwrap().unwrap().file_id, 1002);
 }
 

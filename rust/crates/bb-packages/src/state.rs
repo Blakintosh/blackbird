@@ -53,6 +53,10 @@ pub(crate) struct Layer {
     pub sha256: String,
     /// When its author last changed it, in seconds since 1970.
     pub modified: u64,
+    /// In the user's edit of a GDT: assets that are only there because changed ones derive from them. Any other source
+    /// goes before it for these.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub parents: BTreeSet<Key>,
 }
 
 impl Layer {
@@ -77,7 +81,7 @@ pub(crate) struct State {
     /// GDTs are merged asset by asset, and later ones win. Their texts are always in the store, without the
     /// assets the user deleted.
     pub gdts: Vec<Layer>,
-    /// Assets in the packages that the user's own GDTs define.
+    /// Assets in the packages that the user's own GDTs defined at the last change.
     pub elsewhere: BTreeSet<Key>,
     /// The file moves of a change that hasn't finished.
     pub change: Vec<Step>,
@@ -126,7 +130,10 @@ impl State {
     pub fn clean(&self, tools: &Path) {
         let waiting = self.files.values().flat_map(|layers| {
             let live = layers.last().map(|l| l.sha256.as_str()).unwrap_or_default();
-            layers.iter().filter(move |l| l.sha256 != live).map(|l| stored(tools, &l.path, &l.sha256))
+            layers.iter().filter_map(move |l| match l.owner {
+                Owner::User => Some(original(tools, l)),
+                _ => (l.sha256 != live).then(|| stored(tools, &l.path, &l.sha256)),
+            })
         });
         let needed: HashSet<PathBuf> = waiting.chain(self.gdts.iter().map(|l| stored_gdt(tools, l))).collect();
         for entry in fs::read_dir(store(tools)).into_iter().flatten().flatten() {
@@ -149,6 +156,12 @@ pub(crate) fn store(tools: &Path) -> PathBuf {
 pub(crate) fn stored(tools: &Path, path: &str, sha256: &str) -> PathBuf {
     let name = Sha256::digest(format!("{}\n{sha256}", path.to_lowercase()));
     store(tools).join(format!("{name:x}"))
+}
+
+/// Where the user's original of a file is, for as long as a package has that file. It's kept even while it is also the
+/// one in the Mod Tools folder, as the user can change it there.
+pub(crate) fn original(tools: &Path, layer: &Layer) -> PathBuf {
+    stored(tools, &layer.path, &layer.sha256).with_extension("original")
 }
 
 /// Where a GDT's text is, as its owner made it.

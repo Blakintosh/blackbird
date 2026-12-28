@@ -13,7 +13,7 @@ use crate::change::{Step, commit};
 use crate::duplicates;
 use crate::gdt::{Block, Gdt, Key, Merge, Settled, Source, decode, encode};
 use crate::inspect::{Contents, FileState, hash, hash_bytes};
-use crate::state::{Layer, Owner, Package, State, stored, stored_gdt};
+use crate::state::{Layer, Owner, Package, State, original, store, stored, stored_gdt};
 
 /// Which version to use when a package and the Mod Tools have different ones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,6 +58,8 @@ pub struct Removal {
     pub kept: Vec<String>,
     /// Where the originals of `kept` files are, when there were any.
     pub backups: Option<PathBuf>,
+    /// Files whose earlier version should be back or in `backups`, but the copy Blackbird kept is gone.
+    pub missing: Vec<String>,
 }
 
 /// A GDT as the packages left it, and as it is now.
@@ -103,10 +105,14 @@ impl<'a> Plan<'a> {
             shared: Vec::new(),
             duplicates: Vec::new(),
         };
+        // Edits are taken from the files again, where they are now.
+        let (edits, sources): (Vec<_>, Vec<_>) = plan.sources.into_iter().partition(Source::is_edit);
+        plan.sources = sources;
+        let edited: HashSet<&Key> = edits.iter().flat_map(Source::own).collect();
         for (key, (path, expected)) in expected {
             let text = read(&join(tools, &path))?;
-            if text.as_ref() != Some(&expected) {
-                plan.keep_edits(&path, &expected, text.as_deref())?;
+            if !edits.is_empty() || text.as_ref() != Some(&expected) {
+                plan.keep_edits(&path, &expected, text.as_deref(), &edited)?;
             }
             plan.saw(&path, text.as_ref().map(|t| hash_bytes(&encode(t))).as_deref());
             plan.gdts.insert(key, LiveGdt { path, expected: Some(expected), text });
@@ -125,25 +131,17 @@ impl<'a> Plan<'a> {
         hash_bytes(self.seen.join("\n").as_bytes())
     }
 
-    /// Assets the user changed, added or deleted in a GDT stay that way.
-    fn keep_edits(&mut self, path: &str, expected: &str, text: Option<&str>) -> Result<()> {
+    /// Assets the user changed, added or deleted in a GDT stay that way. `before` are those they had changed already.
+    fn keep_edits(&mut self, path: &str, expected: &str, text: Option<&str>, before: &HashSet<&Key>) -> Result<()> {
         let ours: HashMap<Key, String> =
             Gdt::parse(expected.to_owned()).into_iter().flat_map(|g| g.blocks).map(|b| (b.key, b.content)).collect();
-        let is_old = |s: &Source| s.is_edit() && s.layer.path.eq_ignore_ascii_case(path);
         let Some(text) = text else {
             // Other GDTs still get their own copies of what was in it.
-            self.sources.retain(|s| !is_old(s));
             return self.forget(&ours.into_keys().collect(), |s| s.layer.path.eq_ignore_ascii_case(path));
         };
         let Some(live) = Gdt::parse(text.to_owned()) else {
             bail!("{path} was changed and can't be read any more. Fix or delete it first");
         };
-        let before: HashSet<Key> = self
-            .sources
-            .iter()
-            .filter(|s| is_old(s))
-            .flat_map(|s| s.gdt.blocks.iter().map(|b| b.key.clone()))
-            .collect();
         let edited: HashSet<Key> = live
             .blocks
             .iter()
@@ -152,7 +150,6 @@ impl<'a> Plan<'a> {
             .collect();
         let left: HashSet<&Key> = live.blocks.iter().map(|b| &b.key).collect();
         let deleted = ours.into_keys().filter(|k| !left.contains(k)).collect();
-        self.sources.retain(|s| !is_old(s));
         self.forget(&deleted, |s| !s.is_edit())?;
         if let Some(gdt) = live.only(&edited) {
             let sha256 = hash_bytes(&encode(&gdt.text));
@@ -161,6 +158,7 @@ impl<'a> Plan<'a> {
                 path: path.to_owned(),
                 sha256,
                 modified: modified(&join(self.tools, path)),
+                parents: gdt.blocks.iter().map(|b| b.key.clone()).filter(|k| !edited.contains(k)).collect(),
             };
             self.sources.push(Source { layer, gdt: Rc::new(gdt) });
         }
@@ -200,6 +198,7 @@ impl<'a> Plan<'a> {
                     path: path.to_owned(),
                     sha256: sha256.clone(),
                     modified: modified(&target),
+                    parents: BTreeSet::new(),
                 });
             }
             Some(_) => {}
@@ -239,7 +238,7 @@ impl<'a> Plan<'a> {
         }
         self.add_gdts(&gdts, prefer, is_previous)?;
         for id in previous {
-            self.remove(id)?;
+            self.take_out(id)?;
         }
         self.state.packages.push(package.clone());
         Ok(package)
@@ -294,6 +293,7 @@ impl<'a> Plan<'a> {
                 path: path.to_owned(),
                 sha256: hash_bytes(&encode(text)),
                 modified: modified(&target),
+                parents: BTreeSet::new(),
             };
             place(&mut self.sources, Source { layer, gdt: Rc::new(gdt) }, Prefer::Newest, 0);
         }
@@ -308,11 +308,7 @@ impl<'a> Plan<'a> {
 
         let assets: BTreeMap<&Key, &Block> =
             gdts.iter().flat_map(|s| &s.gdt.blocks).map(|block| (&block.key, block)).collect();
-        let managed = self.gdts.keys().cloned().collect();
-        let found = duplicates::find(self.tools, &assets.keys().map(|k| (*k).clone()).collect(), &managed)?;
-        self.seen.extend(found.iter().map(|asset| format!("{asset:?}")));
-        self.state.elsewhere.retain(|k| !assets.contains_key(k));
-        self.state.elsewhere.extend(found.iter().map(|(key, _)| key.clone()));
+        let found = self.find_elsewhere(gdts)?;
 
         let with = |prefer| {
             let mut sources = self.sources.clone();
@@ -335,14 +331,22 @@ impl<'a> Plan<'a> {
             }
         }
 
-        let edits = self.sources.iter().filter(|s| s.is_edit());
-        let edited: Vec<(Key, String)> = edits
-            .flat_map(|s| s.gdt.blocks.iter().map(|b| (b.key.clone(), s.layer.path.clone())))
-            .filter(|(key, _)| assets.contains_key(key))
+        // Edits in a GDT the update leaves to the user keep their parents too.
+        let users: HashSet<String> = choices[0].1.users.iter().map(|s| s.layer.key()).collect();
+        let edited: Vec<(Key, String)> = self
+            .sources
+            .iter()
+            .filter(|s| s.is_edit())
+            .flat_map(|s| s.gdt.blocks.iter().map(move |b| (s, &b.key)))
+            .filter(|(s, key)| {
+                assets.contains_key(key) && (users.contains(&s.layer.key()) || s.own().any(|k| k == *key))
+            })
+            .map(|(s, key)| (key.clone(), s.layer.path.clone()))
             .collect();
         let is_edited: HashSet<Key> = edited.iter().map(|(key, _)| key.clone()).collect();
         self.duplicates = found
             .into_iter()
+            .filter(|(key, _)| assets.contains_key(key))
             .chain(edited)
             .map(|(key, file)| {
                 let is_out = |merge: &Merge| merge.left_out.contains(&key) || is_edited.contains(&key);
@@ -354,7 +358,23 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
+    /// Finds which assets of the packages, with those in `added`, the user's own GDTs define now.
+    fn find_elsewhere(&mut self, added: &[Source]) -> Result<Vec<(Key, String)>> {
+        let packages = self.sources.iter().chain(added).filter(|s| s.layer.is_package());
+        let wanted = packages.flat_map(|s| s.gdt.blocks.iter().map(|b| b.key.clone())).collect();
+        let found = duplicates::find(self.tools, &wanted, &self.gdts.keys().cloned().collect())?;
+        self.seen.extend(found.iter().map(|asset| format!("{asset:?}")));
+        self.state.elsewhere = found.iter().map(|(key, _)| key.clone()).collect();
+        Ok(found)
+    }
+
     pub fn remove(&mut self, id: u32) -> Result<()> {
+        self.take_out(id)?;
+        self.find_elsewhere(&[])?;
+        Ok(())
+    }
+
+    fn take_out(&mut self, id: u32) -> Result<()> {
         let index =
             self.state.packages.iter().position(|p| p.id == id).context("That package isn't installed any more")?;
         let package = self.state.packages.remove(index);
@@ -375,7 +395,7 @@ impl<'a> Plan<'a> {
     pub fn commit(mut self, backups: &Path) -> Result<Removal> {
         let mut steps = Vec::new();
         let mut removal = Removal::default();
-        let originals = self.file_steps(&mut steps, &mut removal);
+        let originals = self.file_steps(&mut steps, &mut removal)?;
         self.gdt_steps(&mut steps, &mut removal)?;
         for source in &self.sources {
             let path = stored_gdt(self.tools, &source.layer);
@@ -384,8 +404,6 @@ impl<'a> Plan<'a> {
             }
         }
         self.state.gdts = self.sources.iter().map(|s| s.layer.clone()).collect();
-        let used: HashSet<&Key> = self.sources.iter().flat_map(|s| s.gdt.blocks.iter().map(|b| &b.key)).collect();
-        self.state.elsewhere.retain(|k| used.contains(k));
         removal.backups = (!originals.is_empty()).then(|| backups.to_path_buf());
 
         let tools = self.tools;
@@ -393,7 +411,7 @@ impl<'a> Plan<'a> {
             for layer in &originals {
                 let to = join(backups, &layer.path);
                 fs::create_dir_all(to.parent().unwrap_or(backups))
-                    .and_then(|()| fs::copy(stored(tools, &layer.path, &layer.sha256), &to))
+                    .and_then(|()| fs::copy(original(tools, layer), &to))
                     .with_context(|| format!("Couldn't write {}", to.display()))?;
             }
             Ok(())
@@ -402,24 +420,44 @@ impl<'a> Plan<'a> {
     }
 
     /// Returns the user's originals of files that stay as they are now.
-    fn file_steps(&mut self, steps: &mut Vec<Step>, removal: &mut Removal) -> Vec<Layer> {
+    fn file_steps(&mut self, steps: &mut Vec<Step>, removal: &mut Removal) -> Result<Vec<Layer>> {
         let mut originals = Vec::new();
         for (key, (path, from)) in &self.live {
-            let layers = self.state.files.remove(key).unwrap_or_default();
+            let mut layers = self.state.files.remove(key).unwrap_or_default();
+            let mut is_missing = false;
+            while let Some(last) = layers.last()
+                && from.as_ref() != Some(&last.sha256)
+                && !fetch(self.tools, last)?
+            {
+                // A package's version isn't kept once the user has changed it, so it's no loss when they delete that.
+                is_missing |= from.is_some() || !last.is_package();
+                layers.pop();
+            }
+            if is_missing {
+                removal.missing.push(path.clone());
+            }
             let last = layers.last().cloned();
             let to = last.as_ref().map(|l| l.sha256.clone());
             if *from != to {
                 let touch = from.is_some() && last.as_ref().is_some_and(Layer::is_package);
                 steps.push(Step { path: path.clone(), from: from.clone(), to, touch });
             }
+            let user = layers.iter().find(|l| l.owner == Owner::User);
             if layers.iter().any(Layer::is_package) {
+                if let Some(user) = user.filter(|l| from.as_ref() == Some(&l.sha256)) {
+                    keep_original(self.tools, user)?;
+                }
                 self.state.files.insert(key.clone(), layers);
             } else if let Some(last) = last.filter(|l| l.owner == Owner::Edit) {
                 removal.kept.push(path.clone());
-                originals.extend(layers.into_iter().find(|l| l.owner == Owner::User && l.sha256 != last.sha256));
+                match user.filter(|l| l.sha256 != last.sha256) {
+                    Some(user) if original(self.tools, user).exists() => originals.push(user.clone()),
+                    Some(_) => removal.missing.push(path.clone()),
+                    None => {}
+                }
             }
         }
-        originals
+        Ok(originals)
     }
 
     fn gdt_steps(&mut self, steps: &mut Vec<Step>, removal: &mut Removal) -> Result<()> {
@@ -454,6 +492,28 @@ impl<'a> Plan<'a> {
         }
         Ok(())
     }
+}
+
+/// Gets a version ready to move into the Mod Tools folder. False when its copy is gone.
+fn fetch(tools: &Path, layer: &Layer) -> Result<bool> {
+    let to = stored(tools, &layer.path, &layer.sha256);
+    let kept = original(tools, layer);
+    if !to.exists() && layer.owner == Owner::User && kept.exists() {
+        fs::copy(&kept, &to).with_context(|| format!("Couldn't write {}", to.display()))?;
+    }
+    Ok(to.exists())
+}
+
+/// Copies the user's file to the store before a package can replace it.
+fn keep_original(tools: &Path, layer: &Layer) -> Result<()> {
+    let to = original(tools, layer);
+    if to.exists() {
+        return Ok(());
+    }
+    let copy = store(tools).join("copying");
+    fs::copy(join(tools, &layer.path), &copy).with_context(|| format!("Couldn't keep a copy of {}", layer.path))?;
+    ensure!(hash(&copy)? == layer.sha256, "{} was changed while this ran. Save your work and try again", layer.path);
+    fs::rename(&copy, &to).with_context(|| format!("Couldn't write {}", to.display()))
 }
 
 /// Where a file's new layer goes. Only on top is it the one that's used. It never goes under what the version it

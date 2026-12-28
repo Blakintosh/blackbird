@@ -1,7 +1,7 @@
 //! The publish flow as a reducer (C# `RunPublishFromDialogAsync` and the upload half of `PublishDialogViewModel`).
 //!
 //! `Preflight` → `Ready` → `Checking` → `Connecting` → `CreatingItem` → `Preparing` → `Uploading(stage, %)` → `Published`. Any
-//! step can end in `Failed(step, error, retryable)`. Publishing again from `Failed` resumes: the created item's ID
+//! step can end in `Failed(error)`. Publishing again from `Failed` resumes: the created item's ID
 //! was saved to the draft before the upload, so the create is skipped, and a create that timed out is picked up by
 //! the Steam actor under the same `projectKey|profileId` key (BB-WS-02). The reducer does no IO; the host runs the
 //! [`Effect`]s and feeds the answers back as [`Event`]s.
@@ -9,21 +9,6 @@
 use crate::files::WorkshopFileError;
 use crate::model::Visibility;
 use crate::steam::{CreateError, CreateResult, UpdateError, UpdateResult, UploadProgress, UploadStage};
-
-/// The step a failure happened in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Step {
-    /// Looking at the project again, now nothing else can change it.
-    Check,
-    /// Starting Steam.
-    Connect,
-    /// Creating the Workshop item.
-    CreateItem,
-    /// Saving the draft and clearing Blackbird's files out of `zone`.
-    Prepare,
-    /// The upload.
-    Upload,
-}
 
 /// Where the dialog is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,16 +49,10 @@ pub enum PublishState {
     },
     /// Back to editing with the draft intact and the reason inline.
     Failed {
-        /// Where it stopped.
-        step: Step,
         /// The line the user reads.
         error: String,
         /// The tooltip (Steam's words, the raw error).
         detail: Option<String>,
-        /// Publishing again may work as things stand; false when something must be fixed first.
-        retryable: bool,
-        /// The user stopped it.
-        stopped: bool,
     },
 }
 
@@ -131,8 +110,6 @@ pub struct PrepareFailure {
     pub message: String,
     /// The raw error.
     pub detail: String,
-    /// False when a file must be fixed first (a corrupt Workshop file).
-    pub retryable: bool,
     /// Somebody else changed the draft's files: the user chooses whose to keep.
     pub changed_outside: bool,
 }
@@ -142,7 +119,6 @@ impl From<&WorkshopFileError> for PrepareFailure {
         Self {
             message: error.to_string(),
             detail: error.detail(),
-            retryable: !matches!(error, WorkshopFileError::Corrupt { .. } | WorkshopFileError::ChangedOutside),
             changed_outside: matches!(error, WorkshopFileError::ChangedOutside),
         }
     }
@@ -269,25 +245,15 @@ impl PublishFlow {
         }
     }
 
-    fn fail(
-        &mut self,
-        step: Step,
-        error: impl Into<String>,
-        detail: Option<String>,
-        retryable: bool,
-        stopped: bool,
-    ) -> Vec<Effect> {
-        self.state = PublishState::Failed { step, error: error.into(), detail, retryable, stopped };
-        let line = if stopped {
-            format!("Stopped publishing {}.", self.name)
-        } else {
-            format!("Couldn't publish {} to the Workshop.", self.name)
-        };
-        vec![Effect::Finished(line)]
+    fn fail(&mut self, error: impl Into<String>, detail: Option<String>) -> Vec<Effect> {
+        self.state = PublishState::Failed { error: error.into(), detail };
+        vec![Effect::Finished(format!("Couldn't publish {} to the Workshop.", self.name))]
     }
 
-    fn stopped(&mut self, step: Step) -> Vec<Effect> {
-        self.fail(step, UpdateError::Cancelled.to_string(), None, true, true)
+    /// The user stopped it.
+    fn stopped(&mut self, error: impl Into<String>) -> Vec<Effect> {
+        self.state = PublishState::Failed { error: error.into(), detail: None };
+        vec![Effect::Finished(format!("Stopped publishing {}.", self.name))]
     }
 
     /// Applies an event; returns what to do next.
@@ -318,11 +284,13 @@ impl PublishFlow {
                 self.resume_id = file_id;
                 vec![Effect::Recheck]
             }
-            (Event::Rechecked { .. }, PublishState::Checking) if self.cancel_requested => self.stopped(Step::Check),
+            (Event::Rechecked { .. }, PublishState::Checking) if self.cancel_requested => {
+                self.stopped(UpdateError::Cancelled.to_string())
+            }
             (Event::Rechecked { blockers }, PublishState::Checking) => {
                 self.blockers = blockers;
                 if blockers > 0 {
-                    return self.fail(Step::Check, CHANGED, None, false, false);
+                    return self.fail(CHANGED, None);
                 }
                 self.state = PublishState::Connecting;
                 vec![Effect::StartSteam]
@@ -337,14 +305,8 @@ impl PublishFlow {
             (Event::SteamStarted { ok, detail }, PublishState::Connecting) => self.connected(ok, detail),
             (Event::Created(result), PublishState::CreatingItem) => self.created(result),
             (Event::Prepared(result), PublishState::Preparing { file_id }) => match result {
-                Err(failure) => self.fail(
-                    Step::Prepare,
-                    format!("Nothing was uploaded. {}", failure.message),
-                    Some(failure.detail),
-                    failure.retryable,
-                    false,
-                ),
-                Ok(()) if self.cancel_requested => self.stopped(Step::Prepare),
+                Err(failure) => self.fail(format!("Nothing was uploaded. {}", failure.message), Some(failure.detail)),
+                Ok(()) if self.cancel_requested => self.stopped(UpdateError::Cancelled.to_string()),
                 Ok(()) => {
                     self.state = PublishState::Uploading { file_id, stage: UploadStage::Preparing, percent: None };
                     vec![Effect::Upload { file_id }]
@@ -361,10 +323,10 @@ impl PublishFlow {
 
     fn connected(&mut self, ok: bool, detail: String) -> Vec<Effect> {
         if !ok {
-            return self.fail(Step::Connect, NOT_RUNNING, (!detail.trim().is_empty()).then_some(detail), true, false);
+            return self.fail(NOT_RUNNING, (!detail.trim().is_empty()).then_some(detail));
         }
         if self.cancel_requested {
-            return self.stopped(Step::Connect);
+            return self.stopped(UpdateError::Cancelled.to_string());
         }
         match self.resume_id {
             Some(file_id) => {
@@ -382,52 +344,36 @@ impl PublishFlow {
         match result {
             Ok(created) if created.file_id != 0 => {
                 self.needs_legal_agreement = created.needs_legal_agreement;
-                self.resume_id = Some(created.file_id);
                 self.state = PublishState::Preparing { file_id: created.file_id };
                 vec![Effect::Prepare { file_id: created.file_id }]
             }
             Ok(refused) => self.fail(
-                Step::CreateItem,
                 format!(
                     "Steam didn't create the Workshop item, so nothing was uploaded. {}",
                     refused.result.describe()
                 ),
                 None,
-                true,
-                false,
             ),
-            Err(error) => {
-                let stopped = error == CreateError::Cancelled;
-                self.fail(Step::CreateItem, error.to_string(), None, true, stopped)
-            }
+            Err(CreateError::Cancelled) => self.stopped(CreateError::Cancelled.to_string()),
+            Err(error) => self.fail(error.to_string(), None),
         }
     }
 
     fn uploaded(&mut self, file_id: u64, result: Result<UpdateResult, UpdateError>) -> Vec<Effect> {
         match result {
-            Err(error) => {
-                let stopped = matches!(error, UpdateError::Cancelled | UpdateError::StillFinishing);
-                self.fail(Step::Upload, error.to_string(), None, true, stopped)
-            }
+            Err(error @ (UpdateError::Cancelled | UpdateError::StillFinishing)) => self.stopped(error.to_string()),
+            Err(error) => self.fail(error.to_string(), None),
             Ok(update) if update.succeeded() => {
                 let needs_legal_agreement = self.needs_legal_agreement || update.needs_legal_agreement;
                 self.state = PublishState::Published { file_id, needs_legal_agreement };
                 vec![Effect::ClearChangelog, Effect::Finished(format!("Published {} to the Workshop.", self.name))]
             }
-            Ok(update) if update.timed_out => self.fail(Step::Upload, UPLOAD_TIMED_OUT, None, true, false),
-            Ok(UpdateResult { rejected_field: Some(field), .. }) => self.fail(
-                Step::Upload,
-                format!("Steam refused the {field}, so nothing was uploaded. Check it, then try again."),
-                None,
-                false,
-                false,
-            ),
+            Ok(update) if update.timed_out => self.fail(UPLOAD_TIMED_OUT, None),
+            Ok(UpdateResult { rejected_field: Some(field), .. }) => self
+                .fail(format!("Steam refused the {field}, so nothing was uploaded. Check it, then try again."), None),
             Ok(update) => self.fail(
-                Step::Upload,
                 format!("The upload to Workshop item {file_id} didn't finish. {}", update.result.describe()),
                 Some(format!("k_EResult{}", update.result.name())),
-                true,
-                false,
             ),
         }
     }

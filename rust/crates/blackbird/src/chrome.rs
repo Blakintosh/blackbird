@@ -186,6 +186,7 @@ pub fn status_bar(bench: &Workbench, cx: &App) -> impl IntoElement {
     let activity = build.activity();
     let status = match (&activity, message) {
         (Some(a), _) => a.clone(),
+        (None, _) if bench.planning => crate::builds::PLANNING.to_string(),
         (None, Some(m)) => m.to_string(),
         (None, None) if store.is_empty() => "Ready".to_string(),
         (None, None) => format!("{} lines", bb_core::log::group(store.total())),

@@ -9,9 +9,7 @@ expect role:button "Compiler: Crucible"
 click role:checkbox "Compile"
 expect role:checkbox "Compile" | checked
 key ctrl-b
-timeout 20000
 expect role:status | value ~ Processing brushes
-timeout 3000
 click role:button "Cancel"
 expect role:status | value ~ Build cancelled
 

@@ -170,7 +170,7 @@ fn component_flyout(updates: &Entity<Updates>, cx: &mut App) -> impl IntoElement
         .shows_progress()
         .then(|| ProgressLine::new((!comps.is_progress_indeterminate()).then(|| fraction(comps.progress()))));
     let notes = comps.shows_notes().then(|| {
-        vstack().gap(Space::S2).children(comps.items().iter().filter(|i| !i.is_installed()).map(|item| {
+        vstack().gap(Space::S2).children(comps.shown().into_iter().map(|item| {
             let link = item.notes_link().map(str::to_string);
             vstack()
                 .gap(Space::S0_5)

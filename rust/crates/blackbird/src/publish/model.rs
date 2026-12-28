@@ -9,7 +9,7 @@ use std::time::Duration;
 use bb_services::lease::{Held, ToolsLease, Work};
 use bb_services::writes;
 use bb_workshop::bbcode::{self, PreviewLine};
-use bb_workshop::files::{self, DraftFiles};
+use bb_workshop::files::{DraftFiles, MovedMedia, Saved};
 use bb_workshop::flow::{Event, PrepareFailure, PublishFlow};
 use bb_workshop::form::{self, WORKSHOP_TAGS};
 use bb_workshop::model::{Profile, Profiles, Visibility, WorkshopItem};
@@ -475,7 +475,6 @@ impl PublishModel {
                 None => Err(PrepareFailure {
                     message: "Saving it stopped unexpectedly.".into(),
                     detail: String::new(),
-                    retryable: true,
                     changed_outside: false,
                 }),
             };
@@ -488,17 +487,18 @@ impl PublishModel {
         }));
     }
 
-    fn saved(&mut self, saved: Result<Option<PathBuf>, PrepareFailure>, cx: &mut Context<Self>) {
-        self.media_moved(cx);
+    fn saved(&mut self, saved: Result<Saved, PrepareFailure>, cx: &mut Context<Self>) {
         match saved {
-            Ok(media_folder) => {
-                self.media_folder = media_folder;
+            Ok(saved) => {
+                self.media_moved(&saved.moved, cx);
+                self.media_folder = saved.media_folder;
                 if [form::UNSAVED, form::SAVES_AFTER_UPLOAD].contains(&self.draft_status.as_str()) {
                     self.draft_status = format!("Draft autosaved {}", bb_services::tools::local_short_time());
                 }
                 self.landed(Ok(()), cx);
-                // A change made meanwhile.
-                self.save_changes(cx);
+                // A change made meanwhile, once the form has the images' new paths.
+                let this = cx.entity();
+                cx.defer(move |cx| this.update(cx, |this, cx| this.save_changes(cx)));
             }
             Err(failure) => {
                 if self.dialog.is_some() {
@@ -540,8 +540,8 @@ impl PublishModel {
 
     /// "Load from disk": what somebody else saved replaces the draft.
     pub(super) fn load_from_disk(&mut self, cx: &mut Context<Self>) {
-        let files = self.files.clone();
-        let read = cx.guarded_spawn(writes::after_saves(move || files.reopen()));
+        let zone = self.files.zone().to_owned();
+        let read = cx.guarded_spawn(writes::after_saves(move || DraftFiles::open(&zone)));
         let window = self.window;
         self.fix_task = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
@@ -568,16 +568,17 @@ impl PublishModel {
         }));
     }
 
-    /// Points every version's thumbnail and gallery, and the form, at media the draft's saves moved out of `zone`. A
-    /// save that failed may have moved some too.
-    pub(super) fn media_moved(&mut self, cx: &mut Context<Self>) {
-        let (zone, moved) = (self.files.zone(), self.files.moved());
+    /// Points every version's thumbnail and gallery, the upload and the form at media a save moved out of `zone`.
+    pub(super) fn media_moved(&mut self, moved: &MovedMedia, cx: &mut Context<Self>) {
         for profile in &mut self.profiles.profiles {
-            files::remap_media_paths(profile.item_mut(), zone, &moved);
+            moved.follow_item(profile.item_mut());
+        }
+        if let Some(upload) = &mut self.upload {
+            moved.follow_item(&mut upload.item);
         }
         let (thumbnail, gallery) = self.images(cx);
-        let new_thumbnail = files::remap_media_path(&thumbnail, zone, &moved);
-        let new_gallery: Vec<String> = gallery.iter().map(|g| files::remap_media_path(g, zone, &moved)).collect();
+        let new_thumbnail = moved.follow(&thumbnail);
+        let new_gallery: Vec<String> = gallery.iter().map(|g| moved.follow(g)).collect();
         if new_thumbnail == thumbnail && new_gallery == gallery {
             return;
         }

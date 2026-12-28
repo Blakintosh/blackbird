@@ -35,8 +35,8 @@ fn bb_ws_05_profiles_round_trip_beside_zone() {
     let mut active = profiles.profiles[1].item();
 
     let (draft, _) = DraftFiles::open(&zone).unwrap();
-    draft.save(&mut profiles, &mut active).unwrap();
-    assert_eq!(draft.moved(), MovedMedia::default());
+    let saved = draft.save(&mut profiles, &mut active).unwrap();
+    assert_eq!(saved.moved, MovedMedia::default());
     assert!(profiles_path(&zone).is_file(), "versions file sits beside zone");
     assert!(!legacy_profiles_path(&zone).exists());
 
@@ -125,7 +125,7 @@ fn bb_ws_05_the_active_version_is_what_the_newer_file_says() {
 
     // Another tool published to a new item, which it wrote to workshop.json alone.
     write_later(&zone.join(WORKSHOP_JSON_NAME), &to_dotnet_json(&item("3000", "From outside")), 1);
-    let (draft, mut loaded) = draft.reopen().unwrap();
+    let (draft, mut loaded) = DraftFiles::open(&zone).unwrap();
     assert_eq!(loaded.profiles[0].item(), item("3000", "From outside"));
     assert_eq!(loaded.profiles[1], profiles.profiles[1]);
     assert_eq!(published_file_id(&project_folder_of(&zone)), Some(3000));
@@ -157,56 +157,61 @@ fn bb_ws_05_missing_profiles_read_as_one_stable_version_of_workshop_json() {
 
 #[test]
 fn bb_ws_05_legacy_copies_in_zone_are_read_then_migrated() {
-    let (_dir, zone) = project();
-    let legacy_media = legacy_media_folder(&zone);
-    fs::create_dir_all(legacy_media.join("sub")).unwrap();
-    fs::write(legacy_media.join("thumb.png"), b"png").unwrap();
-    fs::write(legacy_media.join("sub").join("g.jpg"), b"jpg").unwrap();
-    // A file of the same name already in the new folder is never overwritten.
-    fs::create_dir_all(media_folder(&zone)).unwrap();
-    fs::write(media_folder(&zone).join("thumb.png"), b"other").unwrap();
+    // An older build kept the versions file in zone too, or had moved it already.
+    for versions_path in [legacy_profiles_path, profiles_path] {
+        let (_dir, zone) = project();
+        let legacy_media = legacy_media_folder(&zone);
+        fs::create_dir_all(legacy_media.join("sub")).unwrap();
+        fs::write(legacy_media.join("thumb.png"), b"png").unwrap();
+        fs::write(legacy_media.join("sub").join("g.jpg"), b"jpg").unwrap();
+        // A file of the same name already in the new folder is never overwritten.
+        fs::create_dir_all(media_folder(&zone)).unwrap();
+        fs::write(media_folder(&zone).join("thumb.png"), b"other").unwrap();
 
-    let thumb = legacy_media.join("thumb.png").to_string_lossy().into_owned();
-    let gallery = legacy_media.join("sub").join("g.jpg").to_string_lossy().into_owned();
-    let legacy_json = format!(
-        r#"{{"activeProfileId":"stable","profiles":[{{"id":"stable","name":"Stable","workshopJson":{{"PublisherID":"9","Thumbnail":{},"PreviewImages":[{}]}}}}]}}"#,
-        serde_json::to_string(&thumb).unwrap(),
-        serde_json::to_string(&gallery).unwrap()
-    );
-    fs::write(legacy_profiles_path(&zone), &legacy_json).unwrap();
+        let thumb = legacy_media.join("thumb.png").to_string_lossy().into_owned();
+        let gallery = legacy_media.join("sub").join("g.jpg").to_string_lossy().into_owned();
+        let legacy_json = format!(
+            r#"{{"activeProfileId":"stable","profiles":[{{"id":"stable","name":"Stable","workshopJson":{{"PublisherID":"9","Thumbnail":{},"PreviewImages":[{}]}}}}]}}"#,
+            serde_json::to_string(&thumb).unwrap(),
+            serde_json::to_string(&gallery).unwrap()
+        );
+        fs::write(versions_path(&zone), &legacy_json).unwrap();
 
-    // Read: the legacy copy is the fallback.
-    let mut profiles = read_profiles(&zone);
-    assert_eq!(profiles.profiles[0].item().publisher_id, "9");
+        assert_eq!(read_profiles(&zone).profiles[0].item().publisher_id, "9");
 
-    // Save: media and versions move out of zone, and the paths follow.
-    let mut active = profiles.profiles[0].item();
-    let (draft, _) = DraftFiles::open(&zone).unwrap();
-    #[cfg(windows)]
-    {
-        // The first try moves the images, then can't write: the draft still has the old paths when it tries again.
-        use std::os::windows::fs::OpenOptionsExt as _;
-        const SHARE_READ: u32 = 1;
-        let held = fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(legacy_profiles_path(&zone)).unwrap();
-        let failed = draft.save(&mut profiles.clone(), &mut active.clone());
-        assert!(matches!(failed, Err(WorkshopFileError::Io { .. })), "{failed:?}");
-        assert!(!legacy_media.exists());
-        drop(held);
+        #[cfg(windows)]
+        {
+            // A save that can't replace the versions file, then Publish closed without saving: the images the files on
+            // disk name are still the ones they were.
+            use std::os::windows::fs::OpenOptionsExt as _;
+            const SHARE_READ: u32 = 1;
+            let held = fs::OpenOptions::new().read(true).share_mode(SHARE_READ).open(versions_path(&zone)).unwrap();
+            let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+            let mut active = profiles.active().item();
+            let failed = draft.save(&mut profiles, &mut active);
+            assert!(matches!(failed, Err(WorkshopFileError::Io { .. })), "{failed:?}");
+            assert_eq!(fs::read(read_profiles(&zone).active().item().thumbnail).unwrap(), b"png");
+            drop(held);
+        }
+        // Save: media and versions move out of zone, and the paths follow.
+        let (draft, mut profiles) = DraftFiles::open(&zone).unwrap();
+        let mut active = profiles.active().item();
+        let saved = draft.save(&mut profiles, &mut active).unwrap();
+        assert_eq!(saved.moved.0.len(), 2);
+        assert!(!legacy_media.exists(), "the emptied legacy folder is removed");
+        assert!(!legacy_profiles_path(&zone).exists());
+        let moved_thumb = media_folder(&zone).join("thumb (2).png");
+        assert_eq!(fs::read(&moved_thumb).unwrap(), b"png");
+        assert_eq!(fs::read(media_folder(&zone).join("thumb.png")).unwrap(), b"other");
+        assert_eq!(active.thumbnail, moved_thumb.to_string_lossy());
+        assert_eq!(profiles.profiles[0].item().thumbnail, moved_thumb.to_string_lossy());
+        assert_eq!(
+            active.preview_images,
+            vec![media_folder(&zone).join("sub").join("g.jpg").to_string_lossy().into_owned()]
+        );
+        assert_eq!(saved.media_folder, Some(media_folder(&zone)));
+        assert_eq!(fs::read_dir(media_folder(&zone)).unwrap().count(), 3, "trying again makes no more copies");
     }
-    let kept = draft.save(&mut profiles, &mut active).unwrap();
-    assert_eq!(draft.moved().0.len(), 2);
-    assert!(!legacy_media.exists(), "the emptied legacy folder is removed");
-    assert!(!legacy_profiles_path(&zone).exists());
-    let moved_thumb = media_folder(&zone).join("thumb (2).png");
-    assert_eq!(fs::read(&moved_thumb).unwrap(), b"png");
-    assert_eq!(fs::read(media_folder(&zone).join("thumb.png")).unwrap(), b"other");
-    assert_eq!(active.thumbnail, moved_thumb.to_string_lossy());
-    assert_eq!(profiles.profiles[0].item().thumbnail, moved_thumb.to_string_lossy());
-    assert_eq!(
-        active.preview_images,
-        vec![media_folder(&zone).join("sub").join("g.jpg").to_string_lossy().into_owned()]
-    );
-    assert_eq!(kept, Some(media_folder(&zone)));
 }
 
 #[test]

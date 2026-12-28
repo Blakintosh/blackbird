@@ -10,8 +10,7 @@ use bb_services::settings::Clock as _;
 use bb_updates::app::{AppUpdateIo, AppUpdateOptions, AppUpdater, UpdateEffect, UpdateEvent, UpdateState};
 use bb_updates::components::registry::RegistryPaths;
 use bb_updates::components::{
-    ComponentEffect, ComponentEvent, ComponentIo, ComponentPhase, ComponentUpdates, PollIntervals, ProbePurpose,
-    ProcessInUse, Wait,
+    ComponentEffect, ComponentEvent, ComponentIo, ComponentPhase, ComponentUpdates, PollIntervals, ProcessInUse, Wait,
 };
 use titanium::prelude::*;
 
@@ -309,7 +308,7 @@ impl Updates {
             ComponentEffect::ProbeBusy { after } | ComponentEffect::ProbeBlocker { after, .. } => *after,
             _ => Duration::ZERO,
         };
-        let watch = matches!(&effect, ComponentEffect::ProbeBlocker { purpose: ProbePurpose::Watch { .. }, .. });
+        let watch = matches!(&effect, ComponentEffect::ProbeBlocker { .. });
         let timer = cx.background_executor().timer(after);
         let (tx, rx) = smol::channel::unbounded();
         let task = cx.spawn(async move |this, cx| {

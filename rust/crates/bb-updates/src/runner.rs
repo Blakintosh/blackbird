@@ -8,8 +8,8 @@ use std::time::Duration;
 pub const CLI_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long `stocklib status --json` may take.
 pub const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
-/// How long `dragon -capabilities` may take.
-pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long `dragon -capabilities` may take. Long, as one that answers late mustn't look like an older Dragon.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What a CLI printed. `started` is false when the exe couldn't be run at all; a timeout is started with exit -1
 /// and no output, as the C# reports it.

@@ -175,20 +175,20 @@ impl PublishModel {
         self.flow_task = Some(cx.spawn(async move |this, cx| {
             let prepared = prepared.done().await;
             this.update(cx, |m, cx| {
-                m.media_moved(cx);
                 let result = match prepared {
                     None => Err(PrepareFailure {
                         message: "Saving the draft stopped unexpectedly.".into(),
                         detail: String::new(),
-                        retryable: true,
                         changed_outside: false,
                     }),
                     Some(Ok(prepared)) => {
-                        m.media_folder = prepared.media_folder;
-                        if let Some(upload) = &mut m.upload {
-                            upload.item = prepared.item;
-                        }
-                        Ok(())
+                        m.media_moved(&prepared.saved.moved, cx);
+                        m.media_folder = prepared.saved.media_folder;
+                        prepared.item.map(|item| {
+                            if let Some(upload) = &mut m.upload {
+                                upload.item = item;
+                            }
+                        })
                     }
                     Some(Err(failure)) => Err(failure),
                 };

@@ -14,8 +14,9 @@ use chrono::{DateTime, Datelike, Local, Timelike};
 
 use crate::process::{self, Output, Spec};
 
-/// How long a capture may run before its tree is killed and it counts as no output.
-pub const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a capture may run before its tree is killed and it counts as no output. Long: a tool that answers late, on a
+/// busy PC or while antivirus reads it for the first time, mustn't look like one that can't do anything.
+pub const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Runs `exe args` with `env` on top of Blackbird's, and returns its output, or None when it couldn't start or ran
 /// past `timeout`.
