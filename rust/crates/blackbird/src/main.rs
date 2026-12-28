@@ -1,4 +1,4 @@
-//! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/plan.md and architecture.md.
+//! Blackbird (modlauncher.exe): the BO3 Mod Tools launcher. See docs/rust/architecture.md.
 
 mod analysis;
 mod appearance;

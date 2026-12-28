@@ -1,6 +1,6 @@
 # titanium-lint's settings for Blackbird (titanium-kit's docs/titanium.md, "Lints"). `titanium-lint gen-clippy` writes
 # every clippy.toml listed here from the kit's tier sources; `titanium-lint lint` runs the syn rules
-# (docs/rust/rules.md, layer 4).
+# (docs/rust/rules.md).
 
 [vars]
 # The crate that does the app's IO. The tier sources name it in their reasons.

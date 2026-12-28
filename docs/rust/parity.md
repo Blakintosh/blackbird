@@ -1,8 +1,7 @@
 # Parity checklist
 
-Every behaviour of the C# Blackbird that the Rust version must keep. **Parity source: `main` (Blackbird 1.0.0) plus the run-map feature from `feat/run-into-map` (f2f7e07).** A row is done when a test whose name contains
-its ID in snake case passes (`bb_build_07_…`), and its story exists if it has a screen state. `xtask lint` (TI-PAR-01)
-checks this. **Source** points at the C# code that defines the behaviour today. Paths are under `Blackbird/`, and
+Every behaviour of the C# Blackbird that the Rust version must keep. **Parity source: `main` (Blackbird 1.0.0) plus the run-map feature from `feat/run-into-map` (f2f7e07).** A row is done when a test proves it; tests carry the ID in snake case
+(`bb_build_07_…`). **Source** points at the C# code that defines the behaviour. Paths are under `Blackbird/`, and
 `MWVM` is `ViewModels/MainWindowViewModel.cs`.
 
 Status: ☐ not started · ◐ in progress · ☑ done (tested). Tier tells you where the test lives: T1 core, T2 view,

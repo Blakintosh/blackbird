@@ -26,7 +26,7 @@ stats renders`).
 
 ## Inside the process (`chase perf`, release build with the probe)
 
-UI-thread time per frame: input dispatch plus a full draw. Budget: 16 ms (`budgets.toml` `frame`).
+UI-thread time per frame: input dispatch plus a full draw. Budget: 16 ms.
 
 | Interaction | p50 | p95 | max | Over 16 ms |
 |---|---|---|---|---|
@@ -39,7 +39,6 @@ UI-thread time per frame: input dispatch plus a full draw. Budget: 16 ms (`budge
 | Budget | Measured | Budget value |
 |---|---|---|
 | `switch_project`: selection to the saved log swapped in, including the 200,000-line log | p50 37 ms, max 42 ms (12 switches) | 50 ms |
-| `log_append_slope`: per-batch append, last 10% vs first 10% of 1M lines | 0.88 (0.05 ms per 1,000 lines, filter active) | ≤ 1.2 |
 
 ## How to repeat
 
@@ -48,7 +47,6 @@ cargo build --release -p blackbird
 powershell -File rust/xtask/bench/hotpaths.ps1 -Exe <modlauncher.exe> -Label new -Runs 5 -Project <a map> -DataDir <copy of the data folder>
 cargo build --release -p blackbird -p chase --features blackbird/chase   # replaces the plain release exe in the shared target; rebuild it without the feature to ship
 chase launch app; chase perf 'role:log' --steps 240 --delta 600; chase perf --keys "down up" --steps 200; chase set stats switch
-cargo test -p bb-core --release -- --ignored log_append_slope --nocapture
 ```
 
 The C# app is single-instance: close any running Blackbird before measuring it. The bench script never stops a
